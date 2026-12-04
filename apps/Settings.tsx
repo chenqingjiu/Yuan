@@ -3887,7 +3887,7 @@ const Settings: React.FC = () => {
             <div className="flex items-start justify-between gap-3 py-1">
                 <div className="min-w-0">
                     <div className="text-xs font-bold text-slate-700">在桌面显示「捏脸·开发」</div>
-                    <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">默认隐藏，和原作者保持一致的 4 列 × 2 行首屏。打开后它会作为附加图标排到桌面末尾。</p>
+                    <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">默认显示，图标排在「游戏大厅」后面。关掉后它不会再出现在桌面上，需要时从这里打开即可。</p>
                 </div>
                 <Switch checked={creatorPinned} onChange={handleToggleCreator} aria-label="在桌面显示捏脸开发" />
             </div>

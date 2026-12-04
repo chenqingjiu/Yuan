@@ -111,6 +111,7 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.Study, name: '自习室', icon: 'Study', color: 'emerald' },
   { id: AppID.Game, name: 'TRPG', icon: 'Game', color: 'orange' },
   { id: AppID.GameHub, name: '游戏大厅', icon: 'GameHub', color: 'emerald' },
+  { id: AppID.CharCreatorDev, name: '捏脸·开发', icon: 'CharCreatorDev', color: 'amber' }, // 常驻桌面，紧跟游戏大厅；设置 → 桌面可关掉
   { id: AppID.Novel, name: '笔友会', icon: 'Novel', color: 'amber' },
   { id: AppID.Fanwai, name: '拾光', icon: 'Fanwai', color: 'amber' },
   { id: AppID.Songwriting, name: '写歌', icon: 'Songwriting', color: 'fuchsia' },
@@ -131,20 +132,20 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.LifeSim, name: '都市人生', icon: 'LifeSim', color: 'purple' },
   { id: AppID.SpecialMoments, name: '特别时光', icon: 'SpecialMoments', color: 'pink' },
   { id: AppID.Music, name: '音乐', icon: 'Music', color: 'rose' },
-  { id: AppID.CharCreatorDev, name: '捏脸·开发', icon: 'CharCreatorDev', color: 'amber' }, // 开发用：默认隐藏，设置里可手动钉到桌面
   // { id: AppID.QQBridge, name: 'QQ 桥', icon: 'QQBridge', color: 'sky' }, // Hidden temporarily
 ];
 
 /** 只在开发模式显示的 App：桌面（apps/Launcher.tsx）在开发模式外隐藏它们。 */
 export const DEV_ONLY_APP_IDS: ReadonlySet<string> = new Set([AppID.CharCreatorDev]);
 
-/** 用户可手动把「捏脸·开发」钉到桌面（设置 → 桌面）。默认关，保持和上游一致的桌面排布。 */
+/** 用户可手动控制「捏脸·开发」是否留在桌面（设置 → 桌面）。默认显示，紧跟游戏大厅。 */
 export const CHAR_CREATOR_DESKTOP_KEY = 'sully.char-creator-desktop';
 export const CHAR_CREATOR_DESKTOP_EVENT = 'sully:char-creator-desktop';
 
 export function isCharCreatorPinnedToDesktop(): boolean {
-  if (typeof window === 'undefined') return false;
-  try { return window.localStorage.getItem(CHAR_CREATOR_DESKTOP_KEY) === '1'; } catch { return false; }
+  if (typeof window === 'undefined') return true;
+  // 没写过这个键 = 默认显示；只有明确关掉（'0'）才隐藏。
+  try { return window.localStorage.getItem(CHAR_CREATOR_DESKTOP_KEY) !== '0'; } catch { return true; }
 }
 
 export function setCharCreatorPinnedToDesktop(on: boolean): void {

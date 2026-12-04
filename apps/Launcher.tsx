@@ -27,6 +27,7 @@ import {
     mergeLayoutForSave,
     moveLayoutItem,
     normalizeAppOrder,
+    normalizeLauncherLayout,
     pageIndexAfterCompact,
     removeWidgetPatch,
     resizeLayoutItem,
@@ -223,15 +224,15 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
       window.addEventListener(CHAR_CREATOR_DESKTOP_EVENT, onToggle);
       return () => window.removeEventListener(CHAR_CREATOR_DESKTOP_EVENT, onToggle);
   }, []);
-  // 一次性对齐作者排布：老存档里如果「捏脸·开发」混进了图标网格、或缺少新版才有的「同行」，
-  // 说明这是旧版顺序。清一次坐标布局让 resolveLauncherLayout 按作者默认顺序重推（只做一次，之后尊重用户整理）。
+  // 一次性对齐作者排布：老存档里如果缺少新版才有的「同行」，说明这是旧版顺序。
+  // 清一次坐标布局让 resolveLauncherLayout 按默认顺序重推（只做一次，之后尊重用户整理）。
   useEffect(() => {
       if (staticPreview) return;
-      const KEY = 'sully.layout-author-default-v1';
+      const KEY = 'sully.layout-author-default-v2';
       try { if (window.localStorage.getItem(KEY) === '1') return; } catch { return; }
       const items = theme.launcherLayouts?.portrait?.items ?? [];
       const ids = items.map(item => item.id);
-      const stale = items.length > 0 && (ids.includes(AppID.CharCreatorDev) || !ids.includes(AppID.Companion));
+      const stale = items.length > 0 && !ids.includes(AppID.Companion);
       try { window.localStorage.setItem(KEY, '1'); } catch { /* 隐私模式忽略 */ }
       if (stale) void updateTheme({ launcherLayouts: undefined, launcherAppOrder: undefined, launcherPinwheelOrder: undefined });
       // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -243,6 +244,33 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
           && (!DEV_ONLY_APP_IDS.has(app.id) || devDebugVisible || charCreatorPinned))
       .map(app => app.id as string), [devDebugVisible, charCreatorPinned]);
   const appById = useMemo(() => new Map(INSTALLED_APPS.map(app => [app.id as string, app])), []);
+
+  // 一次性把桌面图标按默认顺序重排，让「捏脸·开发」紧跟「游戏大厅」；桌面组件的位置原样保留。
+  // 只在它确实不在游戏大厅后面时才动，避免打乱已经排好的桌面。
+  useEffect(() => {
+      if (staticPreview) return;
+      const KEY = 'sully.layout-creator-after-gamehub-v1';
+      try { if (window.localStorage.getItem(KEY) === '1') return; } catch { return; }
+      try { window.localStorage.setItem(KEY, '1'); } catch { /* 隐私模式忽略 */ }
+      const stored = theme.launcherLayouts?.[orientation];
+      if (!stored || !Array.isArray(stored.items) || stored.items.length === 0) return;
+      const readingOrder = [...stored.items].sort((a, b) => (a.page - b.page) || (a.row - b.row) || (a.col - b.col)).map(item => item.id);
+      const charIdx = readingOrder.indexOf(AppID.CharCreatorDev);
+      const gameIdx = readingOrder.indexOf(AppID.GameHub);
+      if (charIdx === gameIdx + 1) return;
+      const widgetItems = stored.items.filter(item => !gridAppIds.includes(item.id));
+      const next = normalizeLauncherLayout(
+          { ...stored, items: widgetItems },
+          orientation,
+          [...availableLauncherWidgets(theme), ...gridAppIds],
+          launcherWidgetKinds(theme),
+      );
+      void updateTheme({
+          launcherLayouts: { ...(theme.launcherLayouts ?? {}), [orientation]: next },
+          launcherAppOrder: undefined,
+      });
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const widgetKinds = useMemo(() => launcherWidgetKinds(theme), [theme.launcherCustomWidgets]); // eslint-disable-line react-hooks/exhaustive-deps
   // 当前看得见的网格条目。mergeLayoutForSave 用同一份判断哪些条目「这里看不见、要原样留在存储里」
