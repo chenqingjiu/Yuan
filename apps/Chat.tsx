@@ -70,6 +70,10 @@ import {DecorationTab} from '../components/chat/ChatDecorationPanel';
 import {ChatTrialControls, type ChatDecorationTrial} from '../components/chat/ChatDecorationTrial';
 import ChatAppearanceWardrobe from '../components/chat/ChatAppearanceWardrobe';
 import ChatInputArea from '../components/chat/ChatInputArea';
+import ImageGenPanel from '../components/chat/ImageGenPanel';
+import { generateImage as generateImageApi, loadCharImageSettings, loadUserImageSettings } from '../utils/imageGen';
+import { buildExecution, buildExecutionFromPreset, type ImageGenExecution, type ImageGenSubjectType } from '../utils/imageGenDirector';
+import { buildImageChatContext } from '../utils/imageGenContext';
 import ConfirmDialog from '../components/os/ConfirmDialog';
 import Checkbox from '../components/os/Checkbox';
 import SelfHarmNoticeCard from '../components/chat/SelfHarmNoticeCard';
@@ -350,6 +354,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const [showActiveMsg2Modal, setShowActiveMsg2Modal] = useState(false);
     const [showAwayMessageModal, setShowAwayMessageModal] = useState(false);
     const [showThinkingChainModal, setShowThinkingChainModal] = useState(false);
+    const [showImageGenPanel, setShowImageGenPanel] = useState(false);
+    const processedMsgIdsRef = useRef<Set<number>>(new Set());
     const { requestConfirm, confirmDialog } = useConfirmDialog();
     const [showSelfHarmNotice, setShowSelfHarmNotice] = useState(false);
 
@@ -1806,6 +1812,254 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         return true;
     };
 
+    // ===== 生图（角色发照片 / 手动生图） =====
+    // 旧版三改功能，合并上游新版时整段丢失，这里按旧版 Chat.tsx 原样接回。
+    const pickAutoImageCopy = (type: ImageGenSubjectType, usedLockFace: boolean): { statusText: string; successToast: string } => {
+        switch (type) {
+            case 'user':
+                return { statusText: 'AI 正在画你的照片，可能要 30~60 秒...', successToast: usedLockFace ? '已按你的锁脸生成照片' : '已按你的外貌生成照片' };
+            case 'joint':
+                return { statusText: 'AI 正在画合照，可能要 30~60 秒...', successToast: '已生成合照' };
+            case 'scenery':
+                return { statusText: 'AI 正在画眼前的风景，可能要 30~60 秒...', successToast: '已生成风景图' };
+            case 'object':
+                return { statusText: 'AI 正在画，可能要 30~60 秒...', successToast: '已生成图片' };
+            default:
+                return { statusText: 'AI 正在画，可能要 30~60 秒...', successToast: usedLockFace ? '已按锁脸生成图片' : '已按角色外貌生成图片' };
+        }
+    };
+
+    const autoGenerateImage = async (
+        msgId: number,
+        sceneDesc: string,
+        preset?: { finalPrompt: string; subjectType: ImageGenSubjectType; useCharLock: boolean; useUserLock: boolean; },
+    ) => {
+        if (!apiConfig.imageGenBaseUrl || !apiConfig.imageGenApiKey || !apiConfig.imageGenModel) return;
+        if (!char) return;
+        processedMsgIdsRef.current.add(msgId);
+
+        const { description: charDesc, lockImage: charLockImage } = loadCharImageSettings(char.name || '');
+        const { description: userDesc, lockImage: userLockImage } = loadUserImageSettings();
+
+        const input = {
+            charName: char.name || '',
+            charDesc: charDesc || (char as any).persona?.replace(/\s+/g, ' ').slice(0, 300) || char.name || '',
+            userDesc: userDesc || '',
+            sceneDesc: sceneDesc || '',
+            charLockDataUrl: charLockImage || '',
+            userLockDataUrl: userLockImage || '',
+        };
+
+        const execution: ImageGenExecution = preset
+            ? buildExecutionFromPreset(input, {
+                subjectType: preset.subjectType,
+                useCharLock: preset.useCharLock,
+                useUserLock: preset.useUserLock,
+                finalPrompt: preset.finalPrompt,
+            })
+            : buildExecution(input);
+
+        const { prompt, lockImageDataUrl: lockImage, lockImageDataUrls } = execution;
+        const { statusText, successToast } = pickAutoImageCopy(execution.imageGenMode, execution.usedLockFace);
+        const metadataExtra = {
+            imageGenMode: execution.imageGenMode,
+            imageGenSubjectType: execution.imageGenMode,
+            usedLockFace: execution.usedLockFace,
+            directorBySubApi: false,
+            refinedBySubApi: false,
+        };
+
+        const placeholderId = Date.now() + Math.floor(Math.random() * 10000);
+        setMessages(prev => {
+            const placeholder: Message = {
+                id: placeholderId,
+                charId: char.id,
+                role: 'assistant',
+                type: 'image',
+                content: '',
+                timestamp: Date.now(),
+                metadata: {
+                    imageGenPlaceholder: true,
+                    imageGenPending: true,
+                    imageGenSceneDesc: sceneDesc,
+                    imageGenStatusText: statusText,
+                    imageGenMode: execution.imageGenMode,
+                    imageGenFinalPrompt: execution.prompt,
+                    imageGenUseCharLock: execution.useCharLock,
+                    imageGenUseUserLock: execution.useUserLock,
+                    imageGenDirectorUsed: false,
+                },
+            };
+            return [...prev.map(m => m.id === msgId ? {
+                ...m,
+                metadata: { ...(m as any).metadata, imageGenPending: true, imageGenFailed: false, imageGenError: '', imageGenStatusText: '' },
+            } : m), placeholder];
+        });
+
+        try {
+            const result = await generateImageApi({
+                baseUrl: apiConfig.imageGenBaseUrl,
+                apiKey: apiConfig.imageGenApiKey,
+                model: apiConfig.imageGenModel,
+                prompt,
+                lockImageDataUrl: lockImage || null,
+                lockImageDataUrls,
+                size: '1024x1792',
+                timeoutMs: 300000,
+            });
+
+            const recentChat = messages.slice(-10).map(m => {
+                const sender = m.role === 'user' ? userProfile.name : char.name;
+                return `${sender}: ${m.type === 'image' || m.type === 'emoji' ? buildReplySnapshotContent(m) : m.content.substring(0, 100)}`;
+            });
+            try {
+                await DB.saveGalleryImage({
+                    id: `img-${Date.now()}-${Math.random()}`,
+                    charId: char.id,
+                    url: result.url,
+                    timestamp: Date.now(),
+                    savedDate: localDateKey,
+                    chatContext: recentChat,
+                });
+            } catch (galleryError) {
+                console.warn('[Chat] save gallery image failed:', galleryError);
+            }
+
+            const newMsgId = await DB.saveMessage({
+                charId: char.id,
+                role: 'assistant',
+                type: 'image',
+                content: result.url,
+                metadata: { source: 'auto_image_gen', sceneDesc, prompt, ...metadataExtra },
+            } as any);
+
+            setMessages(prev => {
+                const realMsg: Message = {
+                    id: newMsgId,
+                    charId: char.id,
+                    role: 'assistant',
+                    type: 'image',
+                    content: result.url,
+                    timestamp: Date.now(),
+                    metadata: { source: 'auto_image_gen', sceneDesc, ...metadataExtra },
+                };
+                return prev.filter(m => m.id !== placeholderId)
+                    .map(m => m.id === msgId ? { ...m, metadata: { ...(m as any).metadata, imageGenPending: false } } : m)
+                    .concat(realMsg);
+            });
+            addToast(successToast, 'info');
+        } catch (e: any) {
+            console.error('[ImageGen Auto] failed:', e);
+            const errMsg = e?.name === 'AbortError' ? '请求超时（5 分钟）' : (e?.message || '未知错误');
+            setMessages(prev => prev.map(m => {
+                if (m.id === placeholderId) {
+                    return { ...m, metadata: { ...(m as any).metadata, imageGenPending: false, imageGenFailed: true, imageGenError: errMsg, imageGenSceneDesc: sceneDesc } };
+                }
+                if (m.id === msgId) return { ...m, metadata: { ...(m as any).metadata, imageGenPending: false } };
+                return m;
+            }));
+            addToast(`生图失败: ${errMsg}`, 'error');
+        }
+    };
+
+    // 手动生图面板生成成功后，以「角色身份」插入图片消息（role: assistant）。
+    const handleSendCharImage = async (url: string, caption: string) => {
+        if (!char) return;
+        const recentChat = messages.slice(-10).map(m => {
+            const sender = m.role === 'user' ? userProfile.name : char.name;
+            return `${sender}: ${m.type === 'image' || m.type === 'emoji' ? buildReplySnapshotContent(m) : m.content.substring(0, 100)}`;
+        });
+        try {
+            await DB.saveGalleryImage({
+                id: `img-${Date.now()}-${Math.random()}`,
+                charId: char.id,
+                url,
+                timestamp: Date.now(),
+                savedDate: localDateKey,
+                chatContext: recentChat,
+            });
+        } catch { /* 相册保存失败不阻断消息 */ }
+        const newMsgId = await DB.saveMessage({
+            charId: char.id,
+            role: 'assistant',
+            type: 'image',
+            content: url,
+            metadata: { source: 'manual_image_gen', caption },
+        } as any);
+        setMessages(prev => [...prev, {
+            id: newMsgId,
+            charId: char.id,
+            role: 'assistant',
+            type: 'image',
+            content: url,
+            timestamp: Date.now(),
+            metadata: { source: 'manual_image_gen', caption },
+        }]);
+        addToast(caption || '图片已发送', 'info');
+    };
+
+    const retryImageGen = useCallback((msgId: number, sceneDesc: string) => {
+        const msg = messages.find(m => m.id === msgId);
+        const meta = ((msg as any)?.metadata) || {};
+        const finalPrompt = meta.imageGenFinalPrompt as string | undefined;
+        const subjectType = (meta.imageGenMode as ImageGenSubjectType) || 'char';
+        processedMsgIdsRef.current.delete(msgId);
+        if (finalPrompt && finalPrompt.trim()) {
+            autoGenerateImage(msgId, sceneDesc, {
+                finalPrompt,
+                subjectType,
+                useCharLock: !!meta.imageGenUseCharLock,
+                useUserLock: !!meta.imageGenUseUserLock,
+            });
+        } else {
+            autoGenerateImage(msgId, sceneDesc);
+        }
+    }, [char, apiConfig, messages, userProfile]);
+
+    // AI 打字刚结束的瞬间检查最新一批回复里有没有「图片- 描述」，有就自动生图。
+    const prevIsTypingForImageGenRef = useRef(false);
+    useEffect(() => {
+        const typingJustEnded = prevIsTypingForImageGenRef.current && !isTyping;
+        prevIsTypingForImageGenRef.current = isTyping;
+        if (!typingJustEnded) return;
+        if (!apiConfig.imageGenApiKey || !apiConfig.imageGenBaseUrl || !apiConfig.imageGenModel) return;
+
+        let batchStart = messages.length;
+        for (let i = messages.length - 1; i >= 0; i--) {
+            const m = messages[i];
+            if (m.role !== 'assistant') break;
+            if (m.type !== 'text') continue;
+            batchStart = i;
+        }
+        if (batchStart >= messages.length) return;
+        const batch = messages.slice(batchStart).filter(m => m.role === 'assistant' && m.type === 'text');
+        if (batch.length === 0) return;
+        if (batch.some(b => processedMsgIdsRef.current.has(b.id))) return;
+
+        const findDescInBubbles = (): { bubbleId: number; desc: string } | null => {
+            const reList = [
+                /图片[-－—:：]\s*([\s\S]+?)(?=[）)]?(?:[\n。；;]|$))/,
+                /(?:重新\s*)?(?:发送|拍|传)(?:了?一张?)?(?:照片|图片)[：:]\s*([\s\S]+?)(?=[）)]?(?:[\n。；;]|$))/,
+                /(?:照片|图片)[：:]\s*([\s\S]+?)(?=[）)]?(?:[\n。；;]|$))/,
+            ];
+            for (const re of reList) {
+                for (const b of batch) {
+                    const content = typeof b.content === 'string' ? b.content : '';
+                    const m = content.match(re);
+                    if (m && m[1] && m[1].trim().length >= 2) {
+                        return { bubbleId: b.id, desc: m[1].trim().replace(/\s*[）)]\s*$/, '') };
+                    }
+                }
+            }
+            return null;
+        };
+
+        const found = findDescInBubbles();
+        if (!found || !found.desc) return;
+        processedMsgIdsRef.current.add(found.bubbleId);
+        setTimeout(() => autoGenerateImage(found.bubbleId, found.desc), 800);
+    }, [messages, apiConfig.imageGenApiKey, apiConfig.imageGenBaseUrl, apiConfig.imageGenModel, isTyping]);
+
     const handleSendText = async (customContent?: string, customType?: MessageType, metadata?: any, recording?: Blob) => {
         // 只在 iOS 安装包里生效。只看用户在输入框里亲手打的字；只在本机判断，结果不进记录、不发给模型、不埋点。
         if (IS_IOS_PACKAGE && customContent === undefined && customType === undefined && !isSelfHarmNoticeDismissed() && matchesSelfHarmIntent(input)) setShowSelfHarmNotice(true);
@@ -1989,7 +2243,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         if ([
             'transfer', 'archive', 'settings', 'chrome-css', 'chrome-sound', 'fine-tune',
             'meetup', 'active-msg-2', 'away-message', 'schedule', 'mcd-request', 'luckin-request',
-            'html-mode-toggle', 'html-mode-settings', 'thinking-settings', 'favorites', 'collaboration',
+            'html-mode-toggle', 'html-mode-settings', 'thinking-settings', 'favorites', 'collaboration', 'image-gen',
             // 独立小功能：点一下就是用了一次，跟「打开某个面板」同一性质。
             // send-emoji / select-category 这些是「挑哪一个」，不进名单。
             'poke', 'emoji-import', 'add-category', 'mcd-end', 'luckin-end',
@@ -2000,6 +2254,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             case 'export-chat': setShowPanel('none'); setRecordManagerOpen(true); break;
             case 'collaboration': setShowPanel('none'); setCollaborationOpen(true); break;
             case 'fanwai': setShowPanel('none'); setFanwaiOpen(true); break;
+            case 'image-gen': setShowPanel('none'); setShowImageGenPanel(true); break;
             case 'memory-link': openCalibration(); break;
             case 'favorites': setShowPanel('none'); setFavoritesOpen(true); break;
             case 'transfer': setModalType('transfer'); break;
@@ -4165,6 +4420,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             userAvatar={userProfile.perCharAvatars?.[char.id] || userProfile.avatar}
                             isLatestMessage={!nextMessage}
                             onMediaLoad={handleMessageMediaLoad}
+                            onRetryImageGen={retryImageGen}
                             moduleAlign={mergedFineTune.chatModuleAlign || 'center'}
                             onLongPress={handleMessageLongPress}
                             onReply={handleQuickReply}
@@ -4902,6 +5158,33 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                         thinkingChainPrompt: { ...prev.thinkingChainPrompt, ...patch },
                     }))}
                 />
+            )}
+
+            {/* 角色生图面板 */}
+            {char && showImageGenPanel && (
+                <>
+                    <div className="fixed inset-0 z-[89] bg-black/40" onClick={() => setShowImageGenPanel(false)} />
+                    <div className="fixed inset-x-4 top-12 bottom-12 z-[90] max-w-md mx-auto bg-white rounded-3xl shadow-2xl border border-white/20 overflow-hidden animate-slide-up flex flex-col">
+                        <ImageGenPanel
+                            onClose={() => setShowImageGenPanel(false)}
+                            charName={char.name || ''}
+                            charAvatar={char.avatar || ''}
+                            charPersona={(char as any).persona || (char as any).description || ''}
+                            chatContext={buildImageChatContext(messages, char.name || '角色')}
+                            onGenerate={(url, caption) => {
+                                handleSendCharImage(url, caption);
+                                setShowImageGenPanel(false);
+                            }}
+                            imageGenApiKey={apiConfig.imageGenApiKey || ''}
+                            imageGenBaseUrl={apiConfig.imageGenBaseUrl || ''}
+                            imageGenModel={apiConfig.imageGenModel || ''}
+                            subBaseUrl={apiConfig.subBaseUrl}
+                            subApiKey={apiConfig.subApiKey}
+                            subModel={apiConfig.subModel}
+                            availableModes={['char', 'user', 'joint']}
+                        />
+                    </div>
+                </>
             )}
 
             {char && modalType === 'chrome-css' && <ChatAppearanceWardrobe

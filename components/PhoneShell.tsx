@@ -1023,6 +1023,9 @@ const PhoneShell: React.FC = () => {
       case AppID.Study: return <StudyApp />; 
       case AppID.FAQ: return <FAQApp />; 
       case AppID.Game: return <GameApp />; 
+      case AppID.GameHub: return <GameHubApp />;
+      case AppID.Fanwai: return <FanwaiApp />;
+      case AppID.Weread: return <WeReadApp />;
       case AppID.Worldbook: return <WorldbookApp />;
       case AppID.Novel: return <NovelApp />; 
       case AppID.Bank: return <BankApp />;

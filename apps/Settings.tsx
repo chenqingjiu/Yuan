@@ -663,6 +663,11 @@ const Settings: React.FC = () => {
   const [localSubUrl, setLocalSubUrl] = useState(apiConfig.subBaseUrl || '');
   const [localSubModel, setLocalSubModel] = useState(apiConfig.subModel || 'gpt-4o-mini');
   const [localSubStream, setLocalSubStream] = useState<boolean>(apiConfig.subStream === true);
+  // 生图 API（角色发照片 / 手动生图）
+  const [localGenKey, setLocalGenKey] = useState(apiConfig.imageGenApiKey || '');
+  const [localGenUrl, setLocalGenUrl] = useState(apiConfig.imageGenBaseUrl || '');
+  const [localGenModel, setLocalGenModel] = useState(apiConfig.imageGenModel || '');
+  const [genStatusMsg, setGenStatusMsg] = useState('');
   const [showSubAdvanced, setShowSubAdvanced] = useState(false);
   const [subModelList, setSubModelList] = useState<string[]>([]);
   const [subFetchingModels, setSubFetchingModels] = useState(false);
@@ -1136,7 +1141,7 @@ const Settings: React.FC = () => {
   const [exportUserScope, setExportUserScope] = useState<'current' | 'all'>('current');
   // 卡片内页签：备份默认打开已在用的那一侧
   const [backupTab, setBackupTab] = useState<'local' | 'cloud'>(() => cloudBackupConfig.enabled ? 'cloud' : 'local');
-  const [apiTab, setApiTab] = useState<'chat' | 'vision' | 'video' | 'sub' | 'visionvideo' | 'logs'>(entry === 'vision' || entry === 'video' ? entry : 'chat');
+  const [apiTab, setApiTab] = useState<'chat' | 'vision' | 'video' | 'sub' | 'imagegen' | 'visionvideo' | 'logs'>(entry === 'vision' || entry === 'video' ? entry : 'chat');
   const [videoFocus, setVideoFocus] = useState<CompanionVideoProvider>();
   const [voiceFocus, setVoiceFocus] = useState<{ provider?: TtsProvider }>();
   const [voiceTab, setVoiceTab] = useState<'voice' | 'song'>('voice');
@@ -1461,6 +1466,16 @@ const Settings: React.FC = () => {
     setSubStatusMsg('已保存');
     setTimeout(() => setSubStatusMsg(''), 2000);
   };
+  const handleSaveImageGen = () => {
+    updateApiConfig({
+      imageGenApiKey: localGenKey.trim() || undefined,
+      imageGenBaseUrl: localGenUrl.trim().replace(/\/+$/, '') || undefined,
+      imageGenModel: localGenModel.trim() || undefined,
+    });
+    setGenStatusMsg('已保存');
+    setTimeout(() => setGenStatusMsg(''), 2000);
+  };
+
   const saveSubApiPresets = (next: typeof subApiPresets) => {
     setSubApiPresets(next);
     localStorage.setItem('os_sub_api_presets', JSON.stringify(next));
@@ -3125,7 +3140,7 @@ const Settings: React.FC = () => {
             onFocusRequest={detail => setApiTab(detail === 'logs' ? 'logs' : 'chat')}
         >
             <SettingsTabs prefix="settings-api" label="API 类型" selected={apiTab} onSelect={setApiTab}
-                tabs={[{ id: 'chat', label: '对话' }, { id: 'vision', label: isVisionApiReady(apiConfig.visionApi) ? '识图 · 已接入' : '识图 · 未接入' }, { id: 'video', label: '同行视频' }, { id: 'sub', label: '副 API' }, { id: 'visionvideo', label: '视频理解' }, { id: 'logs', label: 'API 调用记录' }]}>
+                tabs={[{ id: 'chat', label: '对话' }, { id: 'vision', label: isVisionApiReady(apiConfig.visionApi) ? '识图 · 已接入' : '识图 · 未接入' }, { id: 'video', label: '同行视频' }, { id: 'sub', label: '副 API' }, { id: 'imagegen', label: '生图' }, { id: 'visionvideo', label: '视频理解' }, { id: 'logs', label: 'API 调用记录' }]}>
             {apiTab === 'chat' ? (
               <div className="api-connection-compact">
                 <ApiSlotEditor
@@ -3189,6 +3204,37 @@ const Settings: React.FC = () => {
                     ))}
                   </div>
                 )}
+              </div>
+            ) : apiTab === 'imagegen' ? (
+              <div className="api-connection-compact space-y-3">
+                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+                  <div>
+                    <div className="text-xs font-bold text-slate-600">生图 API（角色发照片 / 手动生图）</div>
+                    <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">OpenAI 兼容的图片生成接口。角色在聊天里输出「图片- 描述」时会自动调用；也可以在聊天「＋ → 生图」里手动画。</p>
+                  </div>
+                  <input value={localGenUrl} onChange={e => setLocalGenUrl(e.target.value)} placeholder="Base URL（如 https://api.openai.com/v1）" className="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 bg-white" />
+                  <input value={localGenKey} onChange={e => setLocalGenKey(e.target.value)} placeholder="API Key" type="password" className="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 bg-white" />
+                  <input value={localGenModel} onChange={e => setLocalGenModel(e.target.value)} placeholder="模型，如 gpt-image-1 / dall-e-3 / flux.1" className="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 bg-white" />
+                  <div className="pt-1 flex items-center gap-2">
+                    <button type="button" onClick={handleSaveImageGen} className="flex-1 py-2 rounded-xl text-[11px] font-bold bg-primary text-white">保存</button>
+                    {genStatusMsg && <span className="text-[11px] text-emerald-600">{genStatusMsg}</span>}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+                  <div className="text-xs font-bold text-slate-600">出图范围</div>
+                  {([
+                    ['imageGenCharEnabled', '角色照片', '角色自己的照片、自拍'],
+                    ['imageGenUserEnabled', '我的照片', '把「我」画进画面'],
+                    ['imageGenJointEnabled', '合照', '角色和我同框'],
+                    ['imageGenProactiveEnabled', '允许主动发照片', '角色可以不等我要求，主动发照片'],
+                  ] as const).map(([key, label, hint]) => (
+                    <label key={key} className="flex items-start gap-2 text-[11px] text-slate-600">
+                      <input type="checkbox" className="mt-0.5" checked={(apiConfig as any)[key] !== false}
+                        onChange={e => updateApiConfig({ [key]: e.target.checked } as any)} />
+                      <span><span className="font-medium">{label}</span><span className="block text-[10px] text-slate-400">{hint}</span></span>
+                    </label>
+                  ))}
+                </div>
               </div>
             ) : apiTab === 'visionvideo' ? (
               <div className="api-connection-compact space-y-3">

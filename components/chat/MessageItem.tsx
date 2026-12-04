@@ -1219,6 +1219,8 @@ interface MessageItemProps {
     isLatestMessage?: boolean;
     /** 图片完成解码并确定高度后，通知聊天列表重新校准贴底位置。 */
     onMediaLoad?: (messageId: number) => void;
+    /** 生图失败卡的重试：带上原始场景描述，复用已定稿 prompt 重新生成。 */
+    onRetryImageGen?: (msgId: number, sceneDesc: string) => void;
     onLongPress: (m: Message) => void;
     onReply: (m: Message) => void;
     selectionMode: boolean;
@@ -1294,6 +1296,7 @@ const MessageItem = React.memo(({
     userAvatar,
     isLatestMessage = false,
     onMediaLoad,
+    onRetryImageGen,
     onLongPress,
     onReply,
     selectionMode,
@@ -3643,6 +3646,10 @@ const MessageItem = React.memo(({
     }
 
     if (m.type === 'image') {
+        const imgMeta = (m as any).metadata || {};
+        const isPlaceholder = !!imgMeta.imageGenPlaceholder;
+        const isPending = !!imgMeta.imageGenPending;
+        const isFailed = !!imgMeta.imageGenFailed;
         return commonLayout(
             <div className="relative group">
                 {m.content ? (
@@ -3652,6 +3659,33 @@ const MessageItem = React.memo(({
                         eager={isLatestMessage}
                         onLoad={() => onMediaLoad?.(m.id)}
                     />
+                ) : isPlaceholder ? (
+                    isPending ? (
+                        <div className="w-[169px] aspect-[9/16] rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center">
+                            <div className="flex items-center gap-1.5">
+                                <span className="w-2 h-2 rounded-full bg-violet-500 animate-bounce" />
+                                <span className="w-2 h-2 rounded-full bg-violet-500 animate-bounce [animation-delay:120ms]" />
+                                <span className="w-2 h-2 rounded-full bg-violet-500 animate-bounce [animation-delay:240ms]" />
+                            </div>
+                        </div>
+                    ) : isFailed ? (
+                        <div className="w-[200px] px-4 py-8 rounded-2xl bg-red-50 border border-red-100 flex flex-col items-center gap-2">
+                            <span className="text-lg">😢</span>
+                            <span className="text-xs text-red-500 text-center" title={imgMeta.imageGenError || ''}>
+                                {imgMeta.imageGenError || '图片生成失败'}
+                            </span>
+                            {imgMeta.imageGenSceneDesc && onRetryImageGen && (
+                                <button
+                                    onClick={() => onRetryImageGen(m.id, imgMeta.imageGenSceneDesc)}
+                                    className="px-3 py-1.5 rounded-full bg-red-500 text-white text-xs font-medium active:scale-95"
+                                >
+                                    重试
+                                </button>
+                            )}
+                        </div>
+                    ) : (
+                        <div className="px-4 py-6 rounded-2xl bg-slate-100 text-slate-400 text-xs italic text-center min-w-[120px]">[图片已丢失]</div>
+                    )
                 ) : (
                     <div className="px-4 py-6 rounded-2xl bg-slate-100 text-slate-400 text-xs italic text-center min-w-[120px]">[图片已丢失]</div>
                 )}
@@ -4095,6 +4129,7 @@ const MessageItem = React.memo(({
            prev.userAvatar === next.userAvatar &&
            prev.isLatestMessage === next.isLatestMessage &&
            prev.onMediaLoad === next.onMediaLoad &&
+           prev.onRetryImageGen === next.onRetryImageGen &&
            prev.selectionMode === next.selectionMode &&
            prev.isSelected === next.isSelected &&
            prev.translationEnabled === next.translationEnabled &&

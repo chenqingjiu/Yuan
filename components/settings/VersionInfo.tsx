@@ -192,6 +192,16 @@ const VersionInfo: React.FC = () => {
                         有新版本 · 立即刷新
                     </button>
                 )}
+                {!IS_NATIVE && (
+                    <button
+                        type="button"
+                        onClick={reloadToLatest}
+                        title="清除离线缓存并重新加载（不会删除聊天记录）"
+                        className="px-2.5 py-1 rounded-full text-[10px] font-medium bg-slate-100 text-slate-500 active:scale-95 transition-all"
+                    >
+                        强制刷新
+                    </button>
+                )}
             </div>
             {update === 'none' && (
                 <div className="text-[9px] font-mono text-emerald-500/80 tracking-normal normal-case">
