@@ -1804,7 +1804,7 @@ const Appearance: React.FC = () => {
               </section>
               <div className="grid grid-cols-3 gap-4">
                 {INSTALLED_APPS.map(app => {
-                    const Icon = Icons[app.icon];
+                    const Icon = Icons[app.icon] || Icons.Game;
                     const customUrl = customIcons[app.id];
                     const preserveOutline = !!customUrl && theme.preserveCustomIconOutlines === true;
                     return (

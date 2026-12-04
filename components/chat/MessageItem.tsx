@@ -14,7 +14,7 @@ import GroupTopicDate from './GroupTopicDate';
 import type { ChatSendPhase } from '../../utils/chatSendProgress';
 import { createPortal } from 'react-dom';
 const AivenFishSaleReceipt = React.lazy(() => import('../../apps/vrWorld/AivenFishSaleReceipt').then(module => ({ default: module.AivenFishSaleReceipt })));
-import { Message, ChatTheme, type OSTheme } from '../../types';
+import { Message, ChatTheme, type OSTheme, type LetterRecord, type LetterPaperThemeId } from '../../types';
 import { phoneFieldToText } from '../../utils/phoneEvidence';
 import { tryParseLifeSimResetCard } from '../../utils/lifeSimChatCard';
 import { VALID_INTERJECTION_TAGS, cleanVoiceMarkupForDisplay } from '../../utils/minimaxTts';
@@ -27,6 +27,8 @@ import { formatChatTimeDivider, formatChatTimestamp } from '../../utils/chatMess
 import { isReducedBlurActive } from '../../utils/blurPolicy';
 import { isImageValue, useBlobRefUrl } from '../../utils/blobRef';
 import { buildReplySnapshotContent } from '../../utils/applyAssistantPostProcessing';
+import { HTML_TYPE_LABELS } from '../../utils/fanwai/formatDetector';
+import { getPaperTheme } from '../../utils/letter/paperThemes';
 import { stripLeakedSourceTags } from '../../utils/sanitize';
 import TokenImg from '../os/TokenImg';
 import EmojiImage from './EmojiImage';
@@ -1223,6 +1225,8 @@ interface MessageItemProps {
     onRetryImageGen?: (msgId: number, sceneDesc: string) => void;
     onLongPress: (m: Message) => void;
     onReply: (m: Message) => void;
+    /** 回信卡片展开里的「寄出」回调（旧版三改功能）。 */
+    onLetterReply?: (letter: LetterRecord, text: string) => void | Promise<void>;
     selectionMode: boolean;
     isSelected: boolean;
     onToggleSelect: (id: number) => void;
@@ -1299,6 +1303,7 @@ const MessageItem = React.memo(({
     onRetryImageGen,
     onLongPress,
     onReply,
+    onLetterReply,
     selectionMode,
     isSelected,
     onToggleSelect,
@@ -1367,6 +1372,8 @@ const MessageItem = React.memo(({
     // 无条件解析一次（hook 不能进条件分支）。挂件/头像挂件走 TokenImg，各自组件内解析。
     const bubbleBgUrl = useBlobRefUrl(styleConfig.backgroundImage);
     const [showVoiceText, setShowVoiceText] = useState(previewExpanded);
+    const [openLetter, setOpenLetter] = useState<LetterRecord | null>(null);
+    const [openReply, setOpenReply] = useState<{ text: string; occasion: string; paperTheme?: LetterPaperThemeId } | null>(null);
     const [showSarTruth, setShowSarTruth] = useState(false);
     const [openingCollaborationFile, setOpeningCollaborationFile] = useState(false);
     const [replyOffset, setReplyOffset] = useState(0);
@@ -1533,6 +1540,157 @@ const MessageItem = React.memo(({
             </>
         );
     };
+
+    // HTML 卡片（280px 定宽模块）默认位置就是"视觉居中"的约定：包装层打上 sully-html-wrap，
+    // 让「聊天细节微调」的贴边/缩进规则 :not() 绕开它——美化怎么开卡片都不挪窝。
+    const isHtmlCard = m.type === 'html_card';
+    // 音乐卡片（一起听 / 收歌单）与 HTML 卡片同为定宽模块，跟随同一套 chatModuleAlign 约定。
+    // 条件与下方渲染分支一致：没有 song 元数据会落回普通气泡，不按模块排版。
+    const isMusicCard = m.type === 'music_card' && !!m.metadata?.song;
+    const isModuleCard = isHtmlCard || isMusicCard;
+    // 聊天细节微调 chatModuleAlign：HTML 卡片 / 心象卡片 / 音乐卡片默认水平居中，'anchor' 才贴气泡列。
+    // 心象居中时抽出到气泡行上方的独立行（不带 .group 类，注入的钉位 CSS 自然不命中）。
+    const centerModules = moduleAlign !== 'anchor';
+    // 心象卡片（思考链）：默认渲染在气泡包装层内、气泡上方；居中模式挪到独立行。
+    const thinkingChainNode = !isUser && m.metadata?.thinkingChain ? (
+        <div className={`relative w-full ${selectionMode ? 'pl-7' : ''}`}>
+            {selectionMode && onToggleThinkingSelect && (
+                <div
+                    className="absolute left-0 top-3 cursor-pointer z-20 pointer-events-auto"
+                    onClick={(e) => { e.stopPropagation(); onToggleThinkingSelect(m.id); }}
+                >
+                    <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isThinkingSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
+                        {isThinkingSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
+                    </div>
+                </div>
+            )}
+            <div className={selectionMode ? 'pointer-events-none' : ''}>
+                <ThinkingChainBlock
+                    chain={String(m.metadata!.thinkingChain)}
+                    initiallyExpanded={previewExpanded}
+                    styleId={thinkingChainOptions?.styleId}
+                    customColors={thinkingChainOptions?.customColors}
+                    onOpenSettings={thinkingChainOptions?.onOpenSettings}
+                    translation={m.metadata?.thinkingChainTranslation}
+                    onTranslate={thinkingChainOptions?.onTranslate ? () => thinkingChainOptions.onTranslate!(m) : undefined}
+                />
+            </div>
+        </div>
+    ) : null;
+    const commonLayout = (content: React.ReactNode) => (
+        <>
+            {timeDividerNode}
+            {centerModules && thinkingChainNode && (
+                <div className="sully-chat-psyche-row px-3 flex justify-center">
+                    <div className="w-[72%] max-w-[72%]">{thinkingChainNode}</div>
+                </div>
+            )}
+            <div data-selecting={selectionMode || undefined} className={[
+                'sully-chat-message',
+                isUser
+                    ? 'sully-chat-message-user justify-end'
+                    : `sully-chat-message-ai ${isModuleCard && centerModules ? 'justify-center' : 'justify-start'}`,
+                isFirstInGroup ? 'sully-chat-message-group-first' : '',
+                isLastInGroup ? 'sully-chat-message-group-last' : '',
+                isModuleCard ? 'sully-chat-message-module' : '',
+                `flex items-end ${marginBottom} px-3 group select-none relative transition-[padding] duration-300`,
+                selectionMode ? 'pl-12' : '',
+            ].filter(Boolean).join(' ')}
+            style={{
+                ...(locationPinCharId ? { marginBottom: 18 } : {}),
+                '--sully-chat-message-avatar-size': `${avatarSizePx}px`,
+                '--sully-chat-avatar-time-space': showAvatarTime ? `${AVATAR_TIMESTAMP_HEIGHT}px` : undefined,
+                minHeight: showAvatarTime && shouldShowAvatar && !isModuleCard && avatarPlacement === 'beside' ? avatarSizePx + AVATAR_TIMESTAMP_HEIGHT : undefined,
+            } as React.CSSProperties}>
+                {selectionMode && (
+                    <div className="absolute left-3 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
+                        <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
+                            {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
+                        </div>
+                    </div>
+                )}
+
+                {/* 白框布局钩子：组首额外挂一份默认隐藏的头像；显示它即可做“每轮一次、头像在气泡上方”。 */}
+                {isFirstInGroup && !isModuleCard && (
+                    <div className={`sully-chat-turn-avatar-slot hidden absolute top-0 z-0 ${isUser ? 'right-3' : (selectionMode ? 'left-14' : 'left-3')}`}>
+                        {renderAvatar(isUser ? userAvatar : charAvatar, true)}
+                    </div>
+                )}
+
+                {/* HTML / 音乐卡片是独立模块，不继承普通消息外壳的角色头像。卡片内部自己的头像不受影响。 */}
+                {!isUser && !isModuleCard && (
+                    <div className={`sully-chat-message-avatar-slot absolute bottom-0 z-0 ${selectionMode ? 'left-14' : 'left-3'} transition-[left] duration-300`}>
+                        {renderAvatar(charAvatar)}
+                    </div>
+                )}
+
+                {/*
+                    UPDATED: Limit bubble max-width to 72% for better spacing.
+                    Added min-w-0 to prevent flexbox overflow issues.
+                    Added explicit margins to clear absolute avatars.
+                */}
+                <div className={`sully-chat-message-content relative min-w-0 ${isModuleCard && centerModules ? 'w-fit max-w-full mx-auto' : `max-w-[72%] ${!isUser ? 'ml-12' : 'mr-12'}`} ${isModuleCard ? 'sully-html-wrap' : ''}`}>
+                    <div
+                        aria-hidden="true"
+                        className={`absolute -right-10 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center pointer-events-none transition-all duration-150 ${isReplyReady ? 'bg-indigo-500 text-white shadow-md shadow-indigo-200' : 'bg-white/90 text-slate-400 shadow-sm'}`}
+                        style={{
+                            opacity: Math.min(1, Math.abs(replyOffset) / 36),
+                            transform: replyOffset !== 0 ? `translateY(-50%) scale(${isReplyReady ? 1 : 0.86})` : undefined,
+                        }}
+                    >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                            <path d="M9 17 4 12l5-5" />
+                            <path d="M4 12h10a6 6 0 0 1 6 6v1" />
+                        </svg>
+                    </div>
+                    <div
+                        className={`relative flex flex-col ${isModuleCard && centerModules ? 'items-center' : (isUser ? 'items-end' : 'items-start')} min-w-0`}
+                        style={{
+                            transform: replyOffset !== 0 ? `translateX(${replyOffset}px)` : undefined,
+                            transition: isReplyGestureActive ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                            touchAction: 'pan-y',
+                            userSelect: 'none',
+                            WebkitUserSelect: 'none',
+                            WebkitTouchCallout: 'none',
+                        } as React.CSSProperties}
+                        {...interactionProps}
+                    >
+                    {!centerModules && thinkingChainNode}
+                    <div className={selectionMode ? 'pointer-events-none' : ''}>
+                        {<ChatCardSurface message={m}>{content}</ChatCardSurface>}
+                    </div>
+                    {/* 工具胶囊放在气泡列的正常文档流里，气泡下方的时间（absolute top-full）会自动排到它下面，两者不会叠在一起。 */}
+                    {toolTrace && (
+                        <div className="sully-chat-tool-trace mt-1 inline-flex max-w-full items-start gap-1 rounded-xl border border-slate-200/70 bg-white/80 px-2 py-0.5 text-[10.5px] font-medium leading-snug text-slate-500 shadow-sm select-none">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-px h-3 w-3 shrink-0" aria-hidden="true">
+                                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+                            </svg>
+                            <span className="min-w-0 break-words">调用了工具：{toolTrace}</span>
+                        </div>
+                    )}
+                    {(showSendProgress || showBelowTimestamp) && (
+                        <div className={`sully-chat-timestamp-slot absolute top-full ${isUser ? 'right-0' : 'left-0'} mt-0.5 px-1 flex items-center gap-1 text-[9px] text-slate-400/80 font-medium whitespace-nowrap pointer-events-none`}>
+                            {showSendProgress && <ChatSendProgress phase={sendPhase!} />}
+                            {showBelowTimestamp && (
+                                <span className={`sully-chat-timestamp ${showTimestamp === 'hover' ? 'opacity-0 group-hover:opacity-100 transition-opacity' : ''}`}>
+                                    {formatTime(m.timestamp)}
+                                </span>
+                            )}
+                        </div>
+                    )}
+                    </div>
+                </div>
+
+                {/* 用户侧若存在导入/历史模块卡，也保持同一条“卡片不带消息外侧头像”规则。 */}
+                {isUser && !isModuleCard && (
+                    <div className={`sully-chat-message-avatar-slot absolute right-3 bottom-0 z-0 transition-[left] duration-300`}>
+                        {renderAvatar(userAvatar)}
+                        {locationPinCharId && <ChatLocationPin charId={locationPinCharId} />}
+                    </div>
+                )}
+            </div>
+        </>
+    );
 
     // Secrets are revealed on entering the home, or inspected in history management.
     if (m.type === 'secret_note') return null;
@@ -2115,157 +2273,6 @@ const MessageItem = React.memo(({
             </>
         );
     }
-
-    // HTML 卡片（280px 定宽模块）默认位置就是"视觉居中"的约定：包装层打上 sully-html-wrap，
-    // 让「聊天细节微调」的贴边/缩进规则 :not() 绕开它——美化怎么开卡片都不挪窝。
-    const isHtmlCard = m.type === 'html_card';
-    // 音乐卡片（一起听 / 收歌单）与 HTML 卡片同为定宽模块，跟随同一套 chatModuleAlign 约定。
-    // 条件与下方渲染分支一致：没有 song 元数据会落回普通气泡，不按模块排版。
-    const isMusicCard = m.type === 'music_card' && !!m.metadata?.song;
-    const isModuleCard = isHtmlCard || isMusicCard;
-    // 聊天细节微调 chatModuleAlign：HTML 卡片 / 心象卡片 / 音乐卡片默认水平居中，'anchor' 才贴气泡列。
-    // 心象居中时抽出到气泡行上方的独立行（不带 .group 类，注入的钉位 CSS 自然不命中）。
-    const centerModules = moduleAlign !== 'anchor';
-    // 心象卡片（思考链）：默认渲染在气泡包装层内、气泡上方；居中模式挪到独立行。
-    const thinkingChainNode = !isUser && m.metadata?.thinkingChain ? (
-        <div className={`relative w-full ${selectionMode ? 'pl-7' : ''}`}>
-            {selectionMode && onToggleThinkingSelect && (
-                <div
-                    className="absolute left-0 top-3 cursor-pointer z-20 pointer-events-auto"
-                    onClick={(e) => { e.stopPropagation(); onToggleThinkingSelect(m.id); }}
-                >
-                    <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isThinkingSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
-                        {isThinkingSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
-                    </div>
-                </div>
-            )}
-            <div className={selectionMode ? 'pointer-events-none' : ''}>
-                <ThinkingChainBlock
-                    chain={String(m.metadata!.thinkingChain)}
-                    initiallyExpanded={previewExpanded}
-                    styleId={thinkingChainOptions?.styleId}
-                    customColors={thinkingChainOptions?.customColors}
-                    onOpenSettings={thinkingChainOptions?.onOpenSettings}
-                    translation={m.metadata?.thinkingChainTranslation}
-                    onTranslate={thinkingChainOptions?.onTranslate ? () => thinkingChainOptions.onTranslate!(m) : undefined}
-                />
-            </div>
-        </div>
-    ) : null;
-    const commonLayout = (content: React.ReactNode) => (
-        <>
-            {timeDividerNode}
-            {centerModules && thinkingChainNode && (
-                <div className="sully-chat-psyche-row px-3 flex justify-center">
-                    <div className="w-[72%] max-w-[72%]">{thinkingChainNode}</div>
-                </div>
-            )}
-            <div data-selecting={selectionMode || undefined} className={[
-                'sully-chat-message',
-                isUser
-                    ? 'sully-chat-message-user justify-end'
-                    : `sully-chat-message-ai ${isModuleCard && centerModules ? 'justify-center' : 'justify-start'}`,
-                isFirstInGroup ? 'sully-chat-message-group-first' : '',
-                isLastInGroup ? 'sully-chat-message-group-last' : '',
-                isModuleCard ? 'sully-chat-message-module' : '',
-                `flex items-end ${marginBottom} px-3 group select-none relative transition-[padding] duration-300`,
-                selectionMode ? 'pl-12' : '',
-            ].filter(Boolean).join(' ')}
-            style={{
-                ...(locationPinCharId ? { marginBottom: 18 } : {}),
-                '--sully-chat-message-avatar-size': `${avatarSizePx}px`,
-                '--sully-chat-avatar-time-space': showAvatarTime ? `${AVATAR_TIMESTAMP_HEIGHT}px` : undefined,
-                minHeight: showAvatarTime && shouldShowAvatar && !isModuleCard && avatarPlacement === 'beside' ? avatarSizePx + AVATAR_TIMESTAMP_HEIGHT : undefined,
-            } as React.CSSProperties}>
-                {selectionMode && (
-                    <div className="absolute left-3 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
-                        <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
-                            {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
-                        </div>
-                    </div>
-                )}
-
-                {/* 白框布局钩子：组首额外挂一份默认隐藏的头像；显示它即可做“每轮一次、头像在气泡上方”。 */}
-                {isFirstInGroup && !isModuleCard && (
-                    <div className={`sully-chat-turn-avatar-slot hidden absolute top-0 z-0 ${isUser ? 'right-3' : (selectionMode ? 'left-14' : 'left-3')}`}>
-                        {renderAvatar(isUser ? userAvatar : charAvatar, true)}
-                    </div>
-                )}
-
-                {/* HTML / 音乐卡片是独立模块，不继承普通消息外壳的角色头像。卡片内部自己的头像不受影响。 */}
-                {!isUser && !isModuleCard && (
-                    <div className={`sully-chat-message-avatar-slot absolute bottom-0 z-0 ${selectionMode ? 'left-14' : 'left-3'} transition-[left] duration-300`}>
-                        {renderAvatar(charAvatar)}
-                    </div>
-                )}
-
-                {/*
-                    UPDATED: Limit bubble max-width to 72% for better spacing.
-                    Added min-w-0 to prevent flexbox overflow issues.
-                    Added explicit margins to clear absolute avatars.
-                */}
-                <div className={`sully-chat-message-content relative min-w-0 ${isModuleCard && centerModules ? 'w-fit max-w-full mx-auto' : `max-w-[72%] ${!isUser ? 'ml-12' : 'mr-12'}`} ${isModuleCard ? 'sully-html-wrap' : ''}`}>
-                    <div
-                        aria-hidden="true"
-                        className={`absolute -right-10 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center pointer-events-none transition-all duration-150 ${isReplyReady ? 'bg-indigo-500 text-white shadow-md shadow-indigo-200' : 'bg-white/90 text-slate-400 shadow-sm'}`}
-                        style={{
-                            opacity: Math.min(1, Math.abs(replyOffset) / 36),
-                            transform: replyOffset !== 0 ? `translateY(-50%) scale(${isReplyReady ? 1 : 0.86})` : undefined,
-                        }}
-                    >
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                            <path d="M9 17 4 12l5-5" />
-                            <path d="M4 12h10a6 6 0 0 1 6 6v1" />
-                        </svg>
-                    </div>
-                    <div
-                        className={`relative flex flex-col ${isModuleCard && centerModules ? 'items-center' : (isUser ? 'items-end' : 'items-start')} min-w-0`}
-                        style={{
-                            transform: replyOffset !== 0 ? `translateX(${replyOffset}px)` : undefined,
-                            transition: isReplyGestureActive ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-                            touchAction: 'pan-y',
-                            userSelect: 'none',
-                            WebkitUserSelect: 'none',
-                            WebkitTouchCallout: 'none',
-                        } as React.CSSProperties}
-                        {...interactionProps}
-                    >
-                    {!centerModules && thinkingChainNode}
-                    <div className={selectionMode ? 'pointer-events-none' : ''}>
-                        {<ChatCardSurface message={m}>{content}</ChatCardSurface>}
-                    </div>
-                    {/* 工具胶囊放在气泡列的正常文档流里，气泡下方的时间（absolute top-full）会自动排到它下面，两者不会叠在一起。 */}
-                    {toolTrace && (
-                        <div className="sully-chat-tool-trace mt-1 inline-flex max-w-full items-start gap-1 rounded-xl border border-slate-200/70 bg-white/80 px-2 py-0.5 text-[10.5px] font-medium leading-snug text-slate-500 shadow-sm select-none">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-px h-3 w-3 shrink-0" aria-hidden="true">
-                                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-                            </svg>
-                            <span className="min-w-0 break-words">调用了工具：{toolTrace}</span>
-                        </div>
-                    )}
-                    {(showSendProgress || showBelowTimestamp) && (
-                        <div className={`sully-chat-timestamp-slot absolute top-full ${isUser ? 'right-0' : 'left-0'} mt-0.5 px-1 flex items-center gap-1 text-[9px] text-slate-400/80 font-medium whitespace-nowrap pointer-events-none`}>
-                            {showSendProgress && <ChatSendProgress phase={sendPhase!} />}
-                            {showBelowTimestamp && (
-                                <span className={`sully-chat-timestamp ${showTimestamp === 'hover' ? 'opacity-0 group-hover:opacity-100 transition-opacity' : ''}`}>
-                                    {formatTime(m.timestamp)}
-                                </span>
-                            )}
-                        </div>
-                    )}
-                    </div>
-                </div>
-
-                {/* 用户侧若存在导入/历史模块卡，也保持同一条“卡片不带消息外侧头像”规则。 */}
-                {isUser && !isModuleCard && (
-                    <div className={`sully-chat-message-avatar-slot absolute right-3 bottom-0 z-0 transition-[left] duration-300`}>
-                        {renderAvatar(userAvatar)}
-                        {locationPinCharId && <ChatLocationPin charId={locationPinCharId} />}
-                    </div>
-                )}
-            </div>
-        </>
-    );
 
     // [New] Social Card Rendering
     // --- Chat Forward Card ---
@@ -4129,6 +4136,7 @@ const MessageItem = React.memo(({
            prev.userAvatar === next.userAvatar &&
            prev.isLatestMessage === next.isLatestMessage &&
            prev.onMediaLoad === next.onMediaLoad &&
+           prev.onLetterReply === next.onLetterReply &&
            prev.onRetryImageGen === next.onRetryImageGen &&
            prev.selectionMode === next.selectionMode &&
            prev.isSelected === next.isSelected &&

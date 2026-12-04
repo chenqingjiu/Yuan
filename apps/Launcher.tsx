@@ -1,6 +1,6 @@
 import React, { useMemo, useEffect, useLayoutEffect, useState, useRef, useCallback } from 'react';
 import { isPaperWallpaper, useOS } from '../context/OSContext';
-import { INSTALLED_APPS, DOCK_APPS, DEV_ONLY_APP_IDS } from '../constants';
+import { INSTALLED_APPS, DOCK_APPS, DEV_ONLY_APP_IDS, CHAR_CREATOR_DESKTOP_EVENT, isCharCreatorPinnedToDesktop } from '../constants';
 import { isDevDebugAvailable, subscribeDevDebugAvailability } from '../utils/devDebug';
 import AppIcon from '../components/os/AppIcon';
 import { AppID, type AppConfig, type OSTheme } from '../types';
@@ -213,12 +213,35 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
   // 会让它锁在 mount 时的初值。
   const [devDebugVisible, setDevDebugVisible] = useState(() => !staticPreview && isDevDebugAvailable());
   useEffect(() => subscribeDevDebugAvailability(setDevDebugVisible), []);
+  // 设置 → 桌面 里的「显示捏脸·开发」开关：默认关，保持和作者一致的 4×2 首屏。
+  const [charCreatorPinned, setCharCreatorPinned] = useState(() => !staticPreview && isCharCreatorPinnedToDesktop());
+  useEffect(() => {
+      const onToggle = (event: Event) => {
+          const detail = (event as CustomEvent<boolean>).detail;
+          setCharCreatorPinned(typeof detail === 'boolean' ? detail : isCharCreatorPinnedToDesktop());
+      };
+      window.addEventListener(CHAR_CREATOR_DESKTOP_EVENT, onToggle);
+      return () => window.removeEventListener(CHAR_CREATOR_DESKTOP_EVENT, onToggle);
+  }, []);
+  // 一次性对齐作者排布：老存档里如果「捏脸·开发」混进了图标网格、或缺少新版才有的「同行」，
+  // 说明这是旧版顺序。清一次坐标布局让 resolveLauncherLayout 按作者默认顺序重推（只做一次，之后尊重用户整理）。
+  useEffect(() => {
+      if (staticPreview) return;
+      const KEY = 'sully.layout-author-default-v1';
+      try { if (window.localStorage.getItem(KEY) === '1') return; } catch { return; }
+      const items = theme.launcherLayouts?.portrait?.items ?? [];
+      const ids = items.map(item => item.id);
+      const stale = items.length > 0 && (ids.includes(AppID.CharCreatorDev) || !ids.includes(AppID.Companion));
+      try { window.localStorage.setItem(KEY, '1'); } catch { /* 隐私模式忽略 */ }
+      if (stale) void updateTheme({ launcherLayouts: undefined, launcherAppOrder: undefined, launcherPinwheelOrder: undefined });
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const gridAppIds = useMemo(() => INSTALLED_APPS
       .filter(app =>
           !DOCK_APPS.includes(app.id)
-          // 「捏脸·开发」这类开发用 App 仅在开发模式（右下角开发徽标可见或手动解锁时）显示
-          && (!DEV_ONLY_APP_IDS.has(app.id) || devDebugVisible))
-      .map(app => app.id as string), [devDebugVisible]);
+          // 「捏脸·开发」这类开发用 App 仅在开发模式或用户手动钉到桌面时显示
+          && (!DEV_ONLY_APP_IDS.has(app.id) || devDebugVisible || charCreatorPinned))
+      .map(app => app.id as string), [devDebugVisible, charCreatorPinned]);
   const appById = useMemo(() => new Map(INSTALLED_APPS.map(app => [app.id as string, app])), []);
 
   const widgetKinds = useMemo(() => launcherWidgetKinds(theme), [theme.launcherCustomWidgets]); // eslint-disable-line react-hooks/exhaustive-deps

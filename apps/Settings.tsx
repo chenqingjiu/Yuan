@@ -42,6 +42,7 @@ import SettingsDetailPage from '../components/settings/SettingsDetailPage';
 import Modal from '../components/os/Modal';
 import BackButton from '../components/os/BackButton';
 import Switch from '../components/os/Switch';
+import { isCharCreatorPinnedToDesktop, setCharCreatorPinnedToDesktop } from '../constants';
 import Checkbox from '../components/os/Checkbox';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import UserHolidaySettings from '../components/settings/UserHolidaySettings';
@@ -1141,6 +1142,19 @@ const Settings: React.FC = () => {
   const [exportUserScope, setExportUserScope] = useState<'current' | 'all'>('current');
   // 卡片内页签：备份默认打开已在用的那一侧
   const [backupTab, setBackupTab] = useState<'local' | 'cloud'>(() => cloudBackupConfig.enabled ? 'cloud' : 'local');
+  // 桌面排布：默认和作者一致（捏脸开发隐藏），需要时手动钉到桌面。
+  const [creatorPinned, setCreatorPinned] = useState(() => isCharCreatorPinnedToDesktop());
+  const [layoutHint, setLayoutHint] = useState('');
+  const handleToggleCreator = (next: boolean) => {
+    setCreatorPinned(next);
+    setCharCreatorPinnedToDesktop(next);
+  };
+  const handleResetLauncherLayout = () => {
+    updateTheme({ launcherLayouts: undefined, launcherAppOrder: undefined, launcherPinwheelOrder: undefined });
+    setLayoutHint('已还原，回到桌面即可看到');
+    setTimeout(() => setLayoutHint(''), 4000);
+  };
+
   const [apiTab, setApiTab] = useState<'chat' | 'vision' | 'video' | 'sub' | 'imagegen' | 'visionvideo' | 'logs'>(entry === 'vision' || entry === 'video' ? entry : 'chat');
   const [videoFocus, setVideoFocus] = useState<CompanionVideoProvider>();
   const [voiceFocus, setVoiceFocus] = useState<{ provider?: TtsProvider }>();
@@ -3861,6 +3875,35 @@ const Settings: React.FC = () => {
 
         {/* 打赏入口放在设置卡片之后，免得把应用锁、关于这些设置项隔开 */}
         {packageHas('tipping') && <SullySupportEntry ref={supportEntryRef} onOpen={() => { trackEvent('打开打赏 Sully', { 入口: '设置' }); setSupportLanding(undefined); setShowSupport(true); }} />}
+
+        <SettingsSection
+            title="桌面"
+            icon={
+                <div className="p-2 bg-slate-100/60 rounded-xl text-slate-500">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4"><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25A2.25 2.25 0 0 1 13.5 18v-2.25Z" /></svg>
+                </div>
+            }
+        >
+            <div className="flex items-start justify-between gap-3 py-1">
+                <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-700">在桌面显示「捏脸·开发」</div>
+                    <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">默认隐藏，和原作者保持一致的 4 列 × 2 行首屏。打开后它会作为附加图标排到桌面末尾。</p>
+                </div>
+                <Switch checked={creatorPinned} onChange={handleToggleCreator} aria-label="在桌面显示捏脸开发" />
+            </div>
+            <div className="h-px bg-slate-100 my-2" />
+            <div className="py-1">
+                <div className="text-xs font-bold text-slate-700">恢复默认桌面排布</div>
+                <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">按作者的默认顺序重排图标（神经链接、记忆宫殿、电话、同行…）。聊天记录和桌面组件里的内容都不受影响。</p>
+                <button
+                    type="button"
+                    onClick={handleResetLauncherLayout}
+                    className="mt-2 px-3 py-1.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 active:scale-95 transition-transform"
+                >
+                    {layoutHint || '还原排布'}
+                </button>
+            </div>
+        </SettingsSection>
 
         <VersionInfo />
         </>}

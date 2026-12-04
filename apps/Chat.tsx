@@ -29,7 +29,7 @@ import { DB } from '../utils/db';
 import { isVisibleChatMessage } from '../utils/chatMessageVisibility';
 import { chatCharacterDisplayName } from '../utils/characterRemark';
 import { useChatViewportAnchor } from '../utils/useChatViewportAnchor';
-import { AppID, Message, MessageType, MemoryFragment, Emoji, EmojiCategory, DailySchedule, ScheduleSlot } from '../types';
+import { AppID, Message, MessageType, MemoryFragment, Emoji, EmojiCategory, DailySchedule, ScheduleSlot, type LetterRecord } from '../types';
 import { processImageToBlob } from '../utils/file';
 import { safeResponseJson, extractContent } from '../utils/safeApi';
 import { buildChatFineTuneCss, mergeChatFineTune } from '../utils/chatFineTuneCss';
@@ -132,6 +132,7 @@ import { trackDiaryEvent, trackEvent, noteMessageSent } from '../utils/analytics
 import { markAmsgStateDirty, markAmsgStateDirtyForAll } from '../utils/amsgStateSync';
 import { AMSG_INSTANT_CHAT_PENDING_EVENT, AMSG_INSTANT_CHAT_PENDING_LS_KEY, getInstantChatPending } from '../utils/amsgInstantChat';
 import { formatAmsgToolTrace } from '../utils/amsgToolTrace';
+import { saveLetterReply, letterReplyMeta } from '../utils/letter/reply';
 import { resolveSARModuleSpeechSource } from '../utils/vrWorld/sarModuleRuntime';
 import {
     VOICE_FAVORITES_CHANGED_EVENT,
@@ -2015,6 +2016,29 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             autoGenerateImage(msgId, sceneDesc);
         }
     }, [char, apiConfig, messages, userProfile]);
+
+    // 来信卡片里的回信：落库成一条 letter_reply_card，和来信成对。
+    const handleLetterReply = async (letter: LetterRecord, text: string) => {
+        if (!char) return;
+        const trimmed = text.trim();
+        if (!trimmed) return;
+        try {
+            const newMsgId = await saveLetterReply(letter, trimmed, char, updateCharacter);
+            setMessages(prev => [...prev, {
+                id: newMsgId,
+                charId: char.id,
+                role: 'user',
+                type: 'letter_reply_card',
+                content: trimmed,
+                timestamp: Date.now(),
+                metadata: letterReplyMeta(letter),
+            } as Message]);
+            addToast('回信已寄出', 'success');
+        } catch (e: any) {
+            console.error('[Letter] reply failed:', e);
+            addToast('回信寄出失败，请重试', 'error');
+        }
+    };
 
     // AI 打字刚结束的瞬间检查最新一批回复里有没有「图片- 描述」，有就自动生图。
     const prevIsTypingForImageGenRef = useRef(false);
@@ -4421,6 +4445,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             isLatestMessage={!nextMessage}
                             onMediaLoad={handleMessageMediaLoad}
                             onRetryImageGen={retryImageGen}
+                            onLetterReply={handleLetterReply}
                             moduleAlign={mergedFineTune.chatModuleAlign || 'center'}
                             onLongPress={handleMessageLongPress}
                             onReply={handleQuickReply}

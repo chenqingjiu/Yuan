@@ -85,6 +85,7 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   LifeRecord: ({ className }) => <Leaf className={className} weight="regular" />,
   Fanwai: ({ className }) => <Feather className={className} weight="regular" />,
   Weread: ({ className }) => <Books className={className} weight="regular" />,
+  GameHub: ({ className }) => <GameController className={className} weight="regular" />,
 };
 
 export const INSTALLED_APPS: AppConfig[] = [
@@ -130,13 +131,27 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.LifeSim, name: '都市人生', icon: 'LifeSim', color: 'purple' },
   { id: AppID.SpecialMoments, name: '特别时光', icon: 'SpecialMoments', color: 'pink' },
   { id: AppID.Music, name: '音乐', icon: 'Music', color: 'rose' },
-  { id: AppID.CharCreatorDev, name: '捏脸·开发', icon: 'CharCreatorDev', color: 'amber' }, // 用户要求常驻桌面
+  { id: AppID.CharCreatorDev, name: '捏脸·开发', icon: 'CharCreatorDev', color: 'amber' }, // 开发用：默认隐藏，设置里可手动钉到桌面
   // { id: AppID.QQBridge, name: 'QQ 桥', icon: 'QQBridge', color: 'sky' }, // Hidden temporarily
 ];
 
 /** 只在开发模式显示的 App：桌面（apps/Launcher.tsx）在开发模式外隐藏它们。 */
-// 用户要求「捏脸·开发」常驻桌面（上游默认是开发模式专用，这里留空）。
-export const DEV_ONLY_APP_IDS: ReadonlySet<string> = new Set<string>([]);
+export const DEV_ONLY_APP_IDS: ReadonlySet<string> = new Set([AppID.CharCreatorDev]);
+
+/** 用户可手动把「捏脸·开发」钉到桌面（设置 → 桌面）。默认关，保持和上游一致的桌面排布。 */
+export const CHAR_CREATOR_DESKTOP_KEY = 'sully.char-creator-desktop';
+export const CHAR_CREATOR_DESKTOP_EVENT = 'sully:char-creator-desktop';
+
+export function isCharCreatorPinnedToDesktop(): boolean {
+  if (typeof window === 'undefined') return false;
+  try { return window.localStorage.getItem(CHAR_CREATOR_DESKTOP_KEY) === '1'; } catch { return false; }
+}
+
+export function setCharCreatorPinnedToDesktop(on: boolean): void {
+  if (typeof window === 'undefined') return;
+  try { window.localStorage.setItem(CHAR_CREATOR_DESKTOP_KEY, on ? '1' : '0'); } catch { /* 隐私模式忽略 */ }
+  window.dispatchEvent(new CustomEvent<boolean>(CHAR_CREATOR_DESKTOP_EVENT, { detail: on }));
+}
 
 /**
  * 桌面模板组件的 open 能填的 App：已安装、且不是开发用的。组件库导入、协同安装、制作提示词和渲染时的点击都用这一份。
