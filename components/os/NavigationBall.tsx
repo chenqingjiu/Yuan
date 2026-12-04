@@ -1,11 +1,14 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useOS } from '../../context/OSContext';
 import { NAVIGATION_SLOT_APPS, NAVIGATION_BALL_POSITION_KEY, subscribeNavigationBallPositionReset, useNavigationBallEnabled, useNavigationBallSlots, useNavigationPickerOpen } from '../../utils/navigationBall';
-import { AppID } from '../../types';
 import { Icons } from '../../constants';
 import { ArrowUUpLeft, GearSix, House, PlugsConnected, Plus, SlidersHorizontal, X } from '@phosphor-icons/react';
-import { requestSettingsFocus } from '../../utils/settingsNavigation';
-import { describeNavigationShortcut, type NavigationShortcut, type ShortcutCharacter } from '../../utils/navigationShortcuts';
+import { LocalBackLayerOffset } from '../../hooks/useLocalBackHandler';
+import FloatingSettingsPanel from '../settings/FloatingSettingsPanel';
+import { trackSettingsPanel } from '../../utils/navigationSettingsAnalytics';
+import { trackEvent } from '../../utils/analytics';
+import { trackQuickPreset } from '../../utils/apiSlotAnalytics';
+import { describeNavigationShortcut, type SettingsShortcutId, type NavigationShortcut, type ShortcutCharacter } from '../../utils/navigationShortcuts';
 import { launchNavigationShortcut } from '../../utils/navigationShortcutLaunch';
 import { clampBubblePos, resolveSafeTopInset } from '../../utils/floatingBallBounds';
 import { isIOSStandaloneWebApp, readSafeAreaInsets } from '../../utils/iosStandalone';
@@ -43,6 +46,9 @@ export function DraggableNavigationBall({ onBack, onHome, onApi, onShortcut, onC
   const [open, setOpen] = useState(false);
   const [parentSize, setParentSize] = useState({ width: 0, height: 0, top: 0, bottom: 0 });
   const latest = useRef(position); latest.current = position;
+  // 用户放下的位置（存过的或刚拖到的），null 是默认的右下角。容器尺寸变化只重新夹显示位置、不改它：
+  // 外壳刚挂载还没排版时是 0×0，按它夹会把球推到左上角，之后尺寸正常了也回不去。
+  const preferred = useRef(position);
   const suppressClick = useRef(false);
   const drag = useRef<{ pointerId: number; startX: number; startY: number; origin: Position;
     bounds: ReturnType<typeof measure>['bounds']; moved: boolean } | null>(null);
@@ -51,15 +57,16 @@ export function DraggableNavigationBall({ onBack, onHome, onApi, onShortcut, onC
     if (!parent) return;
     const constrain = () => {
       const { bounds } = measure(parent);
+      if (!bounds.parentW || !bounds.parentH) return;
       setParentSize({ width: bounds.parentW, height: bounds.parentH, top: bounds.insetTop, bottom: bounds.insetBottom });
-      const value = latest.current || { x: bounds.parentW - SIZE - 12, y: bounds.parentH - SIZE - 96 };
+      const value = preferred.current || { x: bounds.parentW - SIZE - 12, y: bounds.parentH - SIZE - 96 };
       const next = clampBubblePos(value.x, value.y, bounds);
       latest.current = next; setPosition(next);
     };
     constrain();
     const unsubscribeReset = subscribeNavigationBallPositionReset(() => {
       drag.current = null; suppressClick.current = false; setOpen(false);
-      latest.current = null; constrain();
+      preferred.current = null; latest.current = null; setPosition(null); constrain();
     });
     const observer = new ResizeObserver(constrain); observer.observe(parent);
     return () => { observer.disconnect(); unsubscribeReset(); };
@@ -75,6 +82,7 @@ export function DraggableNavigationBall({ onBack, onHome, onApi, onShortcut, onC
     if (!drag.current || drag.current.pointerId !== event.pointerId) return;
     suppressClick.current = cancelled || drag.current.moved;
     if (drag.current.moved && latest.current) {
+      preferred.current = latest.current;
       try { localStorage.setItem(POSITION_KEY, JSON.stringify(latest.current)); } catch { /* Keep the current position. */ }
     }
     drag.current = null;
@@ -134,13 +142,34 @@ export function DraggableNavigationBall({ onBack, onHome, onApi, onShortcut, onC
   </div>;
 }
 export default function NavigationBall() {
+  const { isLocked } = useOS();
+  return isLocked ? null : <UnlockedNavigationBall />;
+}
+
+function UnlockedNavigationBall() {
   const enabled = useNavigationBallEnabled();
   const pickerOpen = useNavigationPickerOpen();
-  const { isLocked, handleBack, closeApp, openApp, characters = [], setActiveCharacterId, addToast } = useOS();
-  const openSettingsAt = (target: 'api' | 'navigation') => { requestSettingsFocus(target); openApp(AppID.Settings); };
-  return enabled && !isLocked && !pickerOpen ? <DraggableNavigationBall onBack={handleBack} onHome={closeApp}
-    onApi={() => openSettingsAt('api')} characters={characters}
-    onShortcut={shortcut => launchNavigationShortcut(shortcut, { characters, openApp, setActiveCharacterId,
-      onMissingTarget: () => { addToast('这个角色已不存在，请重新设置槽位', 'error'); openSettingsAt('navigation'); } })}
-    onConfigure={() => openSettingsAt('navigation')} /> : null;
+  const { handleBack, closeApp, openApp, characters = [], setActiveCharacterId, addToast, apiPresets } = useOS();
+  const [panel, setPanel] = useState<SettingsShortcutId | null>(null);
+  const openSettingsPanel = (id: SettingsShortcutId) => {
+    if (id === 'chat-presets') {
+      trackQuickPreset('点击入口');
+      if (!apiPresets.length) {
+        trackQuickPreset('无预设'); addToast('请先新建聊天 API 预设', 'info'); id = 'api';
+      }
+    }
+    trackSettingsPanel(id, '点击入口');
+    if (id === 'amsg2') trackEvent('打开主动消息2.0配置');
+    setPanel(id);
+  };
+  const close = () => { if (panel) trackSettingsPanel(panel, '关闭'); setPanel(null); };
+  return <>{enabled && !pickerOpen && !panel && <DraggableNavigationBall onBack={handleBack} onHome={closeApp}
+    onApi={() => openSettingsPanel('api')} characters={characters}
+    onShortcut={shortcut => launchNavigationShortcut(shortcut, { characters, openApp, setActiveCharacterId, openSettingsPanel,
+      onMissingTarget: () => { addToast('这个角色已不存在，请重新设置槽位', 'error'); openSettingsPanel('navigation'); } })}
+    onConfigure={() => openSettingsPanel('navigation')} />}
+    {panel && <LocalBackLayerOffset.Provider value={1000}>
+      <FloatingSettingsPanel entry={panel} close={close} open={openSettingsPanel} />
+    </LocalBackLayerOffset.Provider>}
+  </>;
 }

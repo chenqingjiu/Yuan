@@ -7,13 +7,31 @@ import {BEAUTY_CATALOG_URL,loadBeautyCatalog,loadCatalogPreview,sameCatalogTerms
 import {beautyRequest,downloadBeauty} from '../../utils/beautyShareClient';
 import type {BeautyShare} from '../../utils/beautyShareContract';
 import {useWardrobeDetailDialog} from '../chat/ChatDecorationTrial';
+import {useModalOpenMarker} from '../../utils/modalOpenMarker';
 import {validateDecoration} from '../../utils/chatDecoration';
 import BeautyPresetPreview from '../share/BeautyPresetPreview';
+import Checkbox from '../os/Checkbox';
+import {BEAUTY_CHECKBOX_CLASS} from '../share/BeautyShareContents';
 import './BeautyWardrobe.css';
 import './BeautyCatalog.css';
+import {BEAUTY_REPORT_EMAIL,beautyReportMailto} from '../../utils/beautyReport';
+
+// 举报入口只展示联系方式和作品标识，由用户自己发邮件；不发请求，也没有后端。
+function CatalogReport({code}:{code:string}){
+  const [notice,setNotice]=useState('');
+  const copy=async(label:string,text:string)=>{try{await navigator.clipboard.writeText(text);setNotice('已复制'+label);}catch{setNotice('复制失败，请长按文字手动复制');}};
+  return <details className="catalog-report"><summary>举报这个作品</summary>
+    <p>作品涉及侵权、盗用或不当内容时，请发邮件说明情况，并附上作品标识。</p>
+    <p>联系邮箱：<span className="catalog-report-value">{BEAUTY_REPORT_EMAIL}</span><button type="button" onClick={()=>void copy('邮箱',BEAUTY_REPORT_EMAIL)}>复制</button></p>
+    <p>作品标识：<span className="catalog-report-value">{code}</span><button type="button" onClick={()=>void copy('作品标识',code)}>复制</button></p>
+    <p><a href={beautyReportMailto(code)}>用邮件应用发送</a></p>
+    {notice&&<p role="status">{notice}</p>}
+  </details>;
+}
 
 function CatalogDetail({entry,onClose,onReceive}:{entry:BeautyCatalogEntry;onClose:()=>void;onReceive:(pack:unknown,share:BeautyShare)=>Promise<void>}){
   const {dialog,trial}=useWardrobeDetailDialog();
+  useModalOpenMarker(!trial?.active);
   const [pack,setPack]=useState<unknown>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const [terms,setTerms]=useState<BeautyShare>(entry),[accepted,setAccepted]=useState(false);
   useLocalBackHandler(()=>{if(!busy)onClose();return true;}, 40);
@@ -35,11 +53,12 @@ function CatalogDetail({entry,onClose,onReceive}:{entry:BeautyCatalogEntry;onClo
         <p>{terms.metadata.allowRemix?'允许二改':'禁止二改'} · {terms.metadata.allowRedistribute?'允许二次传播':'禁止二次传播'}</p>
         <p className="wardrobe-message">{terms.metadata.message}</p><p>Repo：{terms.metadata.platforms.join('、')}{terms.metadata.contact&&' · '+terms.metadata.contact}</p>
         <p>导出版本：{terms.metadata.exportVersion}</p><p>{terms.metadata.bugFeedback==='welcome'?'欢迎反馈 Bug':'Bug 请自行修复处理'}</p>
-        <label className="catalog-accept"><input type="checkbox" disabled={busy} checked={accepted} onChange={e=>setAccepted(e.target.checked)}/>我已阅读作者的使用规范</label>
+        <label className="catalog-accept"><Checkbox className={BEAUTY_CHECKBOX_CLASS} disabled={busy} checked={accepted} onChange={next=>setAccepted(next)}/>我已阅读作者的使用规范</label>
         {error&&<p role="alert">{error}</p>}
+        <CatalogReport code={entry.code}/>
       </div>
     </div>
-    <footer>{canTry?<button disabled={busy||!accepted} onClick={()=>void run(async()=>{
+    <footer>{canTry?<button className="is-secondary" disabled={busy||!accepted} onClick={()=>void run(async()=>{
       const {data,latest}=await readCurrent();
       await trial.start(validateDecoration(data),{kind:'imported',share:latest,credit:latest.metadata.credit,allowRemix:latest.metadata.allowRemix,allowRedistribute:latest.metadata.allowRedistribute},async()=>{await readCurrent();});
     })}>试用</button>:<span>先收藏，再选择角色应用</span>}<button disabled={busy||!accepted} onClick={()=>void run(async()=>{

@@ -40,6 +40,7 @@ import type { MusicCfg, Song, LyricLine, MusicPlaybackSnapshot, RecentTrackChang
 import { isPromptBuildSkipped, isSystemMessageMergeEnabled } from './devDebug';
 import { mergeSystemMessages } from './systemMessageMerge';
 import { cleanApiMessages, flattenImageContentParts } from './promptMessageCleanup';
+import { fitChatImagesToBudget } from './chatImageBudget';
 import { materializeVisionDescriptions } from './visionApi';
 import { materializeVideoDescriptions } from './videoApi';
 import type { RecallEntryPoint, RecallTrace } from './memoryPalace/trace';
@@ -47,6 +48,7 @@ import { isChatConversationEntry } from './memoryPalace/trace';
 import { loadCollaborationFileCabinetBlock } from '../features/collaboration/chatLibrary';
 import { buildSARUserSurfaceRequest, selectSARUserSurfaceTargets } from './vrWorld/sarUserSurface';
 import { getSARModuleRuntimePlan } from './vrWorld/sarModuleRuntime';
+import type { WorldbookSceneId } from './worldbookScenes';
 
 export { cleanApiMessages, flattenImageContentParts } from './promptMessageCleanup';
 
@@ -59,10 +61,21 @@ export interface UserListeningContext {
 
 export interface BuildChatPayloadInput {
     signal?: AbortSignal;
+    /** 世界书生效场景，必填：私聊、QQ 桥、家园手机等调用方各自声明。 */
+    scene: WorldbookSceneId;
+    /** A preview holds the receipt until its reply is accepted. */
+    onRecallReceipt?: (ids: string[]) => void;
     /** Local phase timings only; no request content or telemetry. */
     onPreparationStage?: (event:ChatPreparationEvent)=>void;
     /** Replace ChatApp output/tool rules, retaining the same context pipeline and ordering. */
-    appPrompt?: { rules: string; scene: string; messages?: Array<{role: 'user' | 'assistant'; content: string}> };
+    appPrompt?: {
+        rules: string;
+        scene: string;
+        messages?: Array<{role: 'user' | 'assistant'; content: string}>;
+        /** A live companion can recall while its first reply is being generated.
+         * Resolve the planned utterance AFTER recall, BEFORE worldbook scanning/depth placement. */
+        prepareMessages?: () => Promise<Array<{role: 'user' | 'assistant'; content: string}>>;
+    };
     /** Present only while ChatApp is embedded in the home phone; never persisted. */
     homePhoneContext?: string;
     char: CharacterProfile;
@@ -299,6 +312,8 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         for (const message of selectedHistory) uniqueMessages.set(message.id, message);
         const visionAppMeta = input.recallEntryPoint === 'home_3d'
             ? { appId: 'room3d', appName: '3D家园' }
+            : input.recallEntryPoint === 'companion'
+                ? { appId: 'companion', appName: '同行' }
             : input.recallEntryPoint === 'collaboration'
                 ? { appId: 'collaboration', appName: '协同工作' }
                 : input.recallEntryPoint === 'vr_world'
@@ -348,7 +363,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
             undefined,
             { useVisionDescriptions, stickerVision, contextHighWaterMark, protectPendingChatTurn: true },
         );
-        const cleanedApiMessages = cleanApiMessages(input.stripImages ? flattenImageContentParts(apiMessages) : apiMessages);
+        const cleanedApiMessages = cleanApiMessages(input.stripImages ? flattenImageContentParts(apiMessages) : await fitChatImagesToBudget(apiMessages));
         console.warn('[DevDebug] Prompt Build skipped: sending chat history without system prompt injection.');
         return {
             systemPrompt: '',
@@ -376,7 +391,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         recentMsgsHint,
         input.recallQueryHint,
         userProfile?.name,
-        { entryPoint: input.recallEntryPoint ?? 'chat_payload' },
+        { entryPoint: input.recallEntryPoint ?? 'chat_payload', onRecallReceipt: input.onRecallReceipt },
     ));
 
     input.signal?.throwIfAborted();
@@ -415,10 +430,15 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         { useVisionDescriptions, stickerVision, contextHighWaterMark, protectPendingChatTurn: true },
     );
 
-    // ── 8. 剥离历史里旧的双语标签（stripImages 时先压平 image_url → 纯文本占位） ──
-    const cleanedApiMessages = cleanApiMessages(input.stripImages ? flattenImageContentParts(apiMessages) : apiMessages);
+    // ── 8. 剥离历史里旧的双语标签（stripImages 时先压平 image_url → 纯文本占位；
+    //       否则图片超预算时从最早的开始换成文字占位，最后一轮不动，见 chatImageBudget.ts） ──
+    const cleanedApiMessages = cleanApiMessages(input.stripImages ? flattenImageContentParts(apiMessages) : await fitChatImagesToBudget(apiMessages));
     // Scene materials participate in keyword/depth handling, without fake private-message IDs.
     if (input.appPrompt?.messages) cleanedApiMessages.push(...input.appPrompt.messages);
+    if (input.appPrompt?.prepareMessages) {
+        cleanedApiMessages.push(...await input.appPrompt.prepareMessages());
+        input.signal?.throwIfAborted();
+    }
 
     const parts = await prepare('prompt',()=>ChatPrompts.buildSystemPromptParts(
         char, userProfile, groups, emojis, categories, recentMsgsHint,
@@ -429,8 +449,11 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         recentTrackSwitch,
         {
             history: cleanedApiMessages,
+            scene: input.scene,
             timelyByWorker: input.timelyByWorker === true,
             includeUserLocation: isChatConversationEntry(input.recallEntryPoint),
+            // 「对方那边几点」只给隔着手机的私聊；家园手机是同一个家里拿手机聊，跟家园、彼方一样不带。
+            includeUserClock: input.recallEntryPoint === 'chat_app' && !input.homePhoneContext,
             returningFromMode: returningFromMode || undefined,
             // 角色「允许主动发照片」开关：由 Chat 主链路从 apiConfig 透传，注入主动发图引导
             imageGenProactiveEnabled: input.imageGenProactiveEnabled === true,
@@ -510,7 +533,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
     // 私聊与 3D 家园共用本地语境分析：它告诉主模型“这句话此刻在做什么”，
     // 不指定具体记忆答案、不改变角色人格，也不进入其他 App 的专属写作提示。
     if (isChatConversationEntry(input.recallEntryPoint)) {
-        volatileTail += renderSmartContextGuidance(recallTrace);
+        volatileTail += renderSmartContextGuidance(recallTrace, false, char.name);
         if (char.chatCollaborationEnabled) {
             volatileTail += await prepare('collaboration',()=>loadCollaborationFileCabinetBlock(
                 char.id,

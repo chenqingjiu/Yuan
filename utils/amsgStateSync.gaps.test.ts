@@ -43,7 +43,7 @@ describe('utils 层直写 DB 后的内存回灌（事件名契约）', () => {
     const handler = sliceBetween(src, 'const tasksAdoptedHandler', 'const musicProfileSyncHandler');
     expect(handler).toContain('detail || {}).charId');
     // 顺序钉住：任务清单只落在 DB，必须重读 DB 再合并，不能拿内存里那份旧的。
-    expect(handler).toMatch(/DB\.getAllCharacters\(\)[\s\S]*?activeMsg2Config: fresh\.activeMsg2Config/);
+    expect(handler).toMatch(/DB\.getCharacter\(charId\)[\s\S]*?activeMsg2Config: fresh\.activeMsg2Config/);
     // 只搬 activeMsg2Config 一个字段：整对象覆盖会把内存里更新的字段顶回去。
     expect(handler).not.toMatch(/setCharacters\([\s\S]*?\?\s*fresh\s*:/);
     // 合并进内存 + 打脏是一套动作，缺哪一半都算断供。
@@ -196,9 +196,13 @@ describe('其余打脏入口接线', () => {
 
   it('LifeRecordPanel：写库后打脏，首次进面板（只读）不打', () => {
     const src = read('../components/lifeRecord/LifeRecordPanel.tsx');
-    const reload = sliceBetween(src, 'const reload = async', 'useEffect(() => { reload(');
-    expect(reload).toContain('if (mutated) markAmsgStateDirtyForAll(');
-    expect(src, '首次加载只是读库，不该把所有角色的快照都推一遍').toContain('useEffect(() => { reload(false); }, []);');
+    expect(src).toContain('const dirty = () => markAmsgStateDirtyForAll(');
+    const load = sliceBetween(src, 'const loadDiary = () => {', 'const saveSettings = async');
+    expect(load).toMatch(/useEffect\(\(\) => \{\s*loadDiary\(\);/);
+    expect(load, '首次加载只是读库，不该把所有角色的快照都推一遍').not.toMatch(/dirty\(|markAmsgStateDirty/);
+    expect(sliceBetween(src, 'const saveSettings = async', '// 和银行 App')).toContain('if (mutated) dirty();');
+    expect(sliceBetween(src, 'const addUserRecord = async', 'const removeRecord = async')).toMatch(/DB\.saveLifeRecord\([\s\S]*?dirty\(\)/);
+    expect(sliceBetween(src, 'const removeRecord = async', 'const recordedByLabel')).toMatch(/DB\.deleteLifeRecord\([\s\S]*?dirty\(\)/);
   });
 
   it('ValentineEvent：节日事件消息落库后打脏', () => {

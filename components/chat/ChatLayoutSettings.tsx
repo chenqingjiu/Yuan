@@ -1,6 +1,7 @@
 import React from 'react';
 import type {OSTheme,ChatFineTuneFields} from '../../types';
 import ChatFineTunePanel from './ChatFineTunePanel';
+import { IS_IOS_PACKAGE } from '../../utils/iosPackage';
 const FINE_TUNE_DEFAULTS: Required<ChatFineTuneFields> = {
     chatAvatarVisibility: 'both',
     chatAvatarPlacement: 'beside',
@@ -13,6 +14,7 @@ const FINE_TUNE_DEFAULTS: Required<ChatFineTuneFields> = {
     chatModuleAlign: 'center',
 };
 
+// iOS 包里预设和样式的显示名不用第三方应用的商标，存储用的值不变。
 const presets: Array<{ name: string; desc: string; config: Partial<OSTheme> }> = [
     {
         name: '默认聊天',
@@ -36,7 +38,7 @@ const presets: Array<{ name: string; desc: string; config: Partial<OSTheme> }> =
         },
     },
     {
-        name: 'WeChat',
+        name: IS_IOS_PACKAGE ? '平整方块' : 'WeChat',
         desc: '平整克制的熟悉感',
         config: {
             chatChromeStyle: 'flat',
@@ -57,7 +59,7 @@ const presets: Array<{ name: string; desc: string; config: Partial<OSTheme> }> =
         },
     },
     {
-        name: 'Telegram',
+        name: IS_IOS_PACKAGE ? '通透玻璃' : 'Telegram',
         desc: '轻盈通透的玻璃感',
         config: {
             chatChromeStyle: 'floating',
@@ -78,7 +80,7 @@ const presets: Array<{ name: string; desc: string; config: Partial<OSTheme> }> =
         },
     },
     {
-        name: 'Discord',
+        name: IS_IOS_PACKAGE ? '频道网格' : 'Discord',
         desc: '频道感更强的界面',
         config: {
             chatChromeStyle: 'floating',
@@ -99,7 +101,7 @@ const presets: Array<{ name: string; desc: string; config: Partial<OSTheme> }> =
         },
     },
     {
-        name: 'iMessage',
+        name: IS_IOS_PACKAGE ? '圆润轻盈' : 'iMessage',
         desc: '更圆润、更轻的气质',
         config: {
             chatChromeStyle: 'soft',
@@ -227,9 +229,9 @@ const choices = {
         { value: 'default', label: '默认' },
         { value: 'minimal', label: '极简' },
         { value: 'gradient', label: '渐变' },
-        { value: 'wechat', label: '微信感' },
-        { value: 'telegram', label: 'Telegram' },
-        { value: 'discord', label: 'Discord' },
+        { value: 'wechat', label: IS_IOS_PACKAGE ? '方正' : '微信感' },
+        { value: 'telegram', label: IS_IOS_PACKAGE ? '玻璃' : 'Telegram' },
+        { value: 'discord', label: IS_IOS_PACKAGE ? '频道' : 'Discord' },
         { value: 'pixel', label: '像素窗' },
     ],
     bubble: [
@@ -237,17 +239,17 @@ const choices = {
         { value: 'flat', label: '扁平' },
         { value: 'outline', label: '描边' },
         { value: 'shadow', label: '立体' },
-        { value: 'wechat', label: '微信感' },
+        { value: 'wechat', label: IS_IOS_PACKAGE ? '方正' : '微信感' },
         { value: 'ios', label: 'iOS' },
     ],
     input: [
         { value: 'default', label: '默认' },
         { value: 'rounded', label: '圆润' },
         { value: 'flat', label: '扁平' },
-        { value: 'wechat', label: '微信感' },
+        { value: 'wechat', label: IS_IOS_PACKAGE ? '方正' : '微信感' },
         { value: 'ios', label: 'iOS' },
-        { value: 'telegram', label: 'Telegram' },
-        { value: 'discord', label: 'Discord' },
+        { value: 'telegram', label: IS_IOS_PACKAGE ? '玻璃' : 'Telegram' },
+        { value: 'discord', label: IS_IOS_PACKAGE ? '频道' : 'Discord' },
         { value: 'pixel', label: '像素窗' },
     ],
     align: [
@@ -296,7 +298,7 @@ const choices = {
     timestampPosition: [
         { value: 'below', label: '气泡下方', desc: '每组末尾贴边（默认）' },
         { value: 'below_avatar', label: '头像下方', desc: '跟随双方头像居中显示' },
-        { value: 'top_center', label: '上方居中', desc: '微信式 · 按间隔分段' },
+        { value: 'top_center', label: '上方居中', desc: IS_IOS_PACKAGE ? '按间隔分段' : '微信式 · 按间隔分段' },
     ],
     emojiSize: [
         { value: 'small', label: '小', desc: '96px' },
@@ -348,6 +350,7 @@ export default function ChatLayoutSettings({theme,updateTheme}:{theme:OSTheme;up
     const statusStyle = theme.chatStatusStyle || defaults.chatStatusStyle;
     const sendButtonStyle = theme.chatSendButtonStyle || defaults.chatSendButtonStyle;
     const showHeaderBuffs = theme.chatHideHeaderBuffs !== true;
+    const showToolTrace = theme.chatHideToolTrace !== true;
 
 return <div><details className="chat-decoration-layout-group"><summary>内置布局</summary><div>
                     <p className="mb-3 text-[10px] text-slate-400">一键换整套聊天壳（含头像、气泡、间距与细节微调），切预设会先清掉微调残留。</p>
@@ -388,7 +391,7 @@ return <div><details className="chat-decoration-layout-group"><summary>内置布
                     </div>
                     <button
                         onClick={() => updateTheme({ chatHideHeaderBuffs: showHeaderBuffs })}
-                        className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${showHeaderBuffs ? 'bg-primary' : 'bg-slate-300'}`}
+                        className={`chat-layout-switch relative h-6 w-11 shrink-0 rounded-full transition-colors ${showHeaderBuffs ? 'bg-primary' : 'bg-slate-300'}`}
                         aria-pressed={showHeaderBuffs}
                     >
                         <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${showHeaderBuffs ? 'left-[22px]' : 'left-0.5'}`} />
@@ -415,6 +418,20 @@ return <div><details className="chat-decoration-layout-group"><summary>内置布
                 <div className="mt-4">
                     <ChoiceGroup title="时间位置" items={choices.timestampPosition} value={timestampPosition} onPick={(value) => updateTheme({ chatTimestampPosition: value as OSTheme['chatTimestampPosition'] })} />
                     <p className="mt-1.5 text-[10px] text-slate-400">具体字号、胶囊底色或装饰可在「白框」里用 .sully-chat-time-divider 与 .sully-chat-timestamp 自定义。</p>
+                </div>
+                <div className="mt-4 flex items-center justify-between rounded-2xl bg-slate-50 px-3 py-2.5">
+                    <div className="min-w-0 pr-3">
+                        <div className="text-[11px] font-bold text-slate-700">显示工具调用</div>
+                        <div className="mt-0.5 text-[10px] text-slate-400">云端回复时角色搜过网页、翻过记忆或排过消息，会在那轮最后一条气泡下标出来（样式可用 .sully-chat-tool-trace 调）。</div>
+                    </div>
+                    <button
+                        onClick={() => updateTheme({ chatHideToolTrace: showToolTrace })}
+                        className={`chat-layout-switch relative h-6 w-11 shrink-0 rounded-full transition-colors ${showToolTrace ? 'bg-primary' : 'bg-slate-300'}`}
+                        aria-pressed={showToolTrace}
+                        aria-label="显示工具调用"
+                    >
+                        <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${showToolTrace ? 'left-[22px]' : 'left-0.5'}`} />
+                    </button>
                 </div>
                 </div></details>
 <details className="chat-decoration-layout-group" open><summary>细节微调</summary><div><ChatFineTunePanel value={theme} onChange={updateTheme}/><button className="chat-decoration-link" onClick={()=>updateTheme({...FINE_TUNE_DEFAULTS})}>微调恢复默认</button></div></details>

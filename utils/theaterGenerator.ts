@@ -1,3 +1,4 @@
+import { startContractActivity } from './contractActivity';
 /**
  * 日程小剧场（窥视演出）生成器。
  *
@@ -177,29 +178,30 @@ export async function generateSlotTheater(
 
     if (!isScheduleFeatureOn(char)) return null;
     const slot = schedule.slots[slotIndex];
-    if (!slot) return null;
+    if (!slot || slot.contractSourceId) return null;
 
     // 命中缓存直接返回（重看不烧 token）
     if (!forceRegenerate && slot.theater && slot.theater.lines.length > 0) {
         return schedule;
     }
 
-    // 召回结果只挂在本次请求的副本上：角色对象上不存召回，也不能读别处留下的旧值。
-    const recallChar = { ...char, memoryPalaceInjection: '', roomPlatesInjection: '' };
-    await injectMemoryPalace(recallChar, undefined, slot.activity, userProfile.name);
-    const characterContextInput = { char: recallChar, user: userProfile, includeDetailedMemories: true };
-
-    const backdrop = pickNarrativeBackdrop(schedule, slot);
-    const styleHint = pickStyleHint(char);
-    const prompt = buildTheaterPrompt('', char, userProfile, slot, backdrop, styleHint);
-
+    const finish = startContractActivity('正在生成日程小剧场');
     try {
+        // 召回结果只挂在本次请求的副本上：角色对象上不存召回，也不能读别处留下的旧值。
+        const recallChar = { ...char, memoryPalaceInjection: '', roomPlatesInjection: '' };
+        await injectMemoryPalace(recallChar, undefined, slot.activity, userProfile.name);
+        const characterContextInput = { char: recallChar, user: userProfile, includeDetailedMemories: true };
+
+        const backdrop = pickNarrativeBackdrop(schedule, slot);
+        const styleHint = pickStyleHint(char);
+        const prompt = buildTheaterPrompt('', char, userProfile, slot, backdrop, styleHint);
+
         const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
             body: JSON.stringify({
                 model: apiConfig.model,
-                messages: (await ContextBuilder.buildCharacterRequest(characterContextInput, [{ role: 'user', content: prompt }])),
+                messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.scheduleTheater' }, [{ role: 'user', content: prompt }])),
                 temperature: 0.9,
                 // 12–18 行、每行可写得有质感，2600 容易把最后一拍截断；放宽到 4600 留足尾巴。
                 max_tokens: 4600,
@@ -216,7 +218,7 @@ export async function generateSlotTheater(
         const content = extractContent(data);
         const lines = parseTheaterLines(content);
         if (lines.length === 0) {
-            console.error('[Theater] Generation failed: 无法解析出演出行:', content.slice(0, 200));
+            console.warn('[Theater] 无法从模型输出解析出演出行', { length: content.length });
             return null;
         }
 
@@ -230,5 +232,5 @@ export async function generateSlotTheater(
     } catch (e) {
         console.error('[Theater] Generation failed:', e);
         return null;
-    }
+    } finally { finish(); }
 }

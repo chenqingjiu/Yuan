@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import type { CharacterProfile } from '../../types';
+import type { APIConfig, CharacterProfile } from '../../types';
+import Switch from '../os/Switch';
 import type { MemoryPalaceGlobalConfig } from '../../context/OSContext';
 import { processNewMessagesWithAutoArchive } from '../../utils/memoryPalace/autoArchive';
 import { EventBoxDB } from '../../utils/memoryPalace/db';
+import { hasRunnableMemoryPalaceLlm, resolveMemoryPalaceLlm } from '../../utils/memoryPalace/pipeline';
 import { EVENT_BOX_COMPRESSION_THRESHOLD } from '../../utils/memoryPalace/types';
 import { maybeCompressEventBoxes } from '../../utils/memoryPalace/eventBoxCompression';
 import { consolidateAllPlates } from '../../utils/memoryPalace/roomPlates';
@@ -12,9 +14,9 @@ const labels = ['提取记忆', '压缩事件盒', '整理门牌', '本轮完成
 function readStep(id: string): number {
     try { return Math.max(0, Math.min(3, Number(localStorage.getItem('mp_manualStep_' + id)) || 0)); } catch { return 0; }
 }
-export default function MemoryMaintenancePanel({ config, update, char, userName }: {
+export default function MemoryMaintenancePanel({ config, update, char, userName, apiConfig }: {
     config: MemoryPalaceGlobalConfig; update: (patch: Partial<MemoryPalaceGlobalConfig>) => void;
-    char?: CharacterProfile | null; userName: string;
+    char?: CharacterProfile | null; userName: string; apiConfig?: Partial<APIConfig> | null;
 }) {
     const [open, setOpen] = useState(false);
     const [step, setStep] = useState(() => readStep(char?.id || ''));
@@ -24,9 +26,11 @@ export default function MemoryMaintenancePanel({ config, update, char, userName 
     const run = async () => {
         if (!char || running.has(char.id) || !config.manualMaintenance) return;
         if (!char.memoryPalaceEnabled) { setMessage('请先为该角色开启记忆宫殿。'); return; }
-        const llm = { ...config.lightLLM, deferPlateMaintenance: true };
+        const resolvedLlm = resolveMemoryPalaceLlm(config.lightLLM, apiConfig);
+        const llm = { ...resolvedLlm, deferPlateMaintenance: true };
         const emb = config.embedding;
-        if (!llm.baseUrl || !llm.apiKey || !llm.model || !emb.baseUrl || !emb.apiKey) { setMessage('请先在全局配置中填好副 API 和 Embedding API。'); return; }
+        if (!hasRunnableMemoryPalaceLlm(resolvedLlm)) { setMessage('请先在设置中配置主 API 或在记忆宫殿设置中配置副 API。'); return; }
+        if (!emb?.baseUrl || !emb?.apiKey) { setMessage('请先在全局配置中填好 Embedding API。'); return; }
         running.add(char.id); setBusy(true); setMessage('正在处理，请保持页面打开；请求间隔内会等待…');
         try {
             if (step === 0) {
@@ -56,8 +60,8 @@ export default function MemoryMaintenancePanel({ config, update, char, userName 
     return <details style={{ marginTop: 24, fontSize: 12, color: '#64748b' }}>
         <summary style={{ cursor: 'pointer' }}>低频维护 · API 有频率限制时使用</summary>
         <div style={{ padding: 12, background: '#f8fafc', borderRadius: 12, marginTop: 8 }}>
-            <label><input type="checkbox" checked={config.manualMaintenance === true} disabled={busy}
-                onChange={event => update({ manualMaintenance: event.target.checked })} /> 手动分步维护（所有角色）</label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Switch size="sm" checked={config.manualMaintenance === true} disabled={busy}
+                onChange={next => update({ manualMaintenance: next })} />手动分步维护（所有角色）</label>
             <p>默认关闭。开启后暂停聊天后的自动提取和认知消化，到角色记忆设置中手动推进。已启动的任务会继续结束。聊天召回照常使用已有记忆；待提取原文会继续保留。</p>
             <label>宫殿请求最小间隔（秒） <input type="number" min={1} max={3600} value={config.maintenanceIntervalSeconds || 60} disabled={busy}
                 onChange={event => update({ maintenanceIntervalSeconds: Math.max(1, Math.min(3600, Number(event.target.value) || 60)) })}

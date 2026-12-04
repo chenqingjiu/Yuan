@@ -207,6 +207,7 @@ export const generateWriterPersonaDeep = async (
             body: JSON.stringify({
                 model: apiConfig.model,
                 messages: await ContextBuilder.buildCharacterRequest({
+                    scene: 'memory.style',
                     char: recallChar, user: userProfile,
                     timeOptions: { skipTimeAwareness: true },
                     instructions: `${writerIdentityBoundary(char, userProfile)}\n\n${analysisPrompt}`,
@@ -442,7 +443,10 @@ export const parsePersonaMarkdown = (rawPersona: string) => {
     // 用 for...of 而不是 forEach：回调里的赋值不进 TS 的控制流分析，
     // 循环结束后 currentSection 会被当成还是初始的 null。
     for (const line of lines) {
-        const trimmed = line.trim();
+        // 深度分析的档案模板里带分隔线 `---` 和整行斜体 `*分析生成于: …*`（已存进老数据），
+        // 面板按纯文字显示，这两种 Markdown 记号在这里剥掉，不然会露出「--」和星号
+        if (/^([-*_])\1{2,}$/.test(line.trim())) continue;
+        const trimmed = line.trim().replace(/^\*(?!\*)(.+?)\*$/, '$1').trim();
         if (!trimmed) continue;
 
         const headerMatch = trimmed.match(/^###\s*(.+)/) || 

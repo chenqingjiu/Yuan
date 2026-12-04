@@ -59,3 +59,61 @@ export const buildLocalAwayHint = (
     '不要写时间、序号或旁白，只写你发出去的消息本身。]',
   ].join('\n');
 };
+
+// ────────────────────────────────────────────────────────────────
+// 云端「离开后消息」到点指令（worker 用）：与本地版共用同一套说法，
+// 只是云端一次只发一轮，所以没有分次那几行。
+// 文案沿用本地定制：不提「真人」，改成「像平时随手发来的一条私聊」。
+// ────────────────────────────────────────────────────────────────
+export interface AwayAnchorInfo {
+  /** 最后一次在场互动的来源（'date' / 'call' / 'call-end-popup'）；线上发言为 null。 */
+  source: string | null;
+  /** 最后一条真实记录是见面正文时它的时刻，否则 null。 */
+  lastDateAt: number | null;
+}
+
+export const readAwayAnchorInfo = (
+  recent: Pick<Message, 'role' | 'timestamp' | 'metadata'>[],
+): AwayAnchorInfo => {
+  const lastAnchor = [...recent].reverse().find(isAwayActivityAnchor);
+  const source = typeof lastAnchor?.metadata?.source === 'string' ? lastAnchor.metadata.source : null;
+  const lastReal = [...recent].reverse().find(m => m.role !== 'system' && !m.metadata?.proactiveHint);
+  return { source, lastDateAt: lastReal?.metadata?.source === 'date' ? lastReal.timestamp : null };
+};
+
+export const isJustMetOffline = (info: AwayAnchorInfo, now: number): boolean =>
+  info.lastDateAt != null && now >= info.lastDateAt && now - info.lastDateAt < DATE_AFTERGLOW_MS;
+
+const describeAwayGap = (
+  source: string | null, userName: string, anchorAt: number | null, showClock: boolean, tz: string | undefined,
+): string => {
+  const isCall = source === 'call' || source === 'call-end-popup';
+  if (!showClock || anchorAt == null) {
+    if (source === 'date') return `线下分开后这段时间${userName}没有在线上给你发消息`;
+    if (isCall) return `通话结束后这段时间${userName}没有在线上给你发消息`;
+    return `这段时间${userName}没有再在线上给你发消息`;
+  }
+  const anchorClock = formatCharClock(anchorAt, tz);
+  if (source === 'date') return `你和${userName}上一次在线下互动是在 ${anchorClock}，分开后还没有在线上聊过`;
+  if (isCall) return `你和${userName}上一次通话是在 ${anchorClock}，挂断后还没有在线上聊过`;
+  return `${userName}最后一次在线上给你发消息是在 ${anchorClock}`;
+};
+
+/** 云端离开后消息到点时的「本次任务」指令。 */
+export const buildAwayFireInstruction = (input: {
+  userName: string;
+  anchor: AwayAnchorInfo;
+  /** 最后一次在场互动的时刻；没有任何记录时为 null。 */
+  anchorAt: number | null;
+  nowMs: number;
+  showClock: boolean;
+  tzId: string;
+}): string => [
+  `${describeAwayGap(input.anchor.source, input.userName, input.anchorAt, input.showClock, input.tzId)}。`,
+  `${input.userName}此刻并没有发来新消息，是你自己想起了${input.userName}，拿起手机主动找对方。`,
+  '这次一定要发出消息：结合你们最后聊到哪儿、你自己这会儿在做什么，像平时随手发来的一条私聊，自然地说一到三句。',
+  input.anchor.lastDateAt != null && isJustMetOffline(input.anchor, input.nowMs)
+    ? `你和${input.userName}刚刚在线下见过面，现在暂时分开了。请从这份见面后的心情出发：可以回味上下文里已有的见面细节、补一句当时没说出口的话、关心对方到家了没，或者刚分开就有点想念。不要表现得像很久没联系，也不要对刚才的见面毫不知情；如果具体细节已不在可见上下文里，不要编造，表达分别后的心情即可。`
+    : `你自己的生活也在继续：可以分享随手拍的照片、刚看到的趣事、突然想到的冷知识，吐槽天气、食物或见闻，接上之前聊过的话，或者单纯想找${input.userName}聊两句。结合你的人设和当时的生活自然选，不用每一类都写。`,
+  '不要像系统提醒，也不要提「多少分钟」这种计时。',
+].join('\n');

@@ -129,7 +129,7 @@ it.each([
     ['怎么把微博关注流刷到更早的帖子', '哔哔', '加载更多'],
     ['我临时走开了，怎么回到约会现场', '见面', '见面中'],
     ['只想在一个角色面前换头像和身份', '档案', '在 TA 面前的我'],
-    ['去年的流水也能一起导出 CSV 吗', '存钱罐', '「全部」'],
+    ['去年的流水也能一起导出 CSV 吗', '存钱罐', '「导出全部 CSV」'],
     ['保存了自己的日记，TA 怎么还没写另一页', '交换日记', '写好后点交换'],
     ['马甲发的推荐帖可以分享到群里吗', 'Spark', '目标聊天收到社交卡片'],
     ['教材 PDF 扫描件里面只有图片怎么上课', '自习室', 'OCR'],
@@ -138,7 +138,9 @@ it.each([
     ['共写的小说要怎么把几个章节发给另一个人', '笔友会', '历史章节多选'],
     ['歌词已经写完了，怎么变成音频放到音乐专辑', '写歌', '成功后自动加入音乐 App'],
     ['移除书籍分类会把书和批注一起删了吗', '彼方', '书移回未分类、批注保留'],
-    ['已经完成的待办没看到监督人的评价', '时光契约', '完成履历'],
+    ['已经完成的待办没看到监督人的评价', '时光契约', '点角色气泡才会请求见证'],
+    ['生理期开始日期记错了怎么更正', '生活记录', '更正生理期记录'],
+    ['在生活记录选明天为什么不能打卡', '生活记录', '到当天才能填写'],
     ['调插入深度，为什么关键词还是没触发', '世界书', '不会增加关键词扫描范围'],
     ['热榜能看新闻原文吗', '热点', '带原文链接'],
     ['怎么找客服查另一个角色的设置', '使用帮助', '「指定角色」→ 从名单里选一个角色'],
@@ -147,21 +149,30 @@ it.each([
     ['囤图可以传本地文件还是要发图片链接', '小红书图库', 'HTTP(S) 图片链接'],
     ['领来的美化分享码怎么只给一个角色用', '外观', '核对应用角色'],
     ['朋友给了我一个美化码，在哪里输', '外观', '导入装扮 → 用码领取'],
+    ['记忆链接去哪了，重roll 后想保留原版', 'Message', '采用新版'],
+    ['主动消息提示词露出，翻译标签格式错乱怎么办', '掉格式', '检查并修复本轮'],
+    ['iPhone 怎么从场景布置的浅色阅读模式返回', '见面', '状态栏下方的左上角箭头'],
     ['我想要气泡下面的外挂字幕，在哪里调字的颜色', '掉格式', '字幕设置与预览'],
     ['怎么让这一个角色知道伦敦的天气', '实时感知', '按角色设置城市'],
     ['不想让他知道我家在哪，怎么把家隐藏起来', '实时感知', '把当前位置设为隐藏地点'],
     ['怎么让某一个角色换模型', '神经链接', '为角色使用独立 API'],
     ['自动回复的开关在哪', 'Message', '发完后自动生成回复'],
-    ['同一个 API 地址怎么复制预设换模型', '设置', '保存副本'],
+    ['同一个 API 地址怎么复制预设换模型', '设置', '沿用已有预设'],
     ['表情包都裂了，在哪刷新清掉失效的？', 'Message', '点「一键清理」再次确认'],
     ['我想给一个角色分配专属表情包，在哪开', 'Message', '「角色分配」先选角色，再勾选允许 TA 使用的分组'],
     ['角色能看到表情包的图吗，还是只看到名字', 'Message', '让 TA 看懂我发的表情图片'],
     ['表情包怎么下载整个分类的动图原图？', 'Message', '多张导出 ZIP 并保留分组'],
     ['表情包在本机存的是什么格式，图床挂了还能用吗？', 'Message', '原图字节'],
-    ['全自动记忆在哪开', '记忆宫殿', '保存副 API 配置'],
+    ['全自动记忆在哪开', '记忆宫殿', '自动保存生效'],
+    ['我在神经链接手动总结好了，聊天里的水位线怎么手动调整？', '记忆宫殿', '聊天输入栏旁的「＋」→「设置」'],
+    ['手动线校准选了第 500 条，下一次是从哪句开始总结？', '记忆宫殿', '第 501 条就是待整理起点'],
     ['哪里可以手动安排明天的主动消息', '主动消息 2.0', '新建定时任务'],
     ['从其他网址迁入能单独放一个用户吗', '设置', '从其他网址 / App 迁入独立用户'],
     ['怎么把悬浮球找回来', '桌面', '悬浮球复位抢救'],
+    ['桌面上怎么加小组件', '桌面', '点左上角的加号打开组件库'],
+    ['照片组件怎么换一张图', '桌面', '「移除图片」'],
+    ['自己写的组件模板 JSON 在哪导入', '桌面', '管理自制模板'],
+    ['桌面组件的样式 CSS 怎么改', '桌面', '.sully-widget'],
     ['我怎么把小说上传给彼方里的角色读', '彼方', '书库 → 上架'],
     ['群聊手动整理话题盒要点哪个按钮', '群聊', '立即整理当前可归档内容'],
     ['怎么把世界书挂到角色身上', '世界书', '扩展设定 (Worldbooks)'],
@@ -171,6 +182,15 @@ it.each([
     ['七道默契题做完还能重看答卷吗', '特别时光', '结果页可回顾答卷'],
     ['歌词总是比歌声慢，怎么单独调这一首', '音乐', '歌词对轴'],
     ['PSD 的图层怎么分成部件', '捏脸·开发', '顶层组对应类目'],
+    ['怎么把手机里的音频导入本地音乐', '音乐', '可多选'],
+    ['本地导入的歌为什么不能收进角色歌单', '音乐', '本地导入的歌不能加入角色歌单'],
+    ['每两小时弹的连续使用提醒怎么关', '设置', '「使用提醒」→「连续使用提醒」'],
+    ['隐私政策和用户协议在哪里看', '设置', '设置页最底部、版本信息上方的「关于」'],
+    ['iOS 版收不到推送，怎么开通知', '主动消息 2.0', '「系统推送」（通过苹果推送接收通知）'],
+    ['iOS 版想用 Bark 收推送怎么配', '主动消息 2.0', '「第三方推送 App」→ Bark 等'],
+    ['私聊里突然弹出心理援助热线卡片是怎么回事', 'Message', '判断只在本机进行'],
+    ['iOS 版彼方的邮局在哪，想写漂流信', '彼方', 'iOS 安装包里没有邮局和漂流瓶'],
+    ['iOS 版怎么投稿美化拿分享码', '外观', 'iOS 安装包里没有美化投稿'],
 ])('finds the workflow behind “%s”', (question, chapter, detail) => {
     const result = buildHelpDeskKnowledge([], [])([{ role: 'user', content: question }]);
     const pages = result.split(/^【/m).slice(2);
@@ -198,14 +218,14 @@ it('gives the selected memory system current storage, reading and recall rules e
     for (const preset of Object.values(MEMORY_PALACE_WATERLINE_PRESETS)) {
         expect(text).toContain(preset.hotZoneSize + ' / ' + preset.bufferThreshold);
     }
-    expect(text).toContain('整理最早 85 条');
+    expect(text).toContain('整理最早 100 条');
     expect(text).toContain('这个月的日度详细条目');
     expect(text).toContain('无需再等 100 或 200 条新聊天');
     expect(text).toContain('最多 15 个名额');
     expect(text).toContain('额外名额默认 5，可设 1–20');
     expect(text).toContain('活跃片段达到 ' + EVENT_BOX_COMPRESSION_THRESHOLD + ' 条');
     expect(text).toContain('累计事件片段达到 ' + EVENT_BOX_SEAL_THRESHOLD + ' 条');
-    expect(text).toContain('私聊「＋ → 记忆链接」');
+    expect(text).toContain('私聊「＋ → 对话校准」');
     expect(text).not.toMatch(/finalScore|hybridSearch|pipeline\.ts/);
 });
 
@@ -445,4 +465,23 @@ it('offers a usable referral if the model repeats a lookup after its last turn',
     expect(answer).toContain('「Bug反馈与疑问咨询」');
     expect(answer).toContain('糯糯糯糯五');
     expect(answer).not.toContain('[[查手册');
+});
+
+it('tells the model how to use the current platform only when the settings summary is attached', async () => {
+    const transport = vi.mocked(safeFetchJson);
+    transport.mockClear();
+    transport.mockResolvedValue({ choices: [{ message: { content: '这个安装包里没有邮局。' } }] });
+    const ask = (settings: any, scope = automaticScope) => askSullyHelpDesk(
+        { baseUrl: 'https://example.test/v1', model: 'test-model', apiKey: '' },
+        buildHelpDeskKnowledge([], []), [{ role: 'user', content: '邮局在哪？' }],
+        settings, new AbortController().signal, scope,
+    );
+    const sent = (call: number) => JSON.parse(transport.mock.calls[call][1]!.body as string).messages[0].content as string;
+    await ask({ 当前平台: 'iOS 安装包' });
+    expect(sent(0)).toContain('用户在 iOS 安装包时，手册写着「iOS 安装包里没有」的功能，直接说明这个安装包里没有');
+    expect(sent(0)).toContain('在网页版或安卓安装包时照常回答，不提 iOS 的差异');
+    expect(sent(0)).toContain('"当前平台":"iOS 安装包"');
+    await ask(null);
+    expect(sent(1)).not.toContain('「当前平台」');
+    transport.mockReset();
 });

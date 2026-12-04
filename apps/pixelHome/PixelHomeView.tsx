@@ -23,6 +23,8 @@ import type { PixelCharConfig } from './pixelCharGenerator';
 import { ensurePixelChar } from './pixelCharGenerator';
 import { DB } from '../../utils/db';
 import { trackEvent } from '../../utils/analytics';
+import { useConfirmDialog } from '../../hooks/useConfirmDialog';
+import BackButton from '../../components/os/BackButton';
 
 // 内置角色的默认像素形象（用户未自定义时使用）
 const PIXEL_CHAR_BASE = ((import.meta as any).env?.BASE_URL ?? '/') + 'pixel-char/';
@@ -41,6 +43,7 @@ interface Props {
 
 const PixelHomeView: React.FC<Props> = ({ charId, charName, charAvatar, userName, onBack, navigation }) => {
   const { addToast, apiConfig, characters, userProfile, remoteVectorConfig } = useOS();
+  const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
   const char = characters.find(c => c.id === charId);
   const [viewMode, setViewMode] = useState<PixelHomeViewMode>('map');
   const [homeState, setHomeState] = useState<PixelHomeState | null>(null);
@@ -188,6 +191,25 @@ const PixelHomeView: React.FC<Props> = ({ charId, charName, charAvatar, userName
   const handleImportFile = useCallback(async (file: File) => {
     try {
       const json = await readFileAsText(file);
+      let parsed: any;
+      try {
+        parsed = JSON.parse(json);
+      } catch {
+        addToast?.('导入失败: 无效的预设文件格式', 'error');
+        return;
+      }
+      if (!parsed?.version || !Array.isArray(parsed?.rooms)) {
+        addToast?.('无效的预设文件格式', 'error');
+        return;
+      }
+      const presetTitle = typeof parsed.name === 'string' && parsed.name.trim() ? `「${parsed.name.trim()}」` : '';
+      const ok = await requestConfirm({
+        title: `导入预设${presetTitle}并覆盖当前角色全部房间布局？`,
+        message: `将用预设里的 ${parsed.rooms.length} 个房间布局覆盖 ${charName} 当前所有房间的家具与装修；新增素材会追加到仓库。`,
+        confirmText: '确认导入',
+        variant: 'warning',
+      });
+      if (!ok) return;
       const result = await importPreset(json, charId);
       if (result.success) {
         await handleRoomUpdate();
@@ -201,7 +223,7 @@ const PixelHomeView: React.FC<Props> = ({ charId, charName, charAvatar, userName
     } catch (err: any) {
       addToast?.('导入失败: ' + err.message, 'error');
     }
-  }, [charId, handleRoomUpdate, addToast]);
+  }, [charId, charName, handleRoomUpdate, addToast, requestConfirm]);
 
   const handleAssetsChanged = useCallback(async () => {
     setAssets(await PixelAssetDB.getAll());
@@ -257,7 +279,7 @@ const PixelHomeView: React.FC<Props> = ({ charId, charName, charAvatar, userName
 
   if (loading) {
     return (
-      <div className="h-full w-full flex items-center justify-center bg-slate-900">
+      <div className="h-full w-full flex items-center justify-center bg-slate-900" data-statusbar-tone="light">
         <div className="text-center space-y-3">
           <div className="text-4xl animate-pulse">🏠</div>
           <p className="text-slate-400 text-sm font-light">正在打开{charName}的像素家园...</p>
@@ -272,12 +294,13 @@ const PixelHomeView: React.FC<Props> = ({ charId, charName, charAvatar, userName
 
   return (
     <div className="h-full w-full flex flex-col bg-slate-900 overflow-hidden">
-      {/* 顶部导航（潜行模式下隐藏，由 MemoryDiveMode 自带头部） */}
+      {/* 顶部导航（潜行模式下隐藏，由 MemoryDiveMode 自带头部）。
+          顶栏和页签沿用记忆宫殿的浅色样式，切到「像素家园」时头部不跟着换皮；深色只留给下面的像素画面 */}
       {viewMode !== 'dive' && <div
-        className="shrink-0 flex items-center justify-between px-4 pb-3 bg-slate-800/80 backdrop-blur-sm border-b border-slate-700/50"
-        style={{ paddingTop: 'max(3rem, var(--safe-top, 0px))' }}
+        className="shrink-0 flex items-center justify-between px-4 pb-2 bg-[#faf5ff]"
+        style={{ paddingTop: 'max(3rem, var(--chrome-top))' }}
       >
-        <button
+        <BackButton
           onClick={() => {
             if (viewMode === 'map') { onBack(); return; }
             // 仓库若是从房间中"添加/替换家具"进入的，应回到房间；其它（全局仓库/工坊/捏人/单房间编辑）一律回地图
@@ -290,13 +313,9 @@ const PixelHomeView: React.FC<Props> = ({ charId, charName, charAvatar, userName
             setViewMode('map');
           }}
           aria-label={viewMode === 'map' ? '返回角色房间' : '返回像素地图'}
-          className="p-2 -ml-2 rounded-full hover:bg-slate-700 active:scale-90 transition-all">
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5 text-slate-300">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" />
-          </svg>
-        </button>
-        <span className="font-bold text-slate-200 text-sm tracking-wide">
-          {viewMode === 'map' && `${charName}的家`}
+          className="text-slate-500" />
+        <span className="font-bold text-slate-800 text-[15px] tracking-wide truncate px-2">
+          {viewMode === 'map' && `${charName} 的记忆宫殿`}
           {viewMode === 'room' && getRoomDisplayName(selectedRoom)}
           {viewMode === 'generator' && '像素工坊'}
           {viewMode === 'library' && (pendingSlotRef.current === '__add__' ? '选择要放置的家具' : pendingSlotRef.current ? '选择替换素材' : '仓库 / 工坊')}
@@ -304,7 +323,7 @@ const PixelHomeView: React.FC<Props> = ({ charId, charName, charAvatar, userName
         </span>
         <div className="w-8" />
       </div>}
-      {viewMode === 'map' && navigation && <div className="shrink-0 px-4">{navigation}</div>}
+      {viewMode === 'map' && navigation && <div className="shrink-0 px-4 pb-1 bg-[#faf5ff]">{navigation}</div>}
 
       {/* 主内容区 */}
       <div className="flex-1 overflow-hidden relative">
@@ -368,9 +387,10 @@ const PixelHomeView: React.FC<Props> = ({ charId, charName, charAvatar, userName
             <BottomTab label="导入" onClick={() => importInputRef.current?.click()} />
           </div>
           <input ref={importInputRef} type="file" accept=".json,.png,application/json,image/png" className="hidden"
-            onChange={e => { if (e.target.files?.[0]) { handleImportFile(e.target.files[0]); e.target.value = ''; } }} />
+            onChange={e => { if (e.target.files?.[0]) { void handleImportFile(e.target.files[0]); e.target.value = ''; } }} />
         </div>
       )}
+      {confirmDialog}
     </div>
   );
 };

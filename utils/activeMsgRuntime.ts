@@ -1,3 +1,4 @@
+import { calibratedDeliveryKey } from './chatDeliveryReceipts';
 import { diagnosticRunId } from './amsgReproduction';
 import { subscribePageForeground } from './pageForeground';
 import { listUserSpaces } from './userSpaces';
@@ -22,6 +23,7 @@ import { CHAT_GEN_EVENTS, announceChatGen, announceEmotionDone } from './chatGen
 import { processNewMessagesWithAutoArchive } from './memoryPalace/autoArchive';
 import { loadMusicHooks } from '../context/MusicContext';
 import type { XhsNote } from './realtimeContext';
+import { gateXhsForPackage } from './xhsMcpConfig';
 import { appendDevDebugLog, makeDebugLogger } from './devDebug';
 import {
   AMSG_INSTANT_CHAT_PENDING_EVENT,
@@ -36,12 +38,14 @@ import {
   settleLateCloudEmotionEvalLog,
 } from './amsgInstantChat';
 import { recordCompletedCloudApiCall } from './apiCallLog';
+import { CLOUD_GEN_STALE_MS, listCloudGenJobs, sweepStaleCloudGenJobs } from './cloudGen/registry';
 import { resolveDialogueApi } from './characterApi';
 import { dispatchAmsgResult } from './amsgResults';
 import { requestStartupUpdateCheck } from './amsgAutoUpdateTrigger';
 import { probeRescueOnForeground, probeRescueOnStartup } from './amsgRescueProbe';
 import { flushAmsgState } from './amsgStateSync';
 import { describeInstantChatFailure, pruneStaleTasks, type RemoteTaskLastError } from './amsg2Tasks';
+import { redactRelayTokensInText } from './networkRequestSource';
 // 线协议常量的唯一出处是 shared（amsg-sw 只是 re-export 同一份）。
 import { MULTIPART_FAILURE_REASON } from '@rei-standard/amsg-shared';
 import { appendInstantTraceEntry } from './instantTraceLog';
@@ -54,6 +58,7 @@ import {
   settleSarModuleAfterCloudReply,
   stripAmsgSarTransportKeys,
 } from './sarModuleCloudSettle';
+import { isIosNativePushPlatform } from './iosNativePush';
 
 // 同一个 category，两个 tag——保持 console 里现有的 [ActiveMsg] / [amsg] 标签，
 // 方便用户 / 文档里 grep 历史报错信息。两条 tag 都归 amsg 一类。
@@ -152,7 +157,8 @@ export const loadRealtimeConfigFromLocalStorage = (): RealtimeConfig | undefined
   })();
   if (!raw) return undefined;
   try {
-    return JSON.parse(raw) as RealtimeConfig;
+    // 和 OSContext 读同一份生效视图：iOS 包里小红书视为关闭（docs/ios-package.md）。
+    return gateXhsForPackage(JSON.parse(raw) as RealtimeConfig);
   } catch {
     // 「没配过」和「配过但存坏了」都会走到 undefined，而后者会让这一轮打脏上传的
     // fire_pack 少掉整块实时内容（天气 / 热搜 / 节日），把云端那份好的盖掉。行为上
@@ -453,6 +459,12 @@ export const handleInstantErrorPushMessage = async (data: unknown): Promise<void
   const described = reason
     ? describeInstantChatFailure({ reason, ...(errorCode ? { errorCode } : {}) })
     : null;
+  activeMsgTrace('instant-chat-error-push', {
+    charId,
+    taskUuid,
+    ...(errorCode ? { errorCode } : {}),
+    ...(described ? { reason: redactRelayTokensInText(described).slice(0, 200) } : {}),
+  });
   await failInstantChatPending(charId, taskUuid, described ?? undefined);
 };
 
@@ -750,7 +762,7 @@ const processInboxMessageWithPostProcessing = async (
       // SAR 临时模块那几个回程载具键（快照 / 这一段的外显 / USER_SURFACE 原文）剔掉：
       // 外显由下面的 sarModuleSurface 按气泡对齐后写成 metadata.sarModuleSurface，
       // 快照在销账时一次性收尾，都不该永久挂在每个气泡上。
-      ...stripAmsgSarTransportKeys(message.metadata),
+      ...chatDeliveryMetadata(message.metadata),
     },
     xhsCaches: pushXhsCaches,
     lastXhsNotesRef: pushLastXhsNotesRef,
@@ -1008,6 +1020,13 @@ async function applyRemoteTaskMutations(message: ActiveMsg2InboxMessage): Promis
   } catch (e) {
     console.warn('[ActiveMsg] apply remote task mutations failed', charId, e);
   }
+}
+
+// A sealed letter travels in the directive for execution. Do not persist that transport payload on visible chat bubbles.
+function chatDeliveryMetadata(metadata: ActiveMsg2InboxMessage['metadata']) {
+  const next = stripAmsgSarTransportKeys(metadata);
+  if (Array.isArray(next.directives)) next.directives = next.directives.filter((d: any) => d?.type !== 'contract');
+  return next;
 }
 
 /** 把 worker 推给的 directives 从 inbox message metadata 里挖出来; 没有就空数组. */
@@ -1560,6 +1579,7 @@ export type FlushTrigger =
   | '原生推送'       // 原生壳收到推送后触发
   | '本地巡查'        // 前台每几秒数一眼本地收件箱，自己发现躺着的消息
   | '第三方补收'      // 第三方推送叫不醒页面，前台时定期去云端账本拉
+  | '云端生成补收'    // 有云端生成在等结果，前台时定期去云端账本拉
   | '生成前收件';     // 只处理本轮角色的本地收件箱，不拉云端账本
 
 // ─── 生成前收件与冲刷之间的共享状态（见 prepareInboxBeforeChat）───
@@ -1610,16 +1630,16 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
   // 不重放 directives。只对首次处理（processAttempts=0）做——重试那几条的半成品
   // 气泡刚被 prepareInboxRetry 清场，近史里查到的正是「该重跑」的证据，不能误杀。
   const persistedIdsByChar = new Map<string, Set<string>>();
-  const isAlreadyPersisted = async (charId: string, messageId: string): Promise<boolean> => {
+  const isAlreadyPersisted = async (charId: string, messageId: string, retry = false): Promise<boolean> => {
     if (!messageId) return false;
+    // An accepted calibration is final, even after the chat window or archive waterline has moved.
+    if (await DB.getAssetRaw(calibratedDeliveryKey(charId, messageId))) return true;
+    if (retry) return false;
     let ids = persistedIdsByChar.get(charId);
     if (!ids) {
       const recent = await DB.getRecentMessagesByCharId(charId, 200);
-      ids = new Set(
-        recent
-          .map((m: any) => m?.metadata?.activeMsg2?.messageId)
-          .filter((id: unknown): id is string => typeof id === 'string' && !!id),
-      );
+      ids = new Set(recent.map(row => row.metadata?.activeMsg2?.messageId)
+        .filter((id): id is string => typeof id === 'string' && !!id));
       persistedIdsByChar.set(charId, ids);
     }
     return ids.has(messageId);
@@ -1672,7 +1692,8 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
     }
     const isInstantReply = message.source === 'instant'
       || (message.metadata as any)?.amsgInstantChat === true
-      || getInstantChatPending(message.charId)?.uuid === message.taskUuid;
+      // 两边都没有 uuid（没欠着即时对话、推送也没带任务编号）不算对上。
+      || (!!message.taskUuid && getInstantChatPending(message.charId)?.uuid === message.taskUuid);
     const replyRun = isInstantReply && message.taskUuid
       ? createReplyRun(message.charId, message.taskUuid) : undefined;
     const replyStep = <T>(operation: () => Promise<T>) => withReplyCancellation(replyRun, operation);
@@ -1714,10 +1735,10 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
 
       // 见上面 isAlreadyPersisted 的注释：这条已经在聊天记录里了（补收先到、真推送迟到，
       // 或重试重跑的重叠段），第二份原样丢弃。
-      if (!(message.processAttempts && message.processAttempts > 0)
-        && await replyStep(async () => ((message.metadata as any)?.amsgActionResult === true
+      if (await replyStep(async () => (!(message.processAttempts && message.processAttempts > 0)
+          && (message.metadata as any)?.amsgActionResult === true
           && await ActiveMsgStore.hasAppliedActionResult(message.charId, message.messageId))
-          || await isAlreadyPersisted(message.charId, message.messageId))) {
+          || await isAlreadyPersisted(message.charId, message.messageId, (message.processAttempts ?? 0) > 0))) {
         log.warn('这条消息已在聊天记录里（补收先到/重试重跑的第二份），丢弃', { messageId: message.messageId, charId: message.charId });
         activeMsgTrace('runtime-inbox-duplicate-dropped', { messageId: message.messageId, charId: message.charId });
         continue;
@@ -1852,7 +1873,7 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
                 receivedAt: message.receivedAt,
               },
               // 同主路径：SAR 回程载具键不进气泡；这一段的角色外显原稿整段挂上。
-              ...stripAmsgSarTransportKeys(message.metadata),
+              ...chatDeliveryMetadata(message.metadata),
               ...(() => {
                 const sarSurface = readAmsgSarSurface(message.metadata);
                 return sarSurface ? { sarModuleSurface: sarSurface } : {};
@@ -1995,6 +2016,14 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
         }
       } else if (!isInstantReply && isLastSegment) {
         void recordProactiveCloudApiLog(message);
+        // 打包时带进模板的回执，这条定时消息落地了才算告知过，下一次定时消息不再重提
+        // （与本地私聊回复成功后 markExpiredNoticesNotified 同一口径）。
+        const noticeIds = (message.metadata as any)?.amsgNoticeIds;
+        if (Array.isArray(noticeIds) && noticeIds.length) {
+          await replyStep(async () => ActiveMsgStore.markExpiredNoticesNotified(
+            message.charId, noticeIds.filter((id: unknown): id is string => typeof id === 'string'),
+          ));
+        }
       }
     } catch (stageErr) {
       if (replyRun?.signal.aborted || isReplyStopped(message.taskUuid)) continue;
@@ -2315,6 +2344,7 @@ const scheduleLocalInboxWatch = (): void => {
     localInboxWatchTimer = null;
     void sweepLocalInbox()
       .then(() => sweepThirdPartyOutbox())
+      .then(() => sweepCloudGenOutbox())
       .finally(() => scheduleLocalInboxWatch());
   }, LOCAL_INBOX_WATCH_INTERVAL_MS);
 };
@@ -2418,6 +2448,14 @@ export const THIRD_PARTY_FOREGROUND_DEBOUNCE_MS = 3_000;
 /** 快档窗口：到点前多早开始勤拉、到点后多久还算「刚到点」（留出云端生成和重试的时间）。 */
 export const THIRD_PARTY_DUE_LEAD_MS = 60_000;
 export const THIRD_PARTY_DUE_TAIL_MS = 5 * 60_000;
+
+/**
+ * 页面只能从账本拿到正文的推送方式：第三方推送 App，以及 iOS 安装包的系统推送——后者的推送只带
+ * 通知栏上那两行字，iOS 包里也没有 Service Worker 写收件箱。这两种都按第三方模式的节奏补收。
+ */
+const deliversOnlyViaOutbox = (config: { pushMode?: string } | null | undefined): boolean =>
+  config?.pushMode === 'third-party' || isIosNativePushPlatform();
+
 const RECURRENCE_PERIOD_MS: Record<ActiveMsg2TaskRecord['recurrenceType'], number> = {
   none: 0,
   daily: 24 * 60 * 60_000,
@@ -2463,7 +2501,7 @@ export const sweepThirdPartyOutbox = async (now = Date.now()): Promise<boolean> 
   try {
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return false;
     const config = await ActiveMsgStore.getGlobalConfig();
-    if (config?.pushMode !== 'third-party' || !isAmsg2WorkerActive(config)) return false;
+    if (!deliversOnlyViaOutbox(config) || !isAmsg2WorkerActive(config)) return false;
     const sinceLast = lastOutboxDrainAt > 0 ? now - lastOutboxDrainAt : Infinity;
     if (listInstantChatPendings().length > 0) {
       if (sinceLast < THIRD_PARTY_PENDING_DRAIN_INTERVAL_MS) return false;
@@ -2477,6 +2515,35 @@ export const sweepThirdPartyOutbox = async (now = Date.now()): Promise<boolean> 
     return true;
   } catch (e) {
     log.warn('第三方推送模式的前台补收没跑成（下一跳还会再来）', { error: e });
+    return false;
+  }
+};
+
+// ─── 云端生成在等结果时的前台补收 ───
+//
+// 云端生成（日程、人格模拟、梦境）的结果靠推送回来。推送丢了而页面一直开在前台时，上线补收
+// 不会再跑（它只在冷启动和回到前台时跑），结果就一直躺在账本上，等到 20 分钟超时点名才被
+// 判成失败。所以有云端生成在等、页面可见时，每 60 秒自己去账本拉一次；跟其它几类共用节流
+// 时钟，刚拉过就不拉。刚交出的那一分钟不拉，那时结果还没跑完。
+// 超过 20 分钟的顺手点一次名，不用等下次打开应用或下次交任务才去问。
+// 挂在本地巡查那条 3 秒链上，不另起定时器；后台时不拉，推送模式不限。
+export const CLOUD_GEN_FOREGROUND_DRAIN_INTERVAL_MS = 60_000;
+
+/** 有云端生成在等结果时，到点拉一次云端账本。返回这一跳有没有真去拉（只为单测断言）。 */
+export const sweepCloudGenOutbox = async (now = Date.now()): Promise<boolean> => {
+  try {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return false;
+    if (lastOutboxDrainAt > 0 && now - lastOutboxDrainAt < CLOUD_GEN_FOREGROUND_DRAIN_INTERVAL_MS) return false;
+    const waiting = listCloudGenJobs().filter((r) => r.status === 'running'
+      && now - r.submittedAt >= CLOUD_GEN_FOREGROUND_DRAIN_INTERVAL_MS);
+    if (waiting.length === 0) return false;
+    if (!isAmsg2WorkerActive(await ActiveMsgStore.getGlobalConfig())) return false;
+    await drainOutboxAndFlush('云端生成补收');
+    // 先拉账本再点名：结果就在账本上的话，先落地，免得被判成「结果没送回来」。
+    if (waiting.some((r) => now - r.submittedAt > CLOUD_GEN_STALE_MS)) await sweepStaleCloudGenJobs(now);
+    return true;
+  } catch (e) {
+    log.warn('云端生成的前台补收没跑成（下一跳还会再来）', { error: e });
     return false;
   }
 };
@@ -2501,11 +2568,11 @@ export const catchUpMissedPushes = async (
 ): Promise<'drained' | 'throttled' | 'worker-unset' | 'failed'> => {
   // 没配过 Worker 的用户一个请求都不该发。不靠 ensureWorkerReady 抛错来兜：那条路每次
   // 回前台都会 warn 一行，控制台会被刷满，而「没配」根本不是异常。
-  let thirdPartyPush = false;
+  let outboxOnly = false;
   try {
     const config = await ActiveMsgStore.getGlobalConfig();
     if (!isAmsg2WorkerActive(config)) return 'worker-unset';
-    thirdPartyPush = config.pushMode === 'third-party';
+    outboxOnly = deliversOnlyViaOutbox(config);
   } catch (e) {
     log.warn('读不到主动消息配置，这趟补收先跳过', { error: e });
     return 'failed';
@@ -2513,7 +2580,7 @@ export const catchUpMissedPushes = async (
 
   // 手动那趟是用户自己发现丢了消息才点的，不受节流管。第三方推送模式下页面收不到 SW
   // 的消息，切回来、点通知进来正是用户等着看新消息的时刻，只留防抖不套 60 秒节流。
-  const minInterval = thirdPartyPush ? THIRD_PARTY_FOREGROUND_DEBOUNCE_MS : OUTBOX_CATCH_UP_MIN_INTERVAL_MS;
+  const minInterval = outboxOnly ? THIRD_PARTY_FOREGROUND_DEBOUNCE_MS : OUTBOX_CATCH_UP_MIN_INTERVAL_MS;
   if (trigger !== 'manual'
     && lastOutboxDrainAt > 0
     && Date.now() - lastOutboxDrainAt < minInterval) {
@@ -2724,6 +2791,13 @@ export const runInstantChatStatusCheck = async (): Promise<void> => {
         reason = describeInstantChatFailure(status.lastError) ?? undefined;
       }
       log.warn('即时对话云端任务已失败', { charId: pending.charId, uuid: pending.uuid, reason });
+      activeMsgTrace('instant-chat-poll-failed', {
+        charId: pending.charId,
+        taskUuid: pending.uuid,
+        ...(status.lastError?.errorCode ? { errorCode: status.lastError.errorCode } : {}),
+        ...(typeof status.lastError?.pushStatus === 'number' ? { pushStatus: status.lastError.pushStatus } : {}),
+        ...(reason ? { reason: redactRelayTokensInText(reason).slice(0, 200) } : {}),
+      });
       await failInstantChatPending(pending.charId, pending.uuid, reason ?? '生成失败（云端没记下原因）');
     } else {
       // 「取不回」的结论 = 行没了 **且账本读到了、里面确实没有这一轮**。账本这一步

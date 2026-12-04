@@ -614,7 +614,7 @@ const GroupChat: React.FC = () => {
     // 世界书只由公共管线解析一次，群历史保留独立消息边界；附图仍由原有流程处理。
     const buildGroupRequestMessages = (members: CharacterProfile[], prompt: string, history: GroupHistoryBlock) =>
         ContextBuilder.buildGroupWorldbookRequest<{ role: string; content: any }>({
-            members, user: userProfile, history: history.messages || [],
+            members, user: userProfile, history: history.messages || [], scene: 'group.groupChat',
             render: (slots, messages) => [
                 { role: 'system', content: slots.before + prompt + slots.after },
                 ...messages,

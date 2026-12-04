@@ -31,9 +31,16 @@ import TrackerCreateSheet from '../components/handbook/TrackerCreateSheet';
 import { PAPER_TONES, SERIF_STACK, dayOfWeekZh, monthEn, dayNum } from '../components/handbook/paper';
 import { trackEvent } from '../utils/analytics';
 import { CaretLeft, Plus, Sparkle } from '@phosphor-icons/react';
+import { useConfirmDialog } from '../hooks/useConfirmDialog';
+
+// 种子是「先查空表再写入」：两次并发调用（手账被快速挂载两遍）都会看到空表。种子 id 固定，重复写只覆盖同一条；
+// 这里再让并发的调用共用同一次种子，省掉多余的写，结束后清空，下次照常按空表判断。
+let seedingTrackers: Promise<void> | null = null;
+const seedTrackersShared = () => (seedingTrackers ??= ensureSeedTrackers().finally(() => { seedingTrackers = null; }));
 
 const HandbookApp: React.FC = () => {
     const { closeApp, characters, apiConfig, userProfile, addToast } = useOS();
+    const { requestConfirm, confirmDialog } = useConfirmDialog();
 
     type View = 'list' | 'day';
     const [view, setView] = useState<View>('list');
@@ -77,7 +84,7 @@ const HandbookApp: React.FC = () => {
     }, []);
 
     const refreshTrackers = useCallback(async () => {
-        await ensureSeedTrackers(); // 首次自动种"心情"作为示范
+        await seedTrackersShared(); // 首次自动种"心情"作为示范
         const list = await DB.getAllTrackers();
         list.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
         setTrackers(list);
@@ -125,11 +132,20 @@ const HandbookApp: React.FC = () => {
     const [genProgress, setGenProgress] = useState<{ name: string; i: number; n: number } | null>(null);
 
     const runGenerate = async () => {
-        setShowCharPicker(false);
         if (!apiConfig.apiKey || !apiConfig.baseUrl) {
             addToast('请先在设置里配置主 API', 'error');
             return;
         }
+        if (activeEntry?.pages.some(p => p.generatedBy === 'llm')) {
+            const confirmed = await requestConfirm({
+                title: '重新生成今日 AI 手账？',
+                message: '今天已生成的 AI 手账页将被替换。',
+                confirmText: '重新生成',
+                variant: 'warning',
+            });
+            if (!confirmed) return;
+        }
+        setShowCharPicker(false);
         setGenerating(true);
         setGenProgress(null);
         trackEvent('生成今日手账');
@@ -238,14 +254,21 @@ const HandbookApp: React.FC = () => {
         trackEvent('保存手账页编辑');
     };
 
-    const handleDeletePage = async (pageId: string) => {
-        if (!confirm('撕掉这页?')) return;
+    const handleDeletePage = async (pageId: string): Promise<boolean> => {
+        const confirmed = await requestConfirm({
+            title: '撕掉这页？',
+            message: '撕掉后这一页的内容将从当天手账移除，无法恢复。',
+            confirmText: '撕掉',
+            variant: 'danger',
+        });
+        if (!confirmed) return false;
         await upsertEntry(activeDate, prev => {
             const newPages = prev.pages.filter(p => p.id !== pageId);
             const layouts = recomputeLayouts(prev.layouts, newPages);
             return { ...prev, pages: newPages, layouts };
         });
         trackEvent('撕掉一页手账');
+        return true;
     };
 
     const handleToggleExclude = async (pageId: string) => {
@@ -328,7 +351,7 @@ const HandbookApp: React.FC = () => {
         return (
             <div
                 className="flex items-center justify-between px-4 pb-2 shrink-0"
-                style={{ background: 'transparent', paddingTop: 'max(3rem, var(--safe-top))' }}
+                style={{ background: 'transparent', paddingTop: 'max(3rem, var(--chrome-top))' }}
             >
                 <button
                     onClick={handleBack}
@@ -377,7 +400,7 @@ const HandbookApp: React.FC = () => {
         return (
             <div
                 className="absolute z-30 left-0 right-0 px-3 pointer-events-none"
-                style={{ top: 'max(var(--safe-top), 12px)' }}
+                style={{ top: 'max(var(--chrome-top), 12px)' }}
             >
                 <div className="flex items-center justify-between gap-2 pointer-events-auto">
                     <button
@@ -471,7 +494,8 @@ const HandbookApp: React.FC = () => {
                         style={{
                             ...SERIF_STACK,
                             background: PAPER_TONES.cover,
-                            color: '#fdf6e7',
+                            // 奶白字压在樱花粉上看不清，换成手账正文的深色
+                            color: PAPER_TONES.ink,
                             boxShadow: '0 1px 3px rgba(0,0,0,0.15)',
                         }}
                     >
@@ -608,6 +632,7 @@ const HandbookApp: React.FC = () => {
                 depth={lifestreamDepth}
                 onDepthChange={updateLifestreamDepth}
             />
+            {confirmDialog}
         </div>
     );
 };

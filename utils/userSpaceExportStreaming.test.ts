@@ -70,7 +70,13 @@ import { commitSpaceRows, readSpaceStore } from './userSpaceData';
 import { exportUserSpaces, importUserSpaces, lastUserSpaceExport } from './userSpaceBackup';
 import { PAGE_BYTE_BUDGET } from './backupPageReader';
 import { EXPORT_TRACE_KEY, type ExportTrace } from './backupExportTrace';
+import { TASK_TRACE_KINDS } from './taskTraceReport';
 import { canMigrateLocalKey } from './independentUserRemap';
+import { CLOUD_GEN_DONE_KEY, CLOUD_GEN_JOBS_KEY } from './cloudGen/types';
+import { RESTORE_DAMAGED_ASSETS_KEY } from './backupImportPolicy';
+import { AMSG_RESCUE_ALERT_LS_KEY } from './amsgRescueAlert';
+import { FAKE_LLM_STORAGE_KEY } from './fakeLlmSwitch';
+import { IOS_APNS_SYNCED_KEY, IOS_APNS_TOKEN_KEY } from './iosNativePush';
 
 const messages = (count: number, content = (i: number) => `第 ${i} 句`) =>
     Array.from({ length: count }, (_, i) => ({ id: i + 1, charId: 'c', role: 'user', type: 'text', timestamp: 1_700_000_000_000 + i, content: content(i) }));
@@ -307,6 +313,9 @@ it('leaves a readable trace behind when the export disappears midway without rea
 it('keeps the trace out of every space-local and shared setting in the archive, and out of migration', async () => {
     saveUserSpaces([{ id: 'default', name: '小明' }, { id: 'u_second', name: '小明二号' }]);
     writeSpaceLocal('u_second', { chat_bg: 'blue' });
+    // 其余长任务的留痕和这份一样是本机状态：假装它们也还在，同样不能进包。
+    const otherKeys = TASK_TRACE_KINDS.map(kind => kind.key).filter(key => key !== EXPORT_TRACE_KEY);
+    for (const key of otherKeys) localStorage.setItem(key, '{"version":1,"step":"测试"}');
     let presentDuringExport = false;
     writer.onAdded = () => { presentDuringExport ||= localStorage.getItem(EXPORT_TRACE_KEY) !== null; };
     const zip = await JSZip.loadAsync(await (await exportUserSpaces('full', 'all')).arrayBuffer());
@@ -314,10 +323,44 @@ it('keeps the trace out of every space-local and shared setting in the archive, 
     expect(presentDuringExport).toBe(true);
     const manifest = await manifestOf(zip);
     expect(manifest.spaces).toHaveLength(2);
-    expect(Object.keys(manifest.settings)).not.toContain(EXPORT_TRACE_KEY);
-    for (const space of manifest.spaces) expect(Object.keys(space.local)).not.toContain(EXPORT_TRACE_KEY);
-    expect(await (await exportUserSpaces('full', 'all')).text()).not.toContain(EXPORT_TRACE_KEY);
+    for (const key of [EXPORT_TRACE_KEY, ...otherKeys]) {
+        expect(Object.keys(manifest.settings)).not.toContain(key);
+        for (const space of manifest.spaces) expect(Object.keys(space.local)).not.toContain(key);
+    }
+    const text = await (await exportUserSpaces('full', 'all')).text();
+    expect(text).not.toContain('_progress_v1');
     expect(canMigrateLocalKey(EXPORT_TRACE_KEY)).toBe(false);
+});
+
+it('keeps the cloud generation registry and done ledger out of the archive and out of migration', async () => {
+    saveUserSpaces([{ id: 'default', name: '小明' }, { id: 'u_second', name: '小明二号' }]);
+    writeSpaceLocal('u_second', { chat_bg: 'blue', [CLOUD_GEN_JOBS_KEY]: '[]' });
+    localStorage.setItem(CLOUD_GEN_JOBS_KEY, '[{"jobId":"j1"}]');
+    localStorage.setItem(CLOUD_GEN_DONE_KEY, '["j1"]');
+    const manifest = await manifestOf(await JSZip.loadAsync(await (await exportUserSpaces('full', 'all')).arrayBuffer()));
+    // 同一份本地设置里的普通键照常进包，说明下面的断言不是空转。
+    expect(Object.keys(manifest.spaces.find((space: any) => space.id === 'u_second').local)).toContain('chat_bg');
+    for (const key of [CLOUD_GEN_JOBS_KEY, CLOUD_GEN_DONE_KEY]) {
+        expect(Object.keys(manifest.settings)).not.toContain(key);
+        for (const space of manifest.spaces) expect(Object.keys(space.local)).not.toContain(key);
+        expect(canMigrateLocalKey(key)).toBe(false);
+    }
+});
+
+it('keeps device-state shared keys (last restore\'s damaged pictures, rescue alert, fake-LLM API backup, iOS push token) out of the shared settings', async () => {
+    saveUserSpaces([{ id: 'default', name: '小明' }, { id: 'u_second', name: '小明二号' }]);
+    // 坏图清单描述的是这台设备上一次恢复；救援警告带着这台设备的「已确认」，新设备会自己去问 Worker。
+    // iOS 推送令牌只属于这台手机，恢复到别的设备会把推送登记到一个推不到的地址。
+    // 同样是共用键的普通设置照常进包，证明共享设置确实收集过。
+    const deviceKeys = [RESTORE_DAMAGED_ASSETS_KEY, AMSG_RESCUE_ALERT_LS_KEY, FAKE_LLM_STORAGE_KEY, IOS_APNS_TOKEN_KEY, IOS_APNS_SYNCED_KEY];
+    for (const key of deviceKeys) localStorage.setItem(key, '{"version":1}');
+    localStorage.setItem('os_api_config', '{"model":"m"}');
+    const manifest = await manifestOf(await JSZip.loadAsync(await (await exportUserSpaces('full', 'all')).arrayBuffer()));
+    expect(manifest.settings.os_api_config).toBe('{"model":"m"}');
+    for (const key of deviceKeys) {
+        expect(Object.keys(manifest.settings)).not.toContain(key);
+        for (const space of manifest.spaces) expect(Object.keys(space.local)).not.toContain(key);
+    }
 });
 
 it.each([

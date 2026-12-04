@@ -5619,6 +5619,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             {memoryRepairOpen && char && (
                 <MemoryRepairPortal
                     inline={!!homePhone}
+                    initialTab="memory"
+                    canRevise={false}
+                    onPreview={async () => { throw new Error('未启用轮次修订'); }}
+                    onAccept={async () => {}}
                     char={char}
                     user={userProfile}
                     apiConfig={apiConfig}

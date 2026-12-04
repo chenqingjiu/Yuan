@@ -1,3 +1,4 @@
+import { ApiInput, ApiSecretInput } from './ApiInput';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
     CaretDown,
@@ -10,13 +11,17 @@ import {
     WarningCircle,
 } from '@phosphor-icons/react';
 import { useOS } from '../../context/OSContext';
+import Switch from '../os/Switch';
+import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import { trackEvent } from '../../utils/analytics';
 import {
     createMcpServer,
+    getMcpAllowCloudDestructive,
     getMcpUseNativeTools,
     loadMcpServers,
     resetMcpSession,
     saveMcpServers,
+    setMcpAllowCloudDestructive,
     setMcpUseNativeTools,
     testMcpConnection,
     type McpConnectionStage,
@@ -39,17 +44,7 @@ const PortToggle: React.FC<{
     onChange: (checked: boolean) => void;
     label: string;
 }> = ({ checked, onChange, label }) => (
-    <label className="relative inline-flex shrink-0 cursor-pointer items-center">
-        <span className="sr-only">{label}</span>
-        <input
-            type="checkbox"
-            checked={checked}
-            onChange={event => onChange(event.target.checked)}
-            className="peer sr-only"
-        />
-        <span className="h-6 w-11 rounded-full bg-slate-200 transition-colors peer-checked:bg-violet-500" />
-        <span className="absolute left-[3px] h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-5" />
-    </label>
+    <Switch checked={checked} onChange={next => onChange(next)} aria-label={label} />
 );
 
 const stageCopy = (stage: McpConnectionStage): string => (
@@ -80,6 +75,7 @@ const McpConnectionConsole: React.FC<{
     onMcpConfigChanged?: () => void;
 }> = ({ addToast, onMcpConfigChanged }) => {
     const { characters, groups } = useOS();
+    const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
     const [servers, setServers] = useState<McpServerConfig[]>(() => loadMcpServers());
     const [expandedId, setExpandedId] = useState<string | null>(() => {
         try {
@@ -94,6 +90,7 @@ const McpConnectionConsole: React.FC<{
     const [testingId, setTestingId] = useState<string | null>(null);
     const [testStates, setTestStates] = useState<Record<string, TestState>>({});
     const [useNativeTools, setUseNativeToolsState] = useState(() => getMcpUseNativeTools());
+    const [allowCloudDestructive, setAllowCloudDestructiveState] = useState(() => getMcpAllowCloudDestructive());
 
     const summary = useMemo(() => {
         const live = servers.filter(server => server.enabled && (server.tools?.length || 0) > 0);
@@ -133,10 +130,21 @@ const McpConnectionConsole: React.FC<{
         trackEvent('添加 MCP 服务器');
     };
 
-    const removeServer = (server: McpServerConfig) => {
-        if (!window.confirm(`删除「${server.name || '未命名服务器'}」？\n\n本机保存的 URL、凭据和工具清单会一并删除。`)) return;
+    const removeServer = async (server: McpServerConfig) => {
+        const ok = await requestConfirm({
+            title: `删除「${server.name || '未命名服务器'}」？`,
+            message: '本机保存的 URL、凭据和工具清单会一并删除。',
+            confirmText: '确认删除',
+            variant: 'danger',
+        });
+        if (!ok) return;
         resetMcpSession(server.id);
-        persist(servers.filter(item => item.id !== server.id));
+        setServers(prev => {
+            const next = prev.filter(item => item.id !== server.id);
+            saveMcpServers(next);
+            return next;
+        });
+        onMcpConfigChanged?.();
         setExpandedId(current => current === server.id ? null : current);
         trackEvent('删除 MCP 服务器');
     };
@@ -188,11 +196,11 @@ const McpConnectionConsole: React.FC<{
         }
     };
 
-    const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-700 outline-none transition placeholder:text-slate-300 focus:border-violet-400 focus:ring-2 focus:ring-violet-100';
+    const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-700 outline-none transition placeholder:text-slate-300 focus:border-primary focus:ring-2 focus:ring-primary/10';
 
     return (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-700">
-            <header className="border-b border-violet-100 bg-violet-50/60 px-4 py-4">
+            <header className="border-b border-primary/10 bg-primary/5 px-4 py-4">
                 <div className="flex items-start justify-between gap-4">
                     <div>
                         <h3 className="text-sm font-bold text-slate-800">MCP 工具服务器</h3>
@@ -204,13 +212,13 @@ const McpConnectionConsole: React.FC<{
                     <button
                         type="button"
                         onClick={addServer}
-                        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-violet-100 px-3 text-[10px] font-bold text-violet-700 transition-transform active:scale-95"
+                        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-primary/10 px-3 text-[10px] font-bold text-primary transition-transform active:scale-95"
                     >
                         <Plus size={14} weight="bold" /> 添加服务器
                     </button>
                 </div>
                 <div className="mt-3 flex items-center gap-3 text-[10px] text-slate-500">
-                    <span><b className="text-violet-700">{summary.live}</b> 个已启用</span>
+                    <span><b className="text-primary">{summary.live}</b> 个已启用</span>
                     <span><b className="text-slate-700">{summary.tools}</b> 个工具</span>
                     <span className="ml-auto">配置保存在本机</span>
                 </div>
@@ -238,10 +246,29 @@ const McpConnectionConsole: React.FC<{
                 />
             </section>
 
+            <section className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+                <div className="min-w-0">
+                    <div className="text-[11px] font-bold">允许云端执行破坏性工具</div>
+                    <p className="mt-0.5 text-[9px] leading-relaxed text-slate-400">
+                        服务器标为破坏性（如删除）的工具，本机调用前会弹窗问你。主动消息 2.0 在云端执行，没法弹窗问你，所以默认不上云。打开后，即时对话和定时主动消息里角色可以直接调用，不再确认。
+                    </p>
+                </div>
+                <PortToggle
+                    label="允许云端执行破坏性工具"
+                    checked={allowCloudDestructive}
+                    onChange={next => {
+                        setAllowCloudDestructiveState(next);
+                        setMcpAllowCloudDestructive(next);
+                        // 上云的工具清单随 tool_config 重传，开关改了要立刻同步。
+                        onMcpConfigChanged?.();
+                    }}
+                />
+            </section>
+
             <div>
                 {!servers.length && (
                     <div className="px-6 py-10 text-center">
-                        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-violet-50 text-violet-500">
+                        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
                             <Plus size={20} />
                         </div>
                         <p className="text-xs font-bold text-slate-700">还没有 MCP 服务器</p>
@@ -291,60 +318,64 @@ const McpConnectionConsole: React.FC<{
                             {expanded && (
                                 <div className="border-t border-slate-100 bg-slate-50/60 px-4 pb-5 pt-4">
                                     <div className="grid grid-cols-[28px_1fr] gap-x-2 gap-y-4">
-                                        <span className="pt-6 text-[9px] font-bold text-violet-400">01</span>
+                                        <span className="pt-6 text-[9px] font-bold text-primary/60">01</span>
                                         <div className="space-y-3">
                                             <div>
                                                 <FieldLabel>服务器名称</FieldLabel>
-                                                <input className={inputClass} value={server.name} onChange={event => update(server.id, { name: event.target.value })} placeholder="例如：我的资料库" />
+                                                <ApiInput className={inputClass} value={server.name} onChange={event => update(server.id, { name: event.target.value })} placeholder="例如：我的资料库" />
                                             </div>
                                             <div>
                                                 <FieldLabel>Streamable HTTP 端点</FieldLabel>
-                                                <input className={`${inputClass} font-mono`} value={server.url} onChange={event => update(server.id, { url: event.target.value.trim() })} placeholder="https://example.com/mcp" />
+                                                <ApiInput className={`${inputClass} font-mono`} value={server.url} onChange={event => update(server.id, { url: event.target.value.trim() })} placeholder="https://example.com/mcp" />
                                             </div>
                                         </div>
 
-                                        <span className="pt-6 text-[9px] font-bold text-violet-400">02</span>
+                                        <span className="pt-6 text-[9px] font-bold text-primary/60">02</span>
                                         <div className="space-y-3 border-t border-slate-200 pt-4">
                                             <div className="flex items-center gap-2 text-[11px] font-bold"><LockKey size={14} /> 鉴权</div>
                                             <div>
                                                 <FieldLabel>Bearer Token · 可选</FieldLabel>
-                                                <input type="password" className={`${inputClass} font-mono`} value={server.token || ''} onChange={event => update(server.id, { token: event.target.value.trim() })} placeholder="只保存在本机" />
+                                                <ApiSecretInput className={`${inputClass} font-mono`} value={server.token || ''} onApply={next => update(server.id, { token: next.trim() })} placeholder="只保存在本机" />
                                             </div>
                                             {(server.customHeaders || []).map((header, index) => (
                                                 <div key={index} className="grid grid-cols-[0.8fr_1fr_34px] gap-1.5">
-                                                    <input
+                                                    <ApiInput
                                                         className={`${inputClass} min-w-0 px-2 font-mono text-[10px]`}
                                                         value={header.name}
                                                         onChange={event => update(server.id, { customHeaders: (server.customHeaders || []).map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item) })}
                                                         placeholder="X-API-Key"
                                                         aria-label={`自定义请求头 ${index + 1} 名称`}
                                                     />
-                                                    <input
-                                                        type="password"
+                                                    <ApiSecretInput
                                                         className={`${inputClass} min-w-0 px-2 font-mono text-[10px]`}
                                                         value={header.value}
-                                                        onChange={event => update(server.id, { customHeaders: (server.customHeaders || []).map((item, itemIndex) => itemIndex === index ? { ...item, value: event.target.value } : item) })}
+                                                        onApply={next => update(server.id, { customHeaders: (server.customHeaders || []).map((item, itemIndex) => itemIndex === index ? { ...item, value: next } : item) })}
                                                         placeholder="value"
                                                         aria-label={`自定义请求头 ${index + 1} 值`}
                                                     />
-                                                    <button type="button" onClick={() => update(server.id, { customHeaders: (server.customHeaders || []).filter((_, itemIndex) => itemIndex !== index) })} className="rounded-xl border border-slate-200 text-slate-400" aria-label={`删除请求头 ${index + 1}`}>×</button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => update(server.id, { customHeaders: (server.customHeaders || []).filter((_, itemIndex) => itemIndex !== index) })}
+                                                        className="rounded-xl border border-slate-200 text-slate-400"
+                                                        aria-label={`删除请求头 ${index + 1}`}
+                                                    >×</button>
                                                 </div>
                                             ))}
-                                            <button type="button" onClick={() => update(server.id, { customHeaders: [...(server.customHeaders || []), { name: '', value: '' }] })} className="text-[10px] font-bold text-violet-600">+ 添加自定义请求头</button>
+                                            <button type="button" onClick={() => update(server.id, { customHeaders: [...(server.customHeaders || []), { name: '', value: '' }] })} className="text-[10px] font-bold text-primary">+ 添加自定义请求头</button>
                                             <details className="group border-t border-dashed border-slate-200 pt-3">
-                                                <summary className="flex cursor-pointer list-none items-center gap-2 text-[10px] font-bold text-slate-500">
+                                                <summary className="flex cursor-pointer list-none items-center gap-2 text-[10px] font-bold text-slate-500 [&::-webkit-details-marker]:hidden">
                                                     <GlobeHemisphereWest size={14} /> 跨域代理（可选）
                                                     <CaretDown size={12} className="ml-auto transition-transform group-open:rotate-180" />
                                                 </summary>
                                                 <div className="mt-3 space-y-3">
                                                     <div>
                                                         <FieldLabel>代理 URL · 留空为直连</FieldLabel>
-                                                        <input className={`${inputClass} font-mono`} value={server.proxyUrl || ''} onChange={event => update(server.id, { proxyUrl: event.target.value.trim() })} placeholder="http://localhost:18061 或你的 Worker" />
+                                                        <ApiInput className={`${inputClass} font-mono`} value={server.proxyUrl || ''} onChange={event => update(server.id, { proxyUrl: event.target.value.trim() })} placeholder="http://localhost:18061 或你的 Worker" />
                                                     </div>
                                                     {!!server.proxyUrl?.trim() && (
                                                         <div>
                                                             <FieldLabel>代理密钥 · 可选</FieldLabel>
-                                                            <input type="password" className={`${inputClass} font-mono`} value={server.proxyKey || ''} onChange={event => update(server.id, { proxyKey: event.target.value.trim() })} placeholder="PROXY_KEY" />
+                                                            <ApiSecretInput className={`${inputClass} font-mono`} value={server.proxyKey || ''} onApply={next => update(server.id, { proxyKey: next.trim() })} placeholder="PROXY_KEY" />
                                                         </div>
                                                     )}
                                                     <p className="text-[9px] leading-relaxed text-slate-400">用于解决浏览器 CORS 限制。代理由你自行部署，SullyOS·糯米机 不强制经过中央服务器。</p>
@@ -352,24 +383,24 @@ const McpConnectionConsole: React.FC<{
                                             </details>
                                         </div>
 
-                                        <span className="pt-6 text-[9px] font-bold text-violet-400">03</span>
+                                        <span className="pt-6 text-[9px] font-bold text-primary/60">03</span>
                                         <div className="border-t border-slate-200 pt-4">
                                             <div className="mb-2 text-[11px] font-bold">适用聊天</div>
                                             <div className="flex flex-wrap gap-1.5">
-                                                <button type="button" onClick={() => update(server.id, { charIds: [] })} className={`rounded-lg border px-2.5 py-1 text-[9px] font-bold ${!server.charIds?.length ? 'border-violet-500 bg-violet-500 text-white' : 'border-slate-200 bg-white text-slate-500'}`}>全部聊天</button>
+                                                <button type="button" onClick={() => update(server.id, { charIds: [] })} className={`rounded-lg border px-2.5 py-1 text-[9px] font-bold ${!server.charIds?.length ? 'border-primary bg-primary text-white' : 'border-slate-200 bg-white text-slate-500'}`}>全部聊天</button>
                                                 {characters.map(character => {
                                                     const selected = !!server.charIds?.includes(character.id);
                                                     return <button key={character.id} type="button" onClick={() => {
                                                         const current = server.charIds || [];
                                                         update(server.id, { charIds: selected ? current.filter(id => id !== character.id) : [...current, character.id] });
-                                                    }} className={`rounded-lg border px-2.5 py-1 text-[9px] font-bold ${selected ? 'border-violet-500 bg-violet-500 text-white' : 'border-slate-200 bg-white text-slate-500'}`}>{character.name}</button>;
+                                                    }} className={`rounded-lg border px-2.5 py-1 text-[9px] font-bold ${selected ? 'border-primary bg-primary text-white' : 'border-slate-200 bg-white text-slate-500'}`}>{character.name}</button>;
                                                 })}
                                                 {groups.map(group => {
                                                     const selected = !!server.charIds?.includes(group.id);
                                                     return <button key={group.id} type="button" onClick={() => {
                                                         const current = server.charIds || [];
                                                         update(server.id, { charIds: selected ? current.filter(id => id !== group.id) : [...current, group.id] });
-                                                    }} className={`rounded-lg border px-2.5 py-1 text-[9px] font-bold ${selected ? 'border-violet-500 bg-violet-500 text-white' : 'border-slate-200 bg-white text-slate-500'}`}>{group.name}</button>;
+                                                    }} className={`rounded-lg border px-2.5 py-1 text-[9px] font-bold ${selected ? 'border-primary bg-primary text-white' : 'border-slate-200 bg-white text-slate-500'}`}>{group.name}</button>;
                                                 })}
                                             </div>
                                         </div>
@@ -381,7 +412,7 @@ const McpConnectionConsole: React.FC<{
                                             type="button"
                                             disabled={testingId === server.id}
                                             onClick={() => discover(server)}
-                                            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-violet-500 py-2.5 text-[10px] font-bold text-white transition-transform active:scale-[0.98] disabled:opacity-60"
+                                            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-primary py-2.5 text-[10px] font-bold text-white transition-transform active:scale-[0.98] disabled:opacity-60"
                                         >
                                             {testingId === server.id ? <SpinnerGap size={14} className="animate-spin" /> : <CheckCircle size={14} weight="bold" />}
                                             {testingId === server.id ? '正在测试连接' : ready ? '重新测试连接' : '测试并读取工具'}
@@ -405,7 +436,7 @@ const McpConnectionConsole: React.FC<{
                                             <div className="mt-2 divide-y divide-slate-100 border-y border-slate-100">
                                                 {(server.tools || []).slice(0, 12).map(tool => (
                                                     <div key={tool.name} className="flex items-start gap-2 py-1.5 text-[9px]">
-                                                        <span className="mt-1 h-1 w-1 shrink-0 rounded-full bg-violet-400" />
+                                                        <span className="mt-1 h-1 w-1 shrink-0 rounded-full bg-primary/60" />
                                                         <span className="min-w-0 flex-1 font-mono text-slate-600">{tool.title || tool.name}</span>
                                                     </div>
                                                 ))}
@@ -421,8 +452,9 @@ const McpConnectionConsole: React.FC<{
             </div>
 
             <footer className="border-t border-slate-100 bg-slate-50/60 px-4 py-3 text-[9px] leading-relaxed text-slate-400">
-                URL、Token 与自定义请求头保存在本机。使用自己的代理时，请求只经过你指定的转接点。
+                URL、Token 与自定义请求头保存在本机；开启主动消息后会同步到你自己的 Worker。使用自己的代理时，请求只经过你指定的转接点。
             </footer>
+            {confirmDialog}
         </div>
     );
 };

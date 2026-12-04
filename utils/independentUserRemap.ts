@@ -1,18 +1,20 @@
 import { createLocalId } from './localId';
 import { collectBlobRefs } from './backupBlobs';
 import { isSharedSpaceKey } from './userSpaces';
+import { isCanaryDeviceStorageKey } from './releaseChannel';
+import { RECALL_RECEIPT_PREFIX } from './memoryPalace/recallReceipts';
 
 // 「迁入为新用户」改编号规则的唯一一份。整份数据一次改完的 remapIndependentUser（independentUserImport.ts）也调用这里。
 export const newImportedBlobId = () => `b_${Date.now().toString(36)}_${createLocalId().replace(/-/g, '')}`;
 
 /** Connections and pending deliveries belong to the original installation, not the copied history. */
-export const canMigrateLocalKey = (key: string) => !isSharedSpaceKey(key)
+export const canMigrateLocalKey = (key: string) => !isSharedSpaceKey(key) && !isCanaryDeviceStorageKey(key)
     && !/location|geolocation|latitude|longitude|privacy|user_spaces_catalog|import.*progress|^sully_(?:user_spaces|active_user_space|space_)|amsg|active.?msg|push_|notification_target|pending.*(?:job|result)/i.test(key);
 
 const referenceField = (key: string) => /(?:Ids?|_ids?)$/.test(key)
-    || ['id', 'key', 'sender', 'author', 'owner', 'speaker', 'target', 'from', 'to', 'members', 'participants', 'romanticPairs', 'relatedTo', 'bubbleStyle'].includes(key);
+    || ['id', 'key', 'sender', 'author', 'owner', 'speaker', 'target', 'from', 'to', 'members', 'participants', 'romanticPairs', 'relatedTo', 'bubbleStyle', 'recordedBy'].includes(key);
 const opaque = (value: unknown) => value instanceof Blob || value instanceof Date || value instanceof ArrayBuffer || ArrayBuffer.isView(value);
-const proseFields = new Set(['name', 'title', 'description', 'systemPrompt', 'prompt', 'instructions', 'text', 'content', 'summary', 'body', 'reason', 'thought']);
+const proseFields = new Set(['name', 'title', 'description', 'systemPrompt', 'prompt', 'instructions', 'text', 'content', 'summary', 'capsuleNote', 'witnessNote', 'body', 'reason', 'thought']);
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export type IndependentUserRemap = ReturnType<typeof createIndependentUserRemap>;
@@ -65,7 +67,11 @@ export function createIndependentUserRemap(blobIds: Map<string, string>) {
             // Image messages and structured cards carry references in content; ordinary prose does not.
             const dataContent = field === 'content' && value.type && !['text', 'system', 'voice'].includes(value.type);
             const creatorSelection = ['selected', 'itemColor', 'flipped', 'activeItemFocus'].includes(key);
-            result[remapKey(field)] = walk(item, dataContent ? 'data' : creatorSelection ? 'id' : field);
+            const receiptIds = field === 'ids' && key.startsWith(RECALL_RECEIPT_PREFIX);
+            result[remapKey(field)] = walk(item, dataContent ? 'data' : creatorSelection || receiptIds ? 'id' : field);
+        }
+        if (key.split('#')[0] === 'widget:calendar' && charIds.has(value.config?.scope)) {
+            result.config.scope = charIds.get(value.config.scope);
         }
         return result;
     };

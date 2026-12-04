@@ -29,7 +29,12 @@ import {
   formatFireTimeFull,
   type AmsgTzRef,
 } from '../../../utils/amsgFirePack';
-import { TIME_FRAMING_CONVERSATIONAL } from '../../../utils/timeFramingNote';
+import { TIME_AWARENESS_NOTE, TIME_FRAMING_CONVERSATIONAL } from '../../../utils/timeFramingNote';
+import {
+  CHAT_BLOB_KEY_RE,
+  CHAT_BLOB_NAMESPACE,
+  CHAT_BLOB_TOUCH_OLDER_THAN_MS,
+} from '../../../utils/amsgChatBlobs';
 
 // ─── 时间参数 ───
 
@@ -79,12 +84,15 @@ export const buildInstantTimelyBlock = (args: {
   const head = args.timeAwarenessEnabled
     ? [
         '【此刻的系统信息·仅你可见】',
-        `现在是 ${formatFireTimeFull(args.nowMs, args.tz)}。`,
+        `现在是 ${formatFireTimeFull(args.nowMs, args.tz)}。${TIME_AWARENESS_NOTE}`,
         // 报时后面跟那句语境框定，跟前台聊天引的是同一份常量。这一轮是用户刚按下发送、
         // 正等着回复，所以「对方还在跟你说话」是真的；少了它，深夜的那行钟就够让角色
         // 每轮都往「快睡吧、明天见」上收——本地那条路修好了、云端没修的话，同一个角色
         // 在两条路上的分寸会不一样。
         TIME_FRAMING_CONVERSATIONAL,
+        // 「你身处 X 时区」那句不在这里：worker 不知道角色开没开自定义时区，而那句是
+        // 不随时间变的静态文案，由前端烤在紧随其后的「实时状态」段开头（见 chatPrompts
+        // 的 timelyByWorker 分支）。
         // buildUserClockHint 自带前导换行，没时差时返回空串。
         buildUserClockHint(args.nowMs, args.tz, { tzId: args.userTzId }, args.targetName),
       ].join('\n')
@@ -182,64 +190,17 @@ export const applyInstantNotificationPolicy = (
 /**
  * 上游 worker 里这条路用得到的入口（注入进来只为单测能替身）。
  *
- * 只有 fetch：这条路做的是「转发两个加密信封」，跑任务是 DO 那边的事
- * （`upstream.runTask`，见 index.ts 的 InstantTickDO）。
+ * 只有 fetch：这条路做的是「转发几个加密信封」。叫醒起跳器是上游 schedule-message
+ * 自己的事，跑任务在起跳器的 alarm 里（见 index.ts 的 InstantTickDO）。
  */
 export interface InstantChatUpstream {
   fetch(request: Request, env: unknown): Promise<Response>;
 }
 
-/**
- * 起跳用的 Durable Object namespace binding（`INSTANT_TICK`）。
- *
- * 只声明这里真正会调的两个方法：包装层不需要完整的 DO 类型，单测也就能拿个字面量当替身。
- */
-export interface InstantTickNamespace {
-  idFromName(name: string): unknown;
-  get(id: unknown): { kick(uuid: string): Promise<unknown> };
-}
-
 interface InstantChatEnv {
   AMSG_SERVER_TOKEN?: string;
   AMSG_MASTER_KEY?: string;
-  /** 没有它就没法起跳；老版本 Worker 上是 undefined，见 kickInstantTick。 */
-  INSTANT_TICK?: InstantTickNamespace;
 }
-
-export type InstantTickKickResult =
-  | { ok: true }
-  | { ok: false; reason: 'missing-binding' }
-  | { ok: false; reason: 'kick-failed'; error: unknown };
-
-/**
- * 叫醒 DO，让它把刚落库的这条立刻捡走。
- *
- * 这一跳过去挂在 `ctx.waitUntil` 上，而那个只有 30 秒——响应发出（或客户端断开）
- * 之后就开始倒计时，一轮带工具循环的生成必被砍在半路，日志里只留一条
- * 「waitUntil() tasks did not complete」。DO 的 alarm 是独立 invocation，
- * 拿满 15 分钟墙钟，跟这个已经回了 202 的请求彻底脱钩，才对得上
- * INSTANT_TOTAL_TIMEOUT_MS 一直以来的设计意图。
- *
- * **一条任务一个 DO 实例**（实例名就是任务 uuid）：每个实例只跑自己那一条
- * （`upstream.runTask(uuid)`），所以几条聊天同时在跑也互不排队、更不会重复生成。
- * 这依赖上游 2.6.0-next.16 起的 runTask——在那之前只有「扫一遍所有到期任务」，
- * 多实例并发扫同一批会各生成一次，只能退回单实例串行。
- *
- * 两种失败分开报，因为要用户做的事完全不同：binding 压根不在 = Worker 是旧的，
- * 得去更新；叫醒失败 = 临时故障，任务已经在库里，下一分钟的 cron 会捡。
- */
-export const kickInstantTick = async (env: unknown, uuid: string): Promise<InstantTickKickResult> => {
-  const namespace = (env as InstantChatEnv | null | undefined)?.INSTANT_TICK;
-  if (!namespace || typeof namespace.get !== 'function' || typeof namespace.idFromName !== 'function') {
-    return { ok: false, reason: 'missing-binding' };
-  }
-  try {
-    await namespace.get(namespace.idFromName(uuid)).kick(uuid);
-    return { ok: true };
-  } catch (error) {
-    return { ok: false, reason: 'kick-failed', error };
-  }
-};
 
 /** 上游的 UUID v4 判定（照抄它的正则，前端拿同一个 X-User-Id 跑两边）。 */
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -354,6 +315,16 @@ const readMaybeGzippedBody = async (request: Request): Promise<string> => {
   return new Response(stream).text();
 };
 
+/** 一轮最多引用多少段图片（chatBlobKeys 的条数上限；大图切成几段，每段一个哈希）。 */
+const MAX_CHAT_BLOB_KEYS = 200;
+
+/** state.chatBlobKeys → 去重后的哈希列表；形状不对回 null。 */
+const readChatBlobKeys = (value: unknown): string[] | null => {
+  if (!Array.isArray(value) || !value.every((key) => typeof key === 'string' && CHAT_BLOB_KEY_RE.test(key))) return null;
+  const keys = [...new Set(value as string[])];
+  return keys.length <= MAX_CHAT_BLOB_KEYS ? keys : null;
+};
+
 /** 客户端预加密的信封形状（上游 parseEncryptedBody 认的就是这三个字段）。 */
 const isEncryptedEnvelope = (value: unknown): boolean => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -364,15 +335,16 @@ const isEncryptedEnvelope = (value: unknown): boolean => {
 };
 
 /**
- * `POST /instant-chat` 的处理：鉴权 → 严格顺序转发 → 202 → 立刻起一跳。
+ * `POST /instant-chat` 的处理：鉴权 → 严格顺序转发 → 202（起跳由上游 schedule-message 完成）。
  *
  * 顺序不能换：云端状态先落地，任务才允许存在。反过来的话，状态那一步失败时 D1 里
  * 已经躺着一条注定拿旧上下文答话的任务，而且没人拦得住它。带了 credPayload 的话，
- * 凭据行同样要在建任务之前覆盖好。
+ * 凭据行同样要在建任务之前覆盖好。state 里带了 chatBlobKeys 的话，最先问云端这几张图在不在，
+ * 缺了就回 409（CHAT_BLOBS_MISSING），后面几步一步都不走。
  *
- * 任务体带 `immediate: true`（客户端 sendInstantChat 固定写）：上游落库即到期，
- * 202 之后的那一跳直接就能捡走；顶替上一条也在任务体里（`supersedesUuid`，
- * 上游在建新任务的同一事务里取消旧的），包装层不再有第二条取消请求。
+ * 任务体是 `messageType: 'instant'`（客户端 sendInstantChat 固定写）：上游落库即到期，
+ * 落库后自己叫醒起跳器，生成在起跳器的 alarm 里跑；顶替上一条也在任务体里
+ * （`supersedesUuid`，上游在建新任务的同一事务里取消旧的），包装层不再有第二条取消请求。
  */
 export const handleInstantChat = async (args: {
   request: Request;
@@ -426,12 +398,25 @@ export const handleInstantChat = async (args: {
 
   // 绑定不可变输入后再写任何共享状态。旧客户端也走这条转换，凭据仍独立热更新。
   let inputKey = '';
+  let userKey = '';
+  // 本轮引用的聊天图片（见 utils/amsgChatBlobs.ts），下面在写任何东西之前先问云端缺哪几张。
+  let chatBlobKeys: string[] = [];
   try {
     if (!env.AMSG_MASTER_KEY) throw new Error('Worker 缺少 AMSG_MASTER_KEY');
     const key = await deriveUserEncryptionKey(userId, env.AMSG_MASTER_KEY);
+    userKey = key;
     const [state, task] = await Promise.all([
       decryptPayload(body.statePayload as any, key), decryptPayload(body.taskPayload as any, key),
     ]);
+    if (state && typeof state === 'object' && state.chatBlobKeys !== undefined) {
+      const keys = readChatBlobKeys(state.chatBlobKeys);
+      if (!keys) {
+        return fail(400, 'INVALID_CHAT_BLOB_KEYS', `chatBlobKeys 必须是不超过 ${MAX_CHAT_BLOB_KEYS} 个 64 位小写 hex 的数组`);
+      }
+      chatBlobKeys = keys;
+      // 这是给包装层的，上游的 PUT /client-state 不认识它。
+      delete state.chatBlobKeys;
+    }
     const charId = task?.metadata?.charId;
     if (typeof charId !== 'string' || !charId || !Array.isArray(state?.entries)) throw new Error('缺少角色状态');
     const inputEntry = state.entries.find((entry: any) => entry.namespace === amsgStateNamespace(charId) && entry.key === AMSG_FIRE_PACK_KEY);
@@ -487,7 +472,7 @@ export const handleInstantChat = async (args: {
    * 4xx 是上游判出来的业务错（体积超限、时间戳不合法……），重试多少次都是同一个答案，立刻打回。
    * 响应体只能读一次，这里读完一起交回：失败分支要拿它报原因，成功分支还要查里面的字段。
    */
-  const forwardIdempotentPut = async (path: string, envelope: unknown, label: string) => {
+  const forwardIdempotentPut = async (path: string, envelope: unknown, label: string, method = 'PUT') => {
     let response!: Response;
     let responseBody: unknown = null;
     let cause: string | null = null;
@@ -498,7 +483,7 @@ export const handleInstantChat = async (args: {
       }
       response = await upstream.fetch(
         new Request(internalUrl(path), {
-          method: 'PUT',
+          method,
           headers: encryptedHeaders,
           body: JSON.stringify(envelope),
         }),
@@ -510,6 +495,41 @@ export const handleInstantChat = async (args: {
     }
     return { response, body: responseBody, cause };
   };
+
+  // ⓪ 这一轮引用的图片云端有没有：缺哪张就回 409 让客户端补传后重发，这一轮什么都不落库
+  //    （先写状态再发现缺图的话，到点只能硬失败）。有的顺手续期：保留期按最后一次被引用算，
+  //    只碰超过一天没动的，免得每轮把窗口里的每张图都重写一遍。只读加续期，5xx 照样重试。
+  if (chatBlobKeys.length > 0) {
+    const presenceEnvelope = await encryptPayload({
+      namespace: CHAT_BLOB_NAMESPACE,
+      keys: chatBlobKeys,
+      touchOlderThanMs: CHAT_BLOB_TOUCH_OLDER_THAN_MS,
+    }, userKey);
+    const {
+      response: presenceResponse,
+      body: presenceBody,
+      cause: presenceCause,
+    } = await forwardIdempotentPut('/client-state/presence', presenceEnvelope, '聊天图片查询', 'POST');
+    const presenceData = (presenceBody as { success?: unknown; data?: { missing?: unknown } } | null);
+    const missingRaw = presenceData?.data?.missing;
+    if (!presenceResponse.ok || presenceData?.success === false || !Array.isArray(missingRaw)) {
+      return json(presenceResponse.ok ? 502 : presenceResponse.status, {
+        success: false,
+        error: {
+          code: 'INSTANT_CHAT_BLOBS_CHECK_FAILED',
+          message: '没能确认云端已有的聊天图片，这条没发出去',
+          step: 'client-state-presence',
+          upstream: presenceBody,
+          ...(presenceCause ? { upstreamLog: presenceCause } : {}),
+        },
+      });
+    }
+    const requested = new Set(chatBlobKeys);
+    const missing = missingRaw.filter((key): key is string => typeof key === 'string' && requested.has(key));
+    if (missing.length > 0) {
+      return fail(409, 'CHAT_BLOBS_MISSING', '云端缺这一轮要用的图片，补传后重发', { details: { missing } });
+    }
+  }
 
   // ① 云端状态必须先落地：这一步失败就绝不落任务（否则任务到点会拿旧上下文答话）。
   const {
@@ -580,8 +600,8 @@ export const handleInstantChat = async (args: {
   }
 
   // ③ 任务落库 = 受理（顶替上一条也在这一步里：任务体的 supersedesUuid 由上游在
-  //    同一事务里处理）。到这一步返回 202 之前，行已经在 D1 里了，
-  //    下面那一跳只是让它快点跑起来，跑不成还有每分钟的 cron。
+  //    同一事务里处理）。上游落库后顺手叫醒起跳器，结果写在 data.dispatch 里；
+  //    叫没叫醒，行都已经在 D1 里了，跑不成还有每分钟的 cron。
   const taskResponse = await upstream.fetch(
     new Request(internalUrl('/schedule-message'), {
       method: 'POST',
@@ -611,13 +631,12 @@ export const handleInstantChat = async (args: {
     });
   }
 
-  // ④ 叫醒 DO，让它立刻把这条捡走（immediate 任务落库即到期）。
-  //    生成跑在它的 alarm 里 —— 独立 invocation、15 分钟墙钟，见 kickInstantTick。
-  const kicked = await kickInstantTick(env, uuid);
-  if (!kicked.ok && kicked.reason === 'missing-binding') {
-    // 任务已经在库里了，所以这不是「没发出去」，而是「这台 Worker 跑不动它」：
-    // 每分钟的 cron 仍会把它捡走，但那条路上没有为即时对话放宽的超时，用户会等很久
-    // 甚至等不到。与其让他对着「正在输入」干等，不如现在就说清楚该去点哪里。
+  // ④ 起跳结果（上游的 dispatch）：kicked = 起跳器已经叫醒，生成在它的 alarm 里跑。
+  const dispatch = (taskBody as { data?: { dispatch?: unknown } } | null)?.data?.dispatch;
+  if (dispatch === 'not_configured') {
+    // 没有 INSTANT_TICK 绑定 = 这台 Worker 跑不动即时对话。任务已经在库里了，所以这不是
+    // 「没发出去」：每分钟的 cron 仍会把它捡走，但那条路上没有为即时对话放宽的超时，用户会
+    // 等很久甚至等不到。与其让他对着「正在输入」干等，不如现在就说清楚该去点哪里。
     console.error('[amsg:instant-chat] 没有 INSTANT_TICK 绑定：这台 Worker 是旧版本，需要更新');
     return json(503, {
       success: false,
@@ -629,10 +648,13 @@ export const handleInstantChat = async (args: {
       },
     });
   }
-  if (!kicked.ok) {
-    // 叫醒失败但绑定在 = 临时故障。任务已落库，下一分钟的 cron 会捡起来，
+  if (dispatch === 'kick_failed') {
+    // 绑定在、叫醒失败 = 临时故障。任务已落库，下一分钟的 cron 会捡起来，
     // 不该把已经受理的这一轮报成失败。
-    console.warn('[amsg:instant-chat] 叫醒 DO 失败（等 cron 兜底）', kicked.error);
+    console.warn('[amsg:instant-chat] 叫醒起跳器失败（等 cron 兜底）', uuid);
+  } else if (dispatch === undefined) {
+    // 任务体不是 instant（还没刷新的旧页面发的），上游不叫醒起跳器，这一轮要等 cron。
+    console.warn('[amsg:instant-chat] 任务不是 instant，没有起跳，等 cron 捡（页面多半还是旧版本）', uuid);
   }
 
   // credentialsSynced：告诉客户端「这一轮的凭据行已经照你给的覆盖过了」，它据此把本地

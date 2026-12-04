@@ -1,3 +1,5 @@
+import { IS_IOS_PACKAGE } from './iosPackage';
+
 let hasInstalledIOSStandaloneWorkaround = false;
 let stableStandaloneHeight = 0;
 // 这台设备要不要做键盘避让（iOS 全屏 PWA / 安卓浏览器）。装载时定下，
@@ -61,7 +63,9 @@ export const isStandaloneDisplayMode = (): boolean => {
     return window.matchMedia?.('(display-mode: standalone)').matches || !!(window.navigator as Navigator & { standalone?: boolean }).standalone;
 };
 
-export const isIOSStandaloneWebApp = (): boolean => isIOSDevice() && isStandaloneDisplayMode();
+// iOS 安装包也走这条：它和全屏 PWA 一样常驻系统状态栏、没有地址栏，键盘弹出时网页窗口整体缩短
+// （Keyboard.resize = native）。WKWebView 不报 display-mode: standalone，所以单独认构建。见 docs/ios-package.md。
+export const isIOSStandaloneWebApp = (): boolean => IS_IOS_PACKAGE || (isIOSDevice() && isStandaloneDisplayMode());
 
 // 安卓机（Chrome / Edge 等）。安卓普通浏览器弹软键盘时经常不按 interactive-widget=resizes-content
 // 回流，而是缩小可视区、把整页往上顶（顶栏被切、退出重进才恢复）。需要和 iOS 全屏 PWA 一样，
@@ -182,7 +186,12 @@ const setViewportVars = () => {
     // 使用经过脏值保护的高度，不能把动画期 visualViewport 的 80px 直接拿来裁根页面。
     const visibleAppHeight = shouldStabilizeHeight && !keyboardOpen ? fullAppHeight - bottomSafeInset : fullAppHeight;
     document.documentElement.style.setProperty('--app-visible-height', `${visibleAppHeight}px`);
-    document.documentElement.style.setProperty('--visual-viewport-height', `${viewportHeight}px`);
+    // 弹窗靠它限高。键盘动画期的脏值（几十 px）若原样写进去、之后又漏发 resize，
+    // 弹窗会一直被压成一行，所以与 app 高度共用同一道 150px 护栏，脏值时退回稳定高度。
+    const usableViewportHeight = viewportHeight > 150
+        ? viewportHeight
+        : (shouldStabilizeHeight && stableStandaloneHeight > 150 ? stableStandaloneHeight : innerHeight);
+    document.documentElement.style.setProperty('--visual-viewport-height', `${usableViewportHeight}px`);
     document.documentElement.style.setProperty('--keyboard-inset', `${keyboardInset}px`);
     document.documentElement.style.setProperty('--standalone-safe-area-bottom', `${bottomSafeInset}px`);
     document.documentElement.style.setProperty('--standalone-safe-area-top', `${topSafeInset}px`);

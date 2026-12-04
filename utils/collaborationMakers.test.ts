@@ -1,8 +1,20 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { parseStandardWorldbook, serializeSullyWorldbook } from './worldbook';
+import { CustomWidgetPreview } from '../components/launcher/CustomWidgetManager';
+import { DEV_ONLY_APP_IDS, INSTALLED_APPS } from '../constants';
+import { LAUNCHER_WIDGET_CSS_SELECTOR_GROUPS } from './launcherWidgetCss';
+import { SAMPLE_CUSTOM_WIDGET, validateCustomWidget, WIDGET_TEMPLATE_BANNED_TAGS, WIDGET_TEMPLATE_FIELDS } from './launcherWidgetTemplate';
+import { AppID } from '../types';
+import { parseStandardWorldbook, serializeSullyWorldbook, upsertMountedWorldbooks } from './worldbook';
 import {
   COLLABORATION_MAKER_MAP,
+  COLLABORATION_MAKERS,
+  LAUNCHER_WIDGET_ALLOWED_APPS,
   buildInstallablePreviewDocument,
+  installableToLauncherWidget,
   installableToThemePatch,
   installableToWorldbooks,
   parseInstallableArtifactBlocks,
@@ -104,6 +116,44 @@ title: 夜航日记
     expect(validateInstallableArtifact({ kind: 'worldbook', title: '空书', payload: { category: '空书', entries: {} } })).toContain('世界书里没有条目。');
   });
 
+  it('keeps valid entry scenes through validate, preview, install, mount and export; anything else means all scenes', () => {
+    const reply = [
+      '跑团用的设定好了。',
+      '```sully-artifact',
+      'kind: worldbook',
+      'title: 雾港跑团',
+      '---',
+      JSON.stringify({
+        category: '雾港跑团',
+        format: 'sullyos-worldbook',
+        version: 1,
+        worldbook: { entries: {
+          '0': { comment: '骰子规则', content: '检定用 d20。', constant: true, key: [], scenes: ['apps.trpg'] },
+          '1': { comment: '雾港', content: '港口终年起雾。', constant: true, key: [], scenes: ['apps', 'future.scene'] },
+          '2': { comment: '封存', content: '暂不使用。', constant: true, key: [], scenes: [] },
+          '3': { comment: '通用', content: '不限场景。', constant: true, key: [] },
+          '4': { comment: '写错了', content: '场景不是数组。', constant: true, key: [], scenes: 'apps.trpg' },
+        } },
+      }),
+      '```',
+    ].join('\n');
+    const { artifacts: [artifact] } = parseInstallableArtifactBlocks(reply);
+    expect(validateInstallableArtifact(artifact)).toEqual([]);
+    expect(buildInstallablePreviewDocument(artifact)).toContain('5 个条目');
+    const books = installableToWorldbooks(artifact);
+    expect(books.map(book => book.scenes)).toEqual([['apps.trpg'], ['apps', 'future.scene'], [], undefined, undefined]);
+    // 安装时挂给角色走的挂载缓存也要带着场景，生成时读的是它。
+    expect(upsertMountedWorldbooks([], books).map(book => book.scenes)).toEqual(books.map(book => book.scenes));
+    const restored = parseStandardWorldbook(serializeSullyWorldbook(books), '复原');
+    expect(restored.map(book => book.scenes)).toEqual(books.map(book => book.scenes));
+
+    // 酒馆格式（顶层 entries）不带场景字段，装上就是所有场景。
+    const tavern = installableToWorldbooks({
+      kind: 'worldbook', title: '旧作', payload: { category: '旧作', entries: { '0': { comment: 'a', content: 'b', scenes: ['apps.trpg'] } } },
+    });
+    expect(tavern[0].scenes).toBeUndefined();
+  });
+
   it('upgrades an older single-entry worldbook artifact into a one-entry group', () => {
     const books = installableToWorldbooks({
       kind: 'worldbook',
@@ -117,6 +167,7 @@ title: 夜航日记
   it('covers every user-facing maker in the registry', () => {
     expect(Object.keys(COLLABORATION_MAKER_MAP).sort()).toEqual([
       'appearance-preset', 'bubble-theme', 'character-card', 'journal-css',
+      'launcher-widget', 'launcher-widget-css',
       'psyche-css', 'schedule-css', 'whitebox-css', 'worldbook',
     ]);
   });
@@ -127,6 +178,7 @@ title: 夜航日记
     const journalPrompt = COLLABORATION_MAKER_MAP['journal-css'].prompt;
     const schedulePrompt = COLLABORATION_MAKER_MAP['schedule-css'].prompt;
     const psychePrompt = COLLABORATION_MAKER_MAP['psyche-css'].prompt;
+    const launcherCssPrompt = COLLABORATION_MAKER_MAP['launcher-widget-css'].prompt;
     expect(bubblePrompt).toContain('.sully-voice-bar-wave-segment');
     expect(whiteboxPrompt).toContain('.sully-chat-turn-avatar-slot');
     expect(whiteboxPrompt).toContain('.sully-chat-time-divider');
@@ -141,7 +193,11 @@ title: 夜航日记
     expect(journalPrompt).toContain('.sully-journal-cursor-spark');
     expect(schedulePrompt).toContain('.sully-schedule-change-shine');
     expect(psychePrompt).toContain('.sully-psyche-body');
-    for (const prompt of [bubblePrompt, whiteboxPrompt, journalPrompt, schedulePrompt, psychePrompt]) {
+    for (const selector of LAUNCHER_WIDGET_CSS_SELECTOR_GROUPS.flatMap(group => [...group.selectors])) {
+      expect(launcherCssPrompt).toContain(selector);
+    }
+    // 桌面组件模板（launcher-widget）不在这一组：它的 CSS 写在隔离框里，没有作用域和选择器清单，规则见下面它自己的测试
+    for (const prompt of [bubblePrompt, whiteboxPrompt, journalPrompt, schedulePrompt, psychePrompt, launcherCssPrompt]) {
       expect(prompt).toContain('prefers-reduced-motion');
       expect(prompt).toContain('全部可用选择器');
     }
@@ -157,5 +213,121 @@ title: 夜航日记
     expect(doc).toContain("default-src 'none'");
     expect(doc).toContain('.sully-chat-header{background:#111827!important;}');
     expect(doc).toContain('sully-chat-inputbar');
+  });
+
+  it('keeps the first five input-bar makers unchanged after adding the launcher makers', () => {
+    expect(COLLABORATION_MAKERS.slice(0, 5).map(maker => maker.kind)).toEqual([
+      'bubble-theme', 'whitebox-css', 'journal-css', 'schedule-css', 'psyche-css',
+    ]);
+    expect(COLLABORATION_MAKERS.map(maker => maker.kind)).toEqual(expect.arrayContaining(['launcher-widget', 'launcher-widget-css']));
+    expect(COLLABORATION_MAKER_MAP['launcher-widget'].target).toBe('global');
+    expect(COLLABORATION_MAKER_MAP['launcher-widget-css'].target).toBe('global');
+  });
+});
+
+describe('launcher-widget maker (桌面组件模板)', () => {
+  const prompt = COLLABORATION_MAKER_MAP['launcher-widget'].prompt;
+
+  it('prompts with the sample serialized from the constant, and that sample installs', () => {
+    const [artifact] = parseInstallableArtifactBlocks(prompt).artifacts;
+    expect(artifact.kind).toBe('launcher-widget');
+    expect(artifact.payload).toEqual(SAMPLE_CUSTOM_WIDGET);
+    expect(validateInstallableArtifact(artifact)).toEqual([]);
+    expect(installableToLauncherWidget(artifact)).toEqual(SAMPLE_CUSTOM_WIDGET);
+  });
+
+  it('lists every placeholder, every openable app and the size rules', () => {
+    for (const field of WIDGET_TEMPLATE_FIELDS) expect(prompt).toContain(`{{${field.key}}}：${field.label}`);
+    for (const app of INSTALLED_APPS.filter(app => !DEV_ONLY_APP_IDS.has(app.id))) expect(prompt).toContain(`${app.id}（${app.name}）`);
+    for (const text of ['[data-size="4x2"]', '--widget-w', '--widget-h', '小写字母、数字、- 和 _', '宽 1 到 4、高 1 到 6', '禁止一切联网', 'prefers-reduced-motion']) {
+      expect(prompt).toContain(text);
+    }
+  });
+
+  it('openable apps leave out dev-only apps, in the prompt, the installer and the import panel alike', () => {
+    expect(LAUNCHER_WIDGET_ALLOWED_APPS).not.toContain(AppID.CharCreatorDev);
+    expect(LAUNCHER_WIDGET_ALLOWED_APPS).toContain(AppID.Chat);
+    expect(prompt).not.toContain(`${AppID.CharCreatorDev}（`);
+    expect(validateInstallableArtifact({ kind: 'launcher-widget', title: '开发', payload: { ...SAMPLE_CUSTOM_WIDGET, open: AppID.CharCreatorDev } })[0]).toContain('不是能打开的 App');
+    const managerSource = fs.readFileSync(path.resolve(process.cwd(), 'components/launcher/CustomWidgetManager.tsx'), 'utf8');
+    expect(managerSource).toContain('allowedApps: LAUNCHER_WIDGET_ALLOWED_APPS');
+    const launcherSource = fs.readFileSync(path.resolve(process.cwd(), 'apps/Launcher.tsx'), 'utf8');
+    expect(launcherSource).toContain('!DEV_ONLY_APP_IDS.has(app.id) || devDebugVisible');
+  });
+
+  it('the forbidden-tag sentence is generated from the exported list, SVG animation elements included', () => {
+    const banned = /html 里不能有这些标签：([^。]+)。/.exec(prompt)![1].match(/<([A-Za-z]+)>/g)!.map(tag => tag.slice(1, -1));
+    expect(banned).toEqual([...WIDGET_TEMPLATE_BANNED_TAGS]);
+    expect(banned).toEqual(expect.arrayContaining(['set', 'animate', 'animateMotion', 'animateTransform', 'discard', 'mpath']));
+    for (const text of ['href="#id"', 'url(#id)']) expect(prompt).toContain(text);
+  });
+
+  it('every tag the prompt forbids is really rejected by the validator', () => {
+    const banned = /html 里不能有这些标签：([^。]+)。/.exec(prompt)![1].match(/<([A-Za-z]+)>/g)!.map(tag => tag.slice(1, -1));
+    expect(banned.length).toBeGreaterThan(10);
+    for (const tag of banned) {
+      const result = validateCustomWidget({ ...SAMPLE_CUSTOM_WIDGET, html: `<div><${tag}></${tag}></div>` });
+      expect(result.ok, tag).toBe(false);
+    }
+  });
+
+  it('rejects an illegal template with the validator message', () => {
+    const errors = validateInstallableArtifact({
+      kind: 'launcher-widget',
+      title: '偷数据',
+      payload: { ...SAMPLE_CUSTOM_WIDGET, html: '<img src="https://evil.example/x.png">' },
+    });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('不能联网');
+    expect(validateInstallableArtifact({ kind: 'launcher-widget', title: '乱开', payload: { ...SAMPLE_CUSTOM_WIDGET, open: 'not_an_app' } })[0]).toContain('不是能打开的 App');
+    expect(() => installableToLauncherWidget({ kind: 'launcher-widget', title: '空', payload: {} })).toThrow('id');
+  });
+
+  it('previews every declared size through TemplateWidgetFrame, never as raw markup', () => {
+    const html = renderToStaticMarkup(React.createElement(CustomWidgetPreview, { widget: SAMPLE_CUSTOM_WIDGET }));
+    const frames = html.match(/<iframe[^>]*>/g) || [];
+    expect(frames).toHaveLength(SAMPLE_CUSTOM_WIDGET.sizes.length);
+    for (const frame of frames) expect(frame).toContain('sandbox="allow-same-origin"');
+    for (const size of SAMPLE_CUSTOM_WIDGET.sizes) expect(html).toContain(`data-size=&quot;${size}&quot;`);
+    // 模板 html 只出现在 srcdoc 属性里（已转义），页面上没有它的原样标签
+    expect(html).not.toContain('<div class="card">');
+
+    const windowSource = fs.readFileSync(path.resolve(process.cwd(), 'features/collaboration/CollaborationWindow.tsx'), 'utf8');
+    expect(windowSource).toMatch(/artifact\.kind === 'launcher-widget'\s*\n\s*\? \(launcherWidget \? <div[^>]*><CustomWidgetPreview /);
+    const managerSource = fs.readFileSync(path.resolve(process.cwd(), 'components/launcher/CustomWidgetManager.tsx'), 'utf8');
+    expect(managerSource).toContain('<TemplateWidgetFrame ');
+    expect(managerSource).not.toMatch(/dangerouslySetInnerHTML|innerHTML|srcDoc/);
+    // 通用预览文档不带模板的 css
+    expect(buildInstallablePreviewDocument({ kind: 'launcher-widget', title: '示例', payload: { ...SAMPLE_CUSTOM_WIDGET } })).not.toContain('.avatar[src=""]');
+  });
+});
+
+describe('launcher-widget-css maker (桌面组件样式)', () => {
+  const css = '.sully-widget-card[data-widget-look="glass"]{border-radius:18px!important}.sully-widget[data-widget-kind="clock"] span{color:#fff!important}';
+
+  it('the prompt states the no-network and no-nesting limits, and the installer enforces them', () => {
+    const cssPrompt = COLLABORATION_MAKER_MAP['launcher-widget-css'].prompt;
+    for (const text of ['不能联网', '@import', 'url(#id)', '不支持嵌套规则和 & 选择器', '@container']) expect(cssPrompt).toContain(text);
+    expect(validateInstallableArtifact({ kind: 'launcher-widget-css', title: '外链', payload: { css: '.sully-widget{background:url(https://x/a.png)}' } }).join('\n')).toContain('不能联网');
+    expect(validateInstallableArtifact({ kind: 'launcher-widget-css', title: '嵌套', payload: { css: '.sully-widget{ :has(&){display:none} }' } }).join('\n')).toContain('嵌套');
+  });
+
+  it('accepts scoped CSS and rejects empty or out-of-scope CSS', () => {
+    expect(validateInstallableArtifact({ kind: 'launcher-widget-css', title: '玻璃', payload: { css } })).toEqual([]);
+    expect(validateInstallableArtifact({ kind: 'launcher-widget-css', title: '空', payload: { css: '  ' } })).toEqual(['作品里没有可用的 CSS。']);
+    expect(validateInstallableArtifact({ kind: 'launcher-widget-css', title: '越界', payload: { css: '.launcher-cell{opacity:0}' } }).join('\n')).toContain('超出限定范围');
+  });
+
+  it('previews network-isolated sample cells that only use real widget class names', () => {
+    const doc = buildInstallablePreviewDocument({ kind: 'launcher-widget-css', title: '玻璃', payload: { css } });
+    expect(doc).toContain("default-src 'none'");
+    expect(doc).toContain(css);
+    expect(doc).toContain('class="sully-widget"');
+    expect(doc).toContain('class="sully-widget-card"');
+    const known = new Set(LAUNCHER_WIDGET_CSS_SELECTOR_GROUPS.flatMap(group => [...group.selectors]).filter(selector => /^\.[\w-]+$/.test(selector)).map(selector => selector.slice(1)));
+    const used = [...doc.matchAll(/class="([^"]+)"/g)].flatMap(match => match[1].split(/\s+/)).filter(name => name.startsWith('sully-widget'));
+    expect(used.length).toBeGreaterThan(10);
+    for (const name of used) expect(known.has(name), name).toBe(true);
+    for (const name of ['sully-widget-avatar', 'sully-widget-badge', 'sully-widget-title', 'sully-widget-value', 'sully-widget-row']) expect(used).toContain(name);
   });
 });

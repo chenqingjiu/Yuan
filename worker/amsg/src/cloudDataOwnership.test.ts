@@ -10,6 +10,11 @@ describe('云端资源归属（不读取本地角色）', async () => {
       .toEqual({ owner: { type: 'character', id: 'char-gone' }, kind: 'context' });
   });
 
+  it('聊天图片不归任何单个角色（同一张可能被几个角色引用）', async () => {
+    expect(await resolveSullyCloudOwnership({ type: 'state', namespace: 'amsg:chat-blob', key: 'f'.repeat(64), value: 'data:image/png;base64,AAAA' }))
+      .toEqual({ owner: null, kind: 'chat-blob' });
+  });
+
   it('从任务自身恢复稳定 ID 和名称，不按同名联系人猜归属', async () => {
     expect(await resolveSullyCloudOwnership({ type: 'task', payload: {
       metadata: { charId: 'char-1' }, contactName: '小满', messageSubtype: 'instant-chat',
@@ -84,4 +89,16 @@ it('immutable instant inputs retain character ownership even after the task is d
   expect(await resolveSullyCloudOwnership({ type: 'state', namespace: 'amsg:instant-input', key: 'unique-input',
     value: JSON.stringify({ v: 1, charId: 'input-owner', packedFirePack: '{"chat":{}}' }),
   })).toEqual({ owner: { type: 'character', id: 'input-owner' }, kind: 'instant-input' });
+});
+
+it('云端生成的输入按每份输入里的角色归属，坏掉的不猜', async () => {
+  const value = await packStateValue(JSON.stringify({
+    v: 1, jobId: 'g1', purpose: 'dream', charId: 'char-1', charName: '小明',
+    messages: [{ role: 'user', content: '做梦' }], notify: null,
+  }));
+  expect(await resolveSullyCloudOwnership({ type: 'state', namespace: 'amsg:cloud-gen', key: 'gen:g1', value }))
+    .toEqual({ owner: { type: 'character', id: 'char-1', label: '小明' }, kind: 'job-input' });
+  expect(await resolveSullyCloudOwnership({ type: 'state', namespace: 'amsg:cloud-gen', key: 'gen:g2', value: '{broken' })).toBeNull();
+  expect(await resolveSullyCloudOwnership({ type: 'credential', credId: 'char:char-1/gen-dream' }))
+    .toEqual({ owner: { type: 'character', id: 'char-1' }, kind: 'credential-gen-dream' });
 });

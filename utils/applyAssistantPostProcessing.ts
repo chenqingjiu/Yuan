@@ -2388,3 +2388,20 @@ export async function applyAssistantPostProcessing(
         }
     }
 }
+
+// ── 回连标签检测（导出给本地离开后消息：切分多次发送前先判断这一轮会不会重生）──
+const SECOND_PASS_TAGS: ReadonlyArray<[kind: string, re: RegExp]> = [
+    ['RECALL', /\[\[RECALL:\s*\d{4}[-/年]\d{1,2}\]\]/g],
+    ['SEARCH', /\[\[SEARCH:\s*.+?\]\]/g],
+    ['READ_DIARY', /\[\[READ_DIARY:\s*.+?\]\]/g],
+    ['FS_READ_DIARY', /\[\[FS_READ_DIARY:\s*.+?\]\]/g],
+    ['READ_NOTE', /\[\[READ_NOTE:\s*.+?\]\]/g],
+    ['XHS_SEARCH', /\[\[XHS_SEARCH:\s*.+?\]\]/g],
+    ['XHS_BROWSE', /\[\[XHS_BROWSE(?::\s*.+?)?\]\]/g],
+    ['XHS_MY_PROFILE', /\[\[XHS_MY_PROFILE\]\]/g],
+    ['XHS_DETAIL', /\[\[XHS_DETAIL:\s*.+?\]\]/g],
+];
+const countSecondPassTags = (text: string): Record<string, number> => Object.fromEntries(
+    SECOND_PASS_TAGS.map(([kind, re]) => [kind, text.match(re)?.length ?? 0] as const).filter(([, n]) => n > 0),
+);
+export const hasSecondPassTag = (text: string): boolean => Object.keys(countSecondPassTags(text)).length > 0;

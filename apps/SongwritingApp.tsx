@@ -42,8 +42,8 @@ import {
 } from '../utils/minimaxMusic';
 import { C as MusicC, Sparkle, CrossStar, GlassProgress, MetaChip } from './music/MusicUI';
 import Modal from '../components/os/Modal';
-import ConfirmDialog from '../components/os/ConfirmDialog';
 import TokenImg from '../components/os/TokenImg';
+import BackButton from '../components/os/BackButton';
 import {
     Check, PencilSimple,
     Sparkle as SparkleP, Butterfly, Feather, Lightning, MicrophoneStage,
@@ -54,6 +54,10 @@ import {
 import { useMusic, type Song as MusicSong } from '../context/MusicContext';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
 import { trackEvent } from '../utils/analytics';
+import { useConfirmDialog } from '../hooks/useConfirmDialog';
+
+// 自定义封面色调的初始值：取写歌页的樱粉、薰衣草、雾蓝，比纯红紫蓝柔和，又压得住封面上的白字
+const DEFAULT_CUSTOM_COVER = { from: '#E79BB6', via: '#A78BCF', to: '#6F7FBF' } as const;
 
 // --- Helper Components ---
 
@@ -208,9 +212,9 @@ const SongwritingApp: React.FC = () => {
         { section: 'chorus', lines: 4, chars: '6-10' },
     ]);
     const [showStructureBanner, setShowStructureBanner] = useState(true);
-    const [customCoverFrom, setCustomCoverFrom] = useState('#FB7185');
-    const [customCoverVia, setCustomCoverVia] = useState('#A855F7');
-    const [customCoverTo, setCustomCoverTo] = useState('#2563EB');
+    const [customCoverFrom, setCustomCoverFrom] = useState<string>(DEFAULT_CUSTOM_COVER.from);
+    const [customCoverVia, setCustomCoverVia] = useState<string>(DEFAULT_CUSTOM_COVER.via);
+    const [customCoverTo, setCustomCoverTo] = useState<string>(DEFAULT_CUSTOM_COVER.to);
 
     // Write View State
     const [inputText, setInputText] = useState('');
@@ -229,7 +233,7 @@ const SongwritingApp: React.FC = () => {
     const [pendingLines, setPendingLines] = useState<SongLine[]>([]);
 
     // Modals
-    const [confirmDialog, setConfirmDialog] = useState<{ isOpen: boolean; title: string; message: string; variant: 'danger' | 'warning' | 'info'; confirmText?: string; onConfirm: () => void } | null>(null);
+    const { requestConfirm, confirmDialog: confirmHookDialog } = useConfirmDialog({ portal: true });
     const [showPreviewModal, setShowPreviewModal] = useState(false);
     const [completionReview, setCompletionReview] = useState('');
     const [isCompleting, setIsCompleting] = useState(false);
@@ -419,7 +423,7 @@ const SongwritingApp: React.FC = () => {
     const resetTempState = () => {
         setTempTitle(''); setTempSubtitle(''); setTempGenre('pop'); setTempMood('happy'); setTempLyricStyle('adaptive'); setTempLyricStyleCategory('chinese');
         setTempCollaboratorId(''); setTempCoverStyle(COVER_STYLES[0]?.id || 'dawn-blush');
-        setCustomCoverFrom('#FB7185'); setCustomCoverVia('#A855F7'); setCustomCoverTo('#2563EB');
+        setCustomCoverFrom(DEFAULT_CUSTOM_COVER.from); setCustomCoverVia(DEFAULT_CUSTOM_COVER.via); setCustomCoverTo(DEFAULT_CUSTOM_COVER.to);
         setTempTemplate('free');
         setTempCustomSections([
             { section: 'verse', lines: 4, chars: '8-12' },
@@ -427,16 +431,17 @@ const SongwritingApp: React.FC = () => {
         ]);
     };
 
-    const handleDeleteSong = (id: string) => {
-        setConfirmDialog({
-            isOpen: true, title: '删除歌曲', message: '确定要删除这首歌吗？删除后无法恢复。', variant: 'danger',
-            onConfirm: () => {
-                deleteSong(id);
-                if (activeSong?.id === id) { setActiveSong(null); setView('shelf'); }
-                setConfirmDialog(null);
-                addToast('已删除', 'success');
-            }
+    const handleDeleteSong = async (id: string) => {
+        const confirmed = await requestConfirm({
+            title: '删除这首歌？',
+            message: '删除后无法恢复。',
+            confirmText: '删除',
+            variant: 'danger',
         });
+        if (!confirmed) return;
+        deleteSong(id);
+        if (activeSong?.id === id) { setActiveSong(null); setView('shelf'); }
+        addToast('已删除', 'success');
     };
 
     // --- AI Interaction ---
@@ -515,7 +520,7 @@ const SongwritingApp: React.FC = () => {
             const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-                body: JSON.stringify({ model: apiConfig.model, messages: (await ContextBuilder.buildCharacterRequest({ char: collaborator, user: userProfile }, apiMessages)), temperature: 0.8, max_tokens: 2000 }),
+                body: JSON.stringify({ model: apiConfig.model, messages: (await ContextBuilder.buildCharacterRequest({ scene: 'apps.songwriting', char: collaborator, user: userProfile }, apiMessages)), temperature: 0.8, max_tokens: 2000 }),
                 __sullyMeta: {
                     appId: 'songwriting',
                     appName: '写歌',
@@ -696,8 +701,15 @@ const SongwritingApp: React.FC = () => {
     };
 
     // --- Delete Feedback Group (comments) ---
-    const handleDeleteFeedback = (groupId: string) => {
+    const handleDeleteFeedback = async (groupId: string) => {
         if (!activeSong) return;
+        const confirmed = await requestConfirm({
+            title: '删除这条讨论消息？',
+            message: '确定删除这条创作讨论吗？删除后无法恢复。',
+            confirmText: '删除',
+            variant: 'danger',
+        });
+        if (!confirmed) return;
         // Remove all comments whose id starts with `cmt-{groupId}-`
         const newComments = activeSong.comments.filter(c => {
             const match = c.id.match(/^cmt-(\d+)-/);
@@ -826,6 +838,16 @@ const SongwritingApp: React.FC = () => {
             addToast('请先在设置里配置 AI 模型。', 'error');
             return;
         }
+        const existingLine = (lineDrafts[slot.index] ?? lineAtSlot(activeSong, slot.index)?.content ?? '').trim();
+        if (existingLine) {
+            const confirmed = await requestConfirm({
+                title: `重写第 ${slot.index + 1} 句歌词？`,
+                message: `当前第 ${slot.index + 1} 句已有内容（「${existingLine.length > 24 ? `${existingLine.slice(0, 24)}…` : existingLine}」），重新生成后将被覆盖。`,
+                confirmText: '重写',
+                variant: 'warning',
+            });
+            if (!confirmed) return;
+        }
 
         setGeneratingSlotIndex(slot.index);
         try {
@@ -880,7 +902,7 @@ const SongwritingApp: React.FC = () => {
                     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
                     body: JSON.stringify({
                         model: apiConfig.model,
-                        messages: (await ContextBuilder.buildCharacterRequest({ char: collaborator, user: userProfile }, [
+                        messages: (await ContextBuilder.buildCharacterRequest({ scene: 'apps.songwriting', char: collaborator, user: userProfile }, [
                             { role: 'system', content: systemPrompt },
                             { role: 'user', content: userPrompt + retryInstruction },
                         ])),
@@ -900,7 +922,7 @@ const SongwritingApp: React.FC = () => {
                 const raw = data.choices?.[0]?.message?.content?.trim() || '';
                 generated = extractGeneratedLyricLine(raw);
             }
-            if (!generated) throw new Error('C 连续两次没有返回完整歌词，已拦截异常内容，请再试一次');
+            if (!generated) throw new Error(`${collaborator.name} 连续两次没有返回完整歌词，已拦截异常内容，请再试一次`);
             await saveNotebookLine(slot, generated, collaborator.id);
             addToast(existing ? `第 ${slot.index + 1} 句已刷新` : `第 ${slot.index + 1} 句已生成`, 'success');
         } catch (error: any) {
@@ -910,7 +932,7 @@ const SongwritingApp: React.FC = () => {
         }
     }, [
         activeSong, collaborator, generatingSlotIndex, apiConfig, addToast, lineDrafts,
-        lineAtSlot, currentSection, userProfile, saveNotebookLine,
+        lineAtSlot, currentSection, userProfile, saveNotebookLine, requestConfirm,
     ]);
 
     const updateCustomTemplateSection = (
@@ -927,7 +949,7 @@ const SongwritingApp: React.FC = () => {
         const updated = { ...activeSong, lyricCoWritingStyle: style };
         setActiveSong(updated);
         await updateSong(updated.id, { lyricCoWritingStyle: style });
-        addToast(`C 已切换为「${getLyricCoWritingStyle(style).label}」共创方式`, 'success');
+        addToast(`已切换为「${getLyricCoWritingStyle(style).label}」共创方式`, 'success');
     };
 
     // --- Completion ---
@@ -955,7 +977,7 @@ const SongwritingApp: React.FC = () => {
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
                 body: JSON.stringify({
                     model: apiConfig.model,
-                    messages: (await ContextBuilder.buildCharacterRequest({ char: collaborator, user: userProfile }, [
+                    messages: (await ContextBuilder.buildCharacterRequest({ scene: 'apps.songwriting', char: collaborator, user: userProfile }, [
                         { role: 'system', content: systemPrompt },
                         { role: 'user', content: prompt },
                     ])),
@@ -1459,7 +1481,7 @@ const SongwritingApp: React.FC = () => {
                     const img = new Image();
                     img.crossOrigin = 'anonymous';
                     img.onload = () => resolve(img);
-                    img.onerror = reject;
+                    img.onerror = () => reject(new Error('封面头像图片加载失败'));
                     img.src = url;
                 });
             };
@@ -1554,8 +1576,15 @@ const SongwritingApp: React.FC = () => {
     };
 
     /** Remove the song from local album (un-like). Closes modal. */
-    const handleRemoveFromAlbum = () => {
+    const handleRemoveFromAlbum = async () => {
         if (!activeSong) return;
+        const confirmed = await requestConfirm({
+            title: '移出「一起写的歌」？',
+            message: `确定把《${activeSong.title || '未命名'}》从音乐 App 的「一起写的歌」专辑中移除吗？写歌本里的歌词和音频会保留。`,
+            confirmText: '移除',
+            variant: 'danger',
+        });
+        if (!confirmed) return;
         const localId = localSongIdFor(activeSong.id);
         removeLocalSong(localId);
         setShowCoverConfirm(false);
@@ -1657,12 +1686,10 @@ const SongwritingApp: React.FC = () => {
                 <CrossStar size={8} color={MusicC.glow} delay={0.4} className="absolute bottom-20 right-7" solid={false} />
 
                 {/* Header */}
-                <div className="shrink-0 z-10 relative" style={{ paddingTop: 'var(--safe-top)' }}>
+                <div className="shrink-0 z-10 relative" style={{ paddingTop: 'var(--chrome-top)' }}>
                   <div className="flex items-center px-6 py-3">
                     <div className="flex justify-between items-center w-full">
-                        <button onClick={closeApp} className="p-2 -ml-2 rounded-full hover:bg-white/60 active:scale-95 transition-transform" style={{ color: MusicC.primary }}>
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
-                        </button>
+                        <div style={{ color: MusicC.primary }}><BackButton onClick={closeApp} /></div>
                         <div className="text-center flex flex-col items-center">
                             <div className="flex items-center gap-2">
                                 <Sparkle size={7} color={MusicC.glow} delay={0} />
@@ -1751,7 +1778,7 @@ const SongwritingApp: React.FC = () => {
                                                     </div>
                                                 </div>
                                             </div>
-                                            <button onClick={(e) => { e.stopPropagation(); handleDeleteSong(song.id); }} className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 bg-stone-100 text-stone-400 w-6 h-6 rounded-full flex items-center justify-center text-xs transition-opacity hover:bg-red-50 hover:text-red-400">×</button>
+                                            <button onClick={(e) => { e.stopPropagation(); handleDeleteSong(song.id); }} aria-label="删除" className="absolute top-2 right-2 bg-stone-100 text-stone-400 w-6 h-6 rounded-full flex items-center justify-center text-xs transition-colors hover:bg-red-50 hover:text-red-400">×</button>
                                         </div>
                                     );
                                 })}
@@ -1802,7 +1829,7 @@ const SongwritingApp: React.FC = () => {
                                                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4"><path strokeLinecap="round" strokeLinejoin="round" d="M7.217 10.907a2.25 2.25 0 1 0 0 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186 9.566-5.314m-9.566 7.5 9.566 5.314m0 0a2.25 2.25 0 1 0 3.935 2.186 2.25 2.25 0 0 0-3.935-2.186Zm0-12.814a2.25 2.25 0 1 0 3.933-2.185 2.25 2.25 0 0 0-3.933 2.185Z" /></svg>
                                                 </button>
                                             </div>
-                                            <button onClick={(e) => { e.stopPropagation(); handleDeleteSong(song.id); }} className="absolute top-2 right-12 opacity-0 group-hover:opacity-100 bg-stone-100 text-stone-400 w-6 h-6 rounded-full flex items-center justify-center text-xs transition-opacity hover:bg-red-50 hover:text-red-400">×</button>
+                                            <button onClick={(e) => { e.stopPropagation(); handleDeleteSong(song.id); }} aria-label="删除" className="absolute top-2 right-12 bg-stone-100 text-stone-400 w-6 h-6 rounded-full flex items-center justify-center text-xs transition-colors hover:bg-red-50 hover:text-red-400">×</button>
                                         </div>
                                     );
                                 })}
@@ -1827,7 +1854,7 @@ const SongwritingApp: React.FC = () => {
                     </div>
                 </Modal>
 
-                <ConfirmDialog isOpen={!!confirmDialog} title={confirmDialog?.title || ''} message={confirmDialog?.message || ''} variant={confirmDialog?.variant} confirmText={confirmDialog?.confirmText} onConfirm={confirmDialog?.onConfirm || (() => {})} onCancel={() => setConfirmDialog(null)} />
+                {confirmHookDialog}
             </div>
         );
     }
@@ -1847,11 +1874,9 @@ const SongwritingApp: React.FC = () => {
                 <CrossStar size={9} color={MusicC.lavender} delay={0.4} className="absolute bottom-56 left-8" solid={false} />
 
                 {/* Header — back + decorative title */}
-                <div className="shrink-0 z-10 relative" style={{ paddingTop: 'var(--safe-top)' }}>
+                <div className="shrink-0 z-10 relative" style={{ paddingTop: 'var(--chrome-top)' }}>
                   <div className="h-16 flex items-center justify-between px-4">
-                    <button onClick={() => setView('shelf')} className="p-2 -ml-2 rounded-full hover:bg-white/60 active:scale-95 transition-transform" style={{ color: MusicC.primary }}>
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
-                    </button>
+                    <div style={{ color: MusicC.primary }}><BackButton onClick={() => setView('shelf')} /></div>
                     <div className="flex flex-col items-center">
                         <div className="flex items-center gap-2">
                             <Sparkle size={8} color={MusicC.glow} delay={0} />
@@ -1938,16 +1963,16 @@ const SongwritingApp: React.FC = () => {
                         </div>
                     </div>
 
-                    {/* 04 — C 的共创风格 */}
+                    {/* 04 — 共创风格 */}
                     <div className="space-y-2">
                         <div className="flex items-center gap-2 pl-1">
                             <span className="font-bold italic" style={{ fontFamily: 'Georgia, serif', color: MusicC.accent, fontSize: 18, letterSpacing: '0.05em' }}>04</span>
                             <CrossStar size={7} color={MusicC.sakura} delay={0.4} />
-                            <label className="text-[11px] font-bold" style={{ color: MusicC.primary }}>C 的共创风格</label>
+                            <label className="text-[11px] font-bold" style={{ color: MusicC.primary }}>共创风格</label>
                             <span className="text-[9px] tracking-[0.24em]" style={{ color: MusicC.faint, fontFamily: 'Georgia, serif' }}>CO-WRITING</span>
                         </div>
                         <p className="text-[10px] pl-1" style={{ color: MusicC.muted }}>
-                            决定 C 怎么写和怎么审歌词，与上面的音乐曲风可以自由混搭
+                            决定合作角色怎么写和怎么审歌词，与上面的音乐曲风可以自由混搭
                         </p>
                         <div
                             className="grid grid-cols-4 p-1 rounded-xl gap-1"
@@ -2233,11 +2258,9 @@ const SongwritingApp: React.FC = () => {
                 <Sparkle size={8} color={MusicC.sakura}  delay={0.3} className="absolute bottom-32 right-12" />
 
                 {/* Header */}
-                <div className="shrink-0 z-10 relative" style={{ paddingTop: 'var(--safe-top)' }}>
+                <div className="shrink-0 z-10 relative" style={{ paddingTop: 'var(--chrome-top)' }}>
                   <div className="h-16 flex items-center justify-between px-4">
-                    <button onClick={() => setView('create')} className="p-2 -ml-2 rounded-full hover:bg-white/60 active:scale-95 transition-transform" style={{ color: MusicC.primary }}>
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
-                    </button>
+                    <div style={{ color: MusicC.primary }}><BackButton onClick={() => setView('create')} /></div>
                     <div className="flex flex-col items-center">
                         <div className="flex items-center gap-2">
                             <Sparkle size={8} color={MusicC.glow} delay={0} />
@@ -2371,7 +2394,9 @@ const SongwritingApp: React.FC = () => {
                                                 type="color"
                                                 value={item.color}
                                                 onChange={(e) => updateCustomCoverColor(item.position, e.target.value)}
-                                                className="w-full h-full opacity-0 cursor-pointer"
+                                                // 项目里没有可复用的自定义取色器，这里保留系统取色面板（色块本身是自己画的）；
+                                                // 写歌页是浅色底，锁定浅色方案，深色主题下弹出的面板也不会突兀
+                                                className="w-full h-full opacity-0 cursor-pointer [color-scheme:light]"
                                             />
                                         </div>
                                     </label>
@@ -2432,11 +2457,13 @@ const SongwritingApp: React.FC = () => {
         return (
             <div className="h-full w-full flex flex-col font-sans relative overflow-hidden" style={{ background: paper.background, color: paper.ink }}>
                 {/* Cover / Title Page */}
-                <div className={`${style.className} ${style.textClass} relative shrink-0`} style={{ ...style.style, minHeight: 'calc(220px + var(--safe-top))', paddingTop: 'var(--safe-top)' }}>
-                    <button onClick={() => { setView('shelf'); setActiveSong(null); }} className="absolute left-4 p-2 rounded-full bg-black/10 hover:bg-black/20 transition-colors z-10" style={{ top: 'calc(var(--safe-top) + 1rem)' }}>
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
-                    </button>
-                    <button onClick={() => { setShowShareModal(true); }} className="absolute right-4 p-2 rounded-full bg-black/10 hover:bg-black/20 transition-colors z-10" style={{ top: 'calc(var(--safe-top) + 1rem)' }}>
+                {/* 自选色封面上的字固定白色，状态栏跟封面字一致 */}
+                <div className={`${style.className} ${style.textClass} relative shrink-0`} data-statusbar-tone={activeSong.coverStyle === 'midnight' || isCustomCoverStyle(activeSong.coverStyle) ? 'light' : undefined} style={{ ...style.style, minHeight: 'calc(220px + var(--chrome-top))', paddingTop: 'var(--chrome-top)' }}>
+                    {/* 封面颜色由歌曲风格决定，返回键保留浅黑底圆保证看得见 */}
+                    <div className="absolute left-6 z-10" style={{ top: 'calc(var(--chrome-top) + 1rem)' }}>
+                        <BackButton onClick={() => { setView('shelf'); setActiveSong(null); }} className="bg-black/10" />
+                    </div>
+                    <button onClick={() => { setShowShareModal(true); }} className="absolute right-4 p-2 rounded-full bg-black/10 hover:bg-black/20 transition-colors z-10" style={{ top: 'calc(var(--chrome-top) + 1rem)' }}>
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M7.217 10.907a2.25 2.25 0 1 0 0 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186 9.566-5.314m-9.566 7.5 9.566 5.314m0 0a2.25 2.25 0 1 0 3.935 2.186 2.25 2.25 0 0 0-3.935-2.186Zm0-12.814a2.25 2.25 0 1 0 3.933-2.185 2.25 2.25 0 0 0-3.933 2.185Z" /></svg>
                     </button>
                     {/* Album-style title layout */}
@@ -3004,8 +3031,8 @@ const SongwritingApp: React.FC = () => {
                             </div>
                             {(() => {
                                 const opts: { id: MusicProvider; title: string; sub: string; available: boolean; needs: string }[] = [
-                                    { id: 'minimax-free', title: 'MiniMax 免费版', sub: '不花钱 · 完整长歌', available: hasMiniMaxKey, needs: 'MiniMax Key' },
-                                    { id: 'minimax-paid', title: 'MiniMax 付费版', sub: 'Token Plan · 完整长歌', available: hasMiniMaxKey, needs: 'MiniMax Key' },
+                                    { id: 'minimax-free', title: 'MiniMax 免费', sub: '不花钱 · 完整长歌', available: hasMiniMaxKey, needs: 'MiniMax Key' },
+                                    { id: 'minimax-paid', title: 'MiniMax 付费', sub: 'Token Plan · 完整长歌', available: hasMiniMaxKey, needs: 'MiniMax Key' },
                                     { id: 'ace-step',     title: 'ACE-Step',       sub: '~$0.015 · 完整长歌', available: hasReplicateKey, needs: 'Replicate Token' },
                                 ];
                                 return (
@@ -3200,6 +3227,7 @@ const SongwritingApp: React.FC = () => {
 
                     </div>
                 </Modal>
+                {confirmHookDialog}
             </div>
         );
     }
@@ -3264,20 +3292,11 @@ const SongwritingApp: React.FC = () => {
                 className="h-full w-full flex flex-col font-sans relative overflow-hidden transition-colors duration-500"
                 style={{ background: paperBackground, color: paper.ink }}
             >
-                <ConfirmDialog
-                    isOpen={!!confirmDialog}
-                    title={confirmDialog?.title || ''}
-                    message={confirmDialog?.message || ''}
-                    variant={confirmDialog?.variant}
-                    confirmText={confirmDialog?.confirmText}
-                    onConfirm={confirmDialog?.onConfirm || (() => {})}
-                    onCancel={() => setConfirmDialog(null)}
-                />
-
                 <div
                     className="shrink-0 z-30"
+                    data-statusbar-tone={activeSong.coverStyle === 'midnight' ? 'light' : undefined}
                     style={{
-                        paddingTop: 'var(--safe-top)',
+                        paddingTop: 'var(--chrome-top)',
                         background: paper.sheet,
                         borderBottom: `1px solid ${paper.rule}`,
                         backdropFilter: 'blur(18px)',
@@ -3285,14 +3304,7 @@ const SongwritingApp: React.FC = () => {
                     }}
                 >
                     <div className="h-14 flex items-center justify-between px-4">
-                        <button
-                            onClick={handlePause}
-                            className="p-2 -ml-2 rounded-full active:scale-90 transition-transform"
-                            style={{ color: paper.muted }}
-                            aria-label="返回歌词本书架"
-                        >
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
-                        </button>
+                        <div style={{ color: paper.muted }}><BackButton onClick={handlePause} aria-label="返回歌词本书架" /></div>
                         <div className="text-center min-w-0 px-3">
                             <div className="font-semibold text-[15px] truncate max-w-[190px]" style={{ fontFamily: 'Georgia, "Noto Serif SC", serif' }}>
                                 {activeSong.title}
@@ -3330,9 +3342,9 @@ const SongwritingApp: React.FC = () => {
                             }}
                             className="text-[10px] px-2.5 py-1.5 rounded-full shrink-0"
                             style={{ color: paper.muted, border: `1px solid ${paper.rule}` }}
-                            title="切换 C 写歌词时采用的风格规则"
+                            title="切换写歌词时采用的风格规则"
                         >
-                            C · {coWritingStyle.shortLabel}
+                            共创 · {coWritingStyle.shortLabel}
                         </button>
                         <button
                             onClick={() => {
@@ -3580,7 +3592,7 @@ const SongwritingApp: React.FC = () => {
                                     const details = group.details.filter(detail => detail.id !== lead.id);
                                     const expanded = !!expandedFeedbackIds[group.id];
                                     return (
-                                        <div key={group.id} className={`flex gap-2.5 ${isUserMessage ? 'justify-end' : 'justify-start'}`}>
+                                        <div key={group.id} className={`group flex gap-2.5 ${isUserMessage ? 'justify-end' : 'justify-start'}`}>
                                             {!isUserMessage && collaborator && <TokenImg value={collaborator.avatar} className="w-7 h-7 rounded-full object-cover shrink-0 mt-1" alt="" />}
                                             <div className={`max-w-[82%] ${isUserMessage ? 'items-end' : 'items-start'} flex flex-col`}>
                                                 <div
@@ -3604,7 +3616,7 @@ const SongwritingApp: React.FC = () => {
                                                             {expanded ? '收起' : `展开 ${details.length} 条细节`}
                                                         </button>
                                                     )}
-                                                    <button onClick={() => handleDeleteFeedback(group.id)} className="text-[9px] opacity-0 group-hover:opacity-100" style={{ color: paper.muted }}>删除</button>
+                                                    <button onClick={() => void handleDeleteFeedback(group.id)} className="text-[9px] opacity-60 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity" style={{ color: paper.muted }}>删除</button>
                                                 </div>
                                             </div>
                                         </div>
@@ -3670,6 +3682,7 @@ const SongwritingApp: React.FC = () => {
                         )}
                     </div>
                 </Modal>
+                {confirmHookDialog}
             </div>
         );
     }

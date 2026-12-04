@@ -8,10 +8,12 @@ import { ContextBuilder } from '../utils/context';
 import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
 import { isScheduleFeatureOn } from '../utils/scheduleGenerator';
 import { isDevDebugAvailable } from '../utils/devDebug';
-import { useDreamSim, dreamSimStore } from '../utils/dreamSimStore';
-import { safeResponseJson } from '../utils/safeApi';
+import { useDreamSimFor, dreamSimStore } from '../utils/dreamSimStore';
+import { DREAM_REQUEST_PARAMS, dreamApiMeta, fetchDreamScript } from '../utils/dreamScript';
+import { trySubmitCloudGeneration } from '../utils/cloudGen/submit';
 import CdnImg from '../components/os/CdnImg';
 import { trackEvent } from '../utils/analytics';
+import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import {
     CaretLeft, MoonStars, ArrowClockwise, X, Eye, Sparkle, Lock, Question, Trash,
 } from '@phosphor-icons/react';
@@ -23,8 +25,6 @@ import {
 //  输入：ContextBuilder(false) + 记忆宫殿(若启用) + 最近上下文(默认500/按角色设置)
 //  输出：一场梦境演出 + 一个情绪 buff（参考查手机 PersonaSim 演出）
 // ============================================================
-
-export interface DreamApiConfig { apiKey: string; baseUrl: string; model: string; }
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 // 确定性伪随机（按种子）——同一碎片每次渲染散布一致
@@ -135,14 +135,15 @@ const BoxCat: React.FC<{ archetype: DreamArchetype; size?: number; className?: s
 );
 
 // ============================================================
-//  GENERATION — 构建导演 prompt、调模型、解析
+//  GENERATION — 构建导演 prompt（调模型与解析在 utils/dreamScript.ts，本机与云端共用）
 // ============================================================
-export async function generateDreamScript(opts: {
-    char: CharacterProfile; userProfile: UserProfile; apiConfig: DreamApiConfig;
-    forcedArchetype?: DreamArchetype; // 仅本地测试：强制指定原型（管理员调试指令）
-}): Promise<DreamScript> {
+/** 拼好这次要发的 messages。本机直连和交云端代跑用的是同一份。 */
+export async function buildDreamMessages(opts: {
+    char: CharacterProfile; userProfile: UserProfile;
+    forcedArchetype?: DreamArchetype; // 应用端抽好的原型（或管理员调试指令指定的）
+}) {
 
-    const { char, userProfile, apiConfig, forcedArchetype } = opts;
+    const { char, userProfile, forcedArchetype } = opts;
     // 记忆宫殿：内部按 memoryPalaceEnabled 自行把关，关闭时是 no-op
     await injectMemoryPalace(char, undefined, undefined, userProfile.name);
     // 需求明确：contextbuilder(false) —— 不带当月详细记忆，只要角色底子
@@ -158,25 +159,7 @@ export async function generateDreamScript(opts: {
     }).join('\n');
 
     const prompt = buildDreamPrompt('', recent, char.name, userProfile.name, forcedArchetype);
-    const res = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-        // 梦境鼓励高幻觉 → 温度拉到安全上限。注意 temperature 封顶 1.0：Anthropic/Claude
-        // 中转的合法区间是 0~1，>1 会直接报错（OpenAI 虽允许到 2，但 1.0 已足够发散）。
-        // max_tokens 用 8192：梦是一堆短碎片，足够用；16000 在 claude-3.5 等输出上限 8192 的
-        // 模型上会 400。仍有「finish_reason==='length' → 截断」兜底。
-        body: JSON.stringify({ model: apiConfig.model, messages: (await ContextBuilder.buildCharacterRequest(characterContextInput, [{ role: 'user', content: prompt }])), temperature: 1.0, max_tokens: 8192 }),
-        __sullyMeta: { appId: 'dreamtheater', appName: '潜意识剧场', charId: char.id, charName: char.name, purpose: '梦境剧本生成' },
-    } as RequestInit);
-    if (!res.ok) throw new Error('API');
-    const data = await safeResponseJson(res);
-    if (data.choices?.[0]?.finish_reason === 'length') throw new Error('梦境生成被截断');
-    const parsed = parseDream(data.choices[0].message.content);
-    if (!parsed || !parsed.archetype) throw new Error('parse');
-    // 深眠（隐藏）允许无碎片——沉默即演出；其它梦必须有碎片
-    if (parsed.archetype !== 'deepsleep' && !(parsed.fragments?.length)) throw new Error('梦境为空');
-    if (!parsed.fragments) parsed.fragments = [];
-    return parsed;
+    return ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.dream' }, [{ role: 'user', content: prompt }]);
 }
 
 function buildDreamPrompt(context: string, recent: string, name: string, userName: string, forcedArchetype?: DreamArchetype): string {
@@ -261,31 +244,6 @@ sweet 甜梦(温暖/甜点/柔软的笑) · nightmare 噩梦(被追逐/怪物/�
 - {"kind":"image","caption":"一只倒着飞的鸟","tint":"#5a6a7a"}        // 纯文字成像的象征画面（caption 即诗，无图片占位）
 
 务必：18~40 个碎片、大量 silence 留白、kind 多样、意象并置而非叙述、敢于矛盾与不可能、**结尾戛然而止不收束不点题**。**保证 JSON 完整闭合**——篇幅吃紧就砍中段碎片，也要把括号全部闭合。直接输出 JSON 对象。`;
-}
-
-function parseDream(raw: string): DreamScript | null {
-    if (!raw) return null;
-    let s = raw.replace(/```json/gi, '').replace(/```/g, '').trim();
-    const first = s.indexOf('{');
-    const last = s.lastIndexOf('}');
-    if (first === -1 || last === -1) return null;
-    s = s.slice(first, last + 1);
-    const repair = (str: string) => {
-        let inStr = false, esc = false, out = '';
-        for (let i = 0; i < str.length; i++) {
-            const ch = str[i];
-            if (esc) { out += ch; esc = false; continue; }
-            if (ch === '\\') { out += ch; esc = true; continue; }
-            if (ch === '"') { inStr = !inStr; out += ch; continue; }
-            if (inStr && ch === '\n') { out += '\\n'; continue; }
-            if (inStr && ch === '\r') { out += '\\r'; continue; }
-            if (inStr && ch === '\t') { out += '\\t'; continue; }
-            out += ch;
-        }
-        return out;
-    };
-    try { return JSON.parse(s); } catch { }
-    try { return JSON.parse(repair(s)); } catch (e) { console.warn('dream parse failed', e); return null; }
 }
 
 // ============================================================
@@ -528,7 +486,7 @@ const CollageItem: React.FC<{ frag: DreamFragment; theme: DreamTheme; index: num
 //  SHELL
 // ============================================================
 const Shell: React.FC<{ children: React.ReactNode; bg: string }> = ({ children, bg }) => (
-    <div className="absolute inset-0 z-[400] flex flex-col overflow-hidden text-white" style={{ background: bg }}>
+    <div className="absolute inset-0 z-[400] flex flex-col overflow-hidden text-white" data-statusbar-tone="light" style={{ background: bg }}>
         <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(120% 90% at 50% 50%, transparent 40%, rgba(0,0,0,0.55) 100%)' }} />
         <div className="relative z-10 flex flex-col flex-1 min-h-0">{children}</div>
     </div>
@@ -577,6 +535,7 @@ const DREAM_DAILY_TYPE_CAP = 3;
 
 const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = ({ char, onExit }) => {
     const { apiConfig, userProfile, updateCharacter, addToast } = useOS();
+    const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
 
     const [phase, setPhase] = useState<Phase>('idle');
     const [script, setScript] = useState<DreamScript | null>(null);
@@ -588,6 +547,8 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
     const [collection, setCollection] = useState<DreamCollection>(() => loadCollection());
     const [boxReveal, setBoxReveal] = useState<{ archetype: DreamArchetype; isNew: boolean; count: number } | null>(null);
     const savedRef = useRef(false);
+    /** 正在播的那场云端梦（jobId）。本机生成的为 null。 */
+    const playingCloudJobRef = useRef<string | null>(null);
     const scrollRef = useRef<HTMLDivElement | null>(null);
     // 长按检测（梦的残页删除）：计时 + 已触发标记（防止松手时又触发 replay）
     const lpTimerRef = useRef<number | null>(null);
@@ -602,7 +563,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
     const theme = THEMES[script?.archetype || 'starry'];
     const isDeepSleep = script?.archetype === 'deepsleep';
 
-    const dreamSim = useDreamSim();
+    const dreamSim = useDreamSimFor(char.id);
 
     // ----- generate（后台进行：生成期间用户可离开小屋，好了全局提示 + 深链回来）-----
     const start = useCallback(async (opts?: { override?: boolean }) => {
@@ -633,7 +594,20 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
         try {
             // 注意：不在 await 后直接 setState 播放，交给下方 consume effect 统一消费
             // （这样即使用户已离开、组件卸载，生成照常完成、全局指示条接管）
-            const s = await generateDreamScript({ char, userProfile, apiConfig, forcedArchetype: chosenArchetype });
+            const messages = await buildDreamMessages({ char, userProfile, forcedArchetype: chosenArchetype });
+            // 先试交给主动消息 2.0 后台在云端生成：交上了（或这个角色已有一份在云端跑）就由代跑登记表接管进度，
+            // 结果回来由 cloudGen/landers/dream 放进「还没看的梦」；没交上照原样在本机生成。
+            const outcome = await trySubmitCloudGeneration({
+                purpose: 'dream', char: { id: cid, name: cname }, messages, params: DREAM_REQUEST_PARAMS,
+                api: apiConfig, context: { archetype: chosenArchetype }, apiMeta: dreamApiMeta(char),
+                notifyCopy: { title: `${cname}的梦已成形`, body: '点开看看 TA 梦见了什么' },
+            }).catch((e): { route: 'local' } => {
+                // 云端那道门自己出错不能连累本机生成
+                console.warn('[cloud-gen] 梦境交云端出错，改在本机生成', e);
+                return { route: 'local' };
+            });
+            if (outcome.route !== 'local') { dreamSimStore.clear(cid); return; }
+            const s = await fetchDreamScript(apiConfig, char, messages);
             dreamSimStore.set({ status: 'ready', charId: cid, charName: cname, script: s });
             addToast('梦已成形', 'success');
         } catch (e) {
@@ -644,17 +618,32 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
     }, [apiConfig, char, userProfile, addToast, forcedArchetype]);
 
     // ----- consume：把全局生成结果落到本地播放（含深链回来后的首次消费）-----
+    // 本机的在内存里，取走即清；云端的在「还没看的梦」里，只是借出来播，看完或确认放弃才收走
+    // （见 persist 与 handlePlayExit），中途刷新、被杀下次从头再播。
     useEffect(() => {
-        if (dreamSim.status === 'ready' && dreamSim.charId === char.id && dreamSim.script) {
+        const taken = dreamSimStore.consume(char.id);
+        if (taken?.status === 'ready') {
+            // 正在播的这份：存储里还在，登记表一有变化就会再读到它，别把播放打回第一片
+            if (taken.cloudJobId && taken.cloudJobId === playingCloudJobRef.current) return;
+            playingCloudJobRef.current = taken.cloudJobId ?? null;
             savedRef.current = false; setBoxReveal(null);
-            setScript(dreamSim.script); setRevealed(1); setPhase('play');
-            dreamSimStore.reset();
-        } else if (dreamSim.status === 'error' && dreamSim.charId === char.id) {
-            setPhase('error'); dreamSimStore.reset();
-        } else if (dreamSim.status === 'loading' && dreamSim.charId === char.id) {
+            setScript(taken.script); setRevealed(1); setPhase('play');
+        } else if (taken?.status === 'error') {
+            setPhase('error');
+            // 本机失败在 start() 里已经提示过；云端失败到这时才看得到
+            if (taken.cloudJobId) addToast('梦没能成形，请重试', 'error');
+        } else if (dreamSim.status === 'loading') {
             setPhase(p => (p === 'idle' || p === 'error') ? 'loading' : p);
         }
-    }, [dreamSim, char.id]);
+    }, [dreamSim, char.id, addToast]);
+    useEffect(() => () => dreamSimStore.release(char.id), [char.id]);
+
+    /** 借出来播的那场云端梦收走：看完已写进梦境记录，或用户确认放弃。 */
+    const settleCloudDream = useCallback(() => {
+        const jobId = playingCloudJobRef.current;
+        if (!jobId) return;
+        dreamSimStore.settle(char.id, jobId);
+    }, [char.id]);
 
     // ----- persist + buff on reaching the end -----
     const persist = useCallback((s: DreamScript) => {
@@ -705,7 +694,8 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
                 dispatchBuffs ? { detail: { charId: char.id, buffs: dispatchBuffs, buffInjection: '' } }
                               : { detail: { charId: char.id } }));
         }
-    }, [char, updateCharacter, theme.accent]);
+        settleCloudDream();
+    }, [char, updateCharacter, theme.accent, settleCloudDream]);
 
     // ----- 收束：落库 + buff + 开盲盒 → end（双触发安全：savedRef 守卫，不重复抽/不覆盖揭晓） -----
     const finishDream = useCallback(() => {
@@ -741,6 +731,20 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
         savedRef.current = true; // 重看不再写库 / 不再叠 buff / 不再抽盲盒
         setBoxReveal(null);
         setScript(s); setRevealed(1); setPhase('play');
+    };
+
+    // ----- 播放中提前点左上角离开（未保存为残页前需二次确认） -----
+    const handlePlayExit = async () => {
+        if (savedRef.current) { onExit(); return; }
+        const ok = await requestConfirm({
+            title: '放弃本次生成的梦境？',
+            message: '离开后这段梦境将不会保留。',
+            confirmText: '确认离开',
+            variant: 'warning',
+        });
+        if (!ok) return;
+        settleCloudDream();
+        onExit();
     };
 
     // ----- 删除一页「梦的残页」（长按触发，走自定义确认弹窗，不用原生 confirm）-----
@@ -801,10 +805,10 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
                         偷看一场<br />{char.name} 已经忘记的梦
                     </h1>
                     <p className="text-[12px] text-white/45 leading-relaxed max-w-[270px] mb-1" style={{ fontFamily: SERIF }}>
-                        ta 睡着了。<br />
+                        TA 睡着了。<br />
                         梦不讲道理，也不必当真——<br />
                         散落的画面、矛盾的时间、不可能的人。<br />
-                        看完，ta 不会记得，但你会。
+                        看完，TA 不会记得，但你会。
                     </p>
 
                     {phase === 'error' && (
@@ -814,10 +818,10 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
                     <button onClick={() => start()}
                         className="mt-9 w-full max-w-[280px] py-3.5 rounded-2xl text-[13px] font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition"
                         style={{ background: '#cdd6ff', color: '#15121c' }}>
-                        <Eye size={16} weight="fill" /> {forcedArchetype ? `测试：${THEMES[forcedArchetype].label}` : '走进 ta 的梦'}
+                        <Eye size={16} weight="fill" /> {forcedArchetype ? `测试：${THEMES[forcedArchetype].label}` : '走进 TA 的梦'}
                     </button>
                     <p className="text-[10px] text-white/25 mt-3 max-w-[250px] leading-relaxed">
-                        将读取 ta 的设定、记忆与最近的对话，编织成一场梦。可能需要一点时间。
+                        将读取 TA 的设定、记忆与最近的对话，编织成一场梦。可能需要一点时间。
                     </p>
 
                     {/* 入口：盲盒收藏册 / 梦的残页 */}
@@ -873,7 +877,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
                             <p>· 但同一天对同一个人，最多只能看到 <b className="text-white/80">{DREAM_DAILY_TYPE_CAP} 种</b>不同类型的梦——看满了就明天再来。</p>
                             <p>· 一共有 <b className="text-white/80">{ALL_ARCHETYPES.length}</b> 种梦，其中含 <b style={{ color: '#ffe08a' }}>1 个隐藏款 · 深眠</b>，小概率才会遇到。</p>
                             <p>· 做完一场梦会抽到对应的梦境小猫，集进收藏册。</p>
-                            <p>· ta 不会记得这些梦，但醒来会残留一层说不清的情绪。「梦的残页」里可长按删除某一页。</p>
+                            <p>· TA 不会记得这些梦，但醒来会残留一层说不清的情绪。「梦的残页」里可长按删除某一页。</p>
                         </div>
                     </DreamPopup>
                 )}
@@ -894,7 +898,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
                 <TopBar onBack={() => setPhase('idle')} />
                 <div className="px-7 pb-3 shrink-0">
                     <h2 className="text-[18px] font-light text-white" style={{ fontFamily: SERIF }}>梦的残页</h2>
-                    <p className="text-[11px] text-white/40 mt-1 leading-relaxed">那些你偷看到、而 ta 早已忘记的梦。<span className="text-white/30">长按一页可撕掉。</span></p>
+                    <p className="text-[11px] text-white/40 mt-1 leading-relaxed">那些你偷看到、而 TA 早已忘记的梦。<span className="text-white/30">长按一页可撕掉。</span></p>
                 </div>
                 <div className="flex-1 overflow-y-auto no-scrollbar px-6 pb-10 space-y-3">
                     {dreamLogs.map(log => {
@@ -1035,7 +1039,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
                         <MoonStars size={42} weight="light" style={{ color: '#cdd6ff' }} className="animate-pulse" />
                         <div className="absolute inset-0 blur-2xl rounded-full" style={{ background: '#cdd6ff55' }} />
                     </div>
-                    <div className="text-[13px] text-white/70" style={{ fontFamily: SERIF }}>ta 正在坠入梦里…</div>
+                    <div className="text-[13px] text-white/70" style={{ fontFamily: SERIF }}>TA 正在坠入梦里…</div>
                     <div className="text-[11px] text-white/35 leading-relaxed" style={{ fontFamily: SERIF }}>
                         把记忆、对话与情绪揉成一场<br />说不清的梦，可能需要一点时间。
                     </div>
@@ -1069,7 +1073,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
                             <span className="text-base">{script.buff.emoji || '✨'}</span>
                             <div className="text-left">
                                 <div className="text-[12px] font-semibold text-white">{script.buff.label}</div>
-                                <div className="text-[9px] text-white/45">一层说不清来由的情绪，留在了 ta 身上</div>
+                                <div className="text-[9px] text-white/45">一层说不清来由的情绪，留在了 TA 身上</div>
                             </div>
                         </div>
                     )}
@@ -1096,7 +1100,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
                     )}
 
                     <p className="text-[10px] text-white/30 mt-6 max-w-[260px] leading-relaxed">
-                        ta 醒来后不会记得这场梦，<br />但梦与小猫，都被你悄悄收下了。
+                        TA 醒来后不会记得这场梦，<br />但梦与小猫，都被你悄悄收下了。
                     </p>
 
                     <div className="flex gap-3 mt-6">
@@ -1138,8 +1142,8 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
             <Ambient kind={theme.ambient} accent={theme.accent} />
 
             {/* exit（放弃，不收束） */}
-            <button onClick={onExit} className="absolute top-0 left-0 m-3 w-9 h-9 rounded-full flex items-center justify-center text-white/40 bg-white/[0.04] border border-white/[0.06] active:scale-90 transition z-30"
-                style={{ marginTop: 'max(0.75rem, calc(env(safe-area-inset-top, 0px) + 0.5rem))' }}>
+            <button onClick={() => void handlePlayExit()} className="absolute top-0 left-0 m-3 w-9 h-9 rounded-full flex items-center justify-center text-white/40 bg-white/[0.04] border border-white/[0.06] active:scale-90 transition z-30"
+                style={{ marginTop: 'max(0.75rem, calc(var(--chrome-top) + 0.5rem))' }}>
                 <X size={16} />
             </button>
 
@@ -1172,6 +1176,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
                     <span className="text-[10px] text-white/25 tabular-nums">{Math.min(revealed, frags.length)}/{frags.length}</span>
                 </div>
             </div>
+            {confirmDialog}
         </Shell>
     );
 };

@@ -23,6 +23,7 @@ import { flushMarketReceipts } from '../../utils/vrWorld/fishingCharacter';
 import { flushFishingDeliveries } from '../../utils/vrWorld/fishingDelivery';
 import { FishingGame } from './FishingGame';
 import { FishArt } from './FishArt';
+import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import './fishing.css';
 import './fishingBoard.css';
 
@@ -62,6 +63,7 @@ function tripError(result:{reason?:string;detail?:string}) {
     }
 }
 export const FishingMarketOverlay:React.FC<Props> = ({initialEntry='water',apiConfig,characters,userProfile,realtimeConfig,addToast,onClose,onOpenGarden,onCharacterTrip}) => {
+    const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
     const actors=useMemo(()=>listMarketActors(userProfile,characters),[userProfile.name,characters]);
     const user=actors[0];
     const [state,setState]=useState<FishingMarketState>(()=>{try{return ensureMarketDay(readFishingMarketState());}catch{return createFishingMarketState();}});
@@ -215,17 +217,17 @@ export const FishingMarketOverlay:React.FC<Props> = ({initialEntry='water',apiCo
     const viewPicker=<select aria-label="查看谁的钱包和收藏" className="fish-input" value={viewer} onChange={e=>{setViewer(e.target.value);setInventoryPage(0);setArchivePage(0);}}>{actors.map(a=><option key={a.id} value={a.id}>{a.name} · {state.accounts[a.id]||0} 鳞币</option>)}</select>;
     const characterTripControls=(mode:'fishing'|'market')=><section className={mode==='fishing'?'fish-divider mt-5 pt-4':'board-visit'}>
         <div className="mb-2 text-[13px]">{mode==='fishing'?'角色自己的闲暇':'一起逛逛'}</div>
-        <p className="fish-note mb-3">{mode==='fishing'?`由 ta 决定保留、放生或交给${sarNpcContentEnabled()?'艾文':'回收站'}，使用一次模型调用。`:'让 ta 自己决定看看、交易，或留一句话。每次邀请使用一次模型调用。'}</p>
+        <p className="fish-note mb-3">{mode==='fishing'?`由 TA 决定保留、放生或交给${sarNpcContentEnabled()?'艾文':'回收站'}，使用一次模型调用。`:'让 TA 自己决定看看、交易，或留一句话。每次邀请使用一次模型调用。'}</p>
         <select className="fish-input" aria-label={mode==='fishing'?'选择去水域的角色':'选择逛布告板的角色'} value={tripChar} onChange={e=>setTripChar(e.target.value)}><option value="">选择已接入彼方的角色</option>{characters.filter(c=>c.vrState?.enabled).map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</select>
-        <button disabled={!tripChar||!!trip||busy} className="fish-action mt-2 w-full" onClick={()=>void runTrip(mode)}>{trip?'活动进行中…':mode==='fishing'?(pendingTrip?'继续处理这一竿':'让 ta 去钓鱼'):'让 ta 逛布告板'}</button>
+        <button disabled={!tripChar||!!trip||busy} className="fish-action mt-2 w-full" onClick={()=>void runTrip(mode)}>{trip?'活动进行中…':mode==='fishing'?(pendingTrip?'继续处理这一竿':'让 TA 去钓鱼'):'让 TA 逛布告板'}</button>
         {mode==='market'&&refreshNotice&&<p role="status" className="board-refresh-notice">{refreshNotice}</p>}
         {mode==='fishing'&&latestTrip&&<div ref={tripResultRef} className="mt-3 rounded-xl bg-white/5 p-3" aria-live="polite">
             <div className="text-[13px]">{speciesById(latestTrip.catch.speciesId)?.name} · {latestTrip.catch.sizeCm} cm · {'✦'.repeat(latestTrip.catch.quality)}</div>
-            <p className="fish-note mt-1">{latestTrip.status==='pending'?'鱼获已暂存，等 ta 决定去向。':latestTrip.result?.disposition==='release'?'已放生，个人图鉴记录保留。':latestTrip.sale?`已交给${sarNpcContentEnabled()?'艾文':'回收站'}，获得 ${latestTrip.sale.amount} 鳞币，个人图鉴记录保留。`:'已放进 ta 自己的收藏柜。'}</p>
+            <p className="fish-note mt-1">{latestTrip.status==='pending'?'鱼获已暂存，等 TA 决定去向。':latestTrip.result?.disposition==='release'?'已放生，个人图鉴记录保留。':latestTrip.sale?`已交给${sarNpcContentEnabled()?'艾文':'回收站'}，获得 ${latestTrip.sale.amount} 鳞币，个人图鉴记录保留。`:'已放进 TA 自己的收藏柜。'}</p>
             {latestTrip.sale&&<AivenFishSaleReceipt sale={latestTrip.sale} sellerName={marketActorName(actors,latestTrip.catch.ownerId,latestTrip.catch.ownerName)} sellerWords={latestTrip.result?.saleWords}/>}
             {latestTrip.result&&<p className="mt-2 text-[12px] leading-6">{latestTrip.result.reaction}</p>}
-            {latestTrip.result?.shareToUser&&<p className="fish-note mt-1">{latestTrip.shareSent?'ta 已在私聊里告诉你了。':'私聊分享待发送。'}</p>}
-            <button className="fish-action mt-2" onClick={()=>{setViewer(tripChar);setTab('catalog');}}>查看 ta 的收藏与图鉴 →</button>
+            {latestTrip.result?.shareToUser&&<p className="fish-note mt-1">{latestTrip.shareSent?'TA 已在私聊里告诉你了。':'私聊分享待发送。'}</p>}
+            <button className="fish-action mt-2" onClick={()=>{setViewer(tripChar);setTab('catalog');}}>查看 TA 的收藏与图鉴 →</button>
         </div>}
         {mode==='fishing'&&deliveryPending&&<button disabled={busy} className="fish-action mt-2 w-full" onClick={retryDelivery}>重试发送记录与分享</button>}
     </section>;
@@ -238,7 +240,7 @@ export const FishingMarketOverlay:React.FC<Props> = ({initialEntry='water',apiCo
     const boardTitle=tab==='more'?'更多':tab==='prices'?'当日行情':tab==='archive'?'往期便笺':tab==='visit'?'邀请角色':'布告板';
     return <div className={`fishing-shell ${tab==='water'?'fishing-water-shell':''} ${!atWater||compose?'fishing-board-shell':''} fixed inset-0 z-[380] flex flex-col overflow-hidden`} role="dialog" aria-modal="true" aria-label={atWater?'彼方水域':'彼方布告板'}>
         <div className="fish-page-underlay flex min-h-0 flex-1 flex-col" hidden={!!compose||!!activePost}>
-        {atWater?<header className="flex shrink-0 items-center gap-3 px-4 pb-3" style={{paddingTop:'calc(var(--chrome-top) + .5rem)'}}>
+        {atWater?<header className="flex shrink-0 items-center gap-3 px-4 pb-3" data-statusbar-tone={compose||activePost?undefined:'light'} style={{paddingTop:'calc(var(--chrome-top) + .5rem)'}}>
             <button className="fish-action !border-0 !p-2" onClick={onClose} aria-label={atWater?'离开水域':'离开布告板'}><ArrowLeft size={20}/></button>
             <div className="flex-1"><div className="text-[19px] tracking-[.16em]" style={{fontFamily:"'Noto Serif SC',serif"}}>{selling?(sarNpcContentEnabled()?'艾文的收鱼摊':'鱼获回收'):atWater?'彼方水域':'彼方布告板'}</div><div className="text-[8px] tracking-[.25em] text-[#8eaaa9]">{atWater?'WATERSIDE':'MARKET'} / SAR</div></div>
             <span className="text-[15px] tabular-nums text-[#d4c4a4]">{state.accounts.user||0}<small className="ml-1 text-[10px]">鳞币</small></span>
@@ -265,7 +267,7 @@ export const FishingMarketOverlay:React.FC<Props> = ({initialEntry='water',apiCo
                     {!selling&&onOpenGarden&&<button className="fish-action primary w-full mb-4" onClick={onOpenGarden}>带橡皮泥恐龙去箱庭 →</button>}
                     {!selling&&viewPicker}
                     <div className="mt-4 flex items-center justify-between"><h2 className="text-[14px]">{actor.name} 的收藏</h2><span className="fish-note">{owned.length} 件 · 研究 {state.research[actor.id]||0}</span></div>
-                    {actor.id!=='user'&&<p className="fish-note mt-1">你可以回看 ta 的收藏；鱼获和交易由 ta 在自己的活动中决定。</p>}
+                    {actor.id!=='user'&&<p className="fish-note mt-1">你可以回看 TA 的收藏；鱼获和交易由 TA 在自己的活动中决定。</p>}
                     {actor.id==='user'&&<p className="fish-note mt-1">点一条鱼，可以按今天的行情交给{sarNpcContentEnabled()?'艾文':'回收站'}。</p>}
                     <div className="mt-3 grid grid-cols-2 gap-2">{owned.slice().reverse().slice(inventoryPage*12,inventoryPage*12+12).map(c=><button className="rounded-xl bg-[#c8e0ea08] p-3 text-left" key={c.id} onClick={()=>{setSelectedCatch(c);setError('');}}><div className="flex justify-center"><FishArt speciesId={c.speciesId} halloweenHat={c.halloweenHat} size={118}/></div><div className="mt-1 text-[12px]">{speciesById(c.speciesId)?.name}</div><div className="fish-note">{'✦'.repeat(c.quality)} · {c.sizeCm} cm{c.displayed?' · 陈列中':''}{c.incubatingUntil?' · 孵化中':''}</div></button>)}</div>
                     {!owned.length&&<p className="fish-note py-7 text-center">{selling?'现在还没有鱼可以卖，先去钓一会儿吧。':'水箱还空着。收藏从第一竿开始。'}</p>}
@@ -310,6 +312,32 @@ export const FishingMarketOverlay:React.FC<Props> = ({initialEntry='water',apiCo
         {saleReceipt&&<Sheet title={sarNpcContentEnabled()?'艾文的收鱼摊':'鱼获回收'} onClose={()=>setSaleReceipt(null)}><AivenFishSaleReceipt sale={saleReceipt} sellerName={user.name}/></Sheet>}
         {selectedCatch&&(()=>{const c=state.inventory.find(item=>item.id===selectedCatch.id);if(!c)return null;const f=speciesById(c.speciesId)!;const mine=c.ownerId==='user';const free=availableCatches(state,'user').some(item=>item.id===c.id);
             const collectionAct=(action:'sell'|'release'|'display'|'study'|'incubate')=>void act(s=>handleCollection(s,user,c.id,action),()=>setSelectedCatch(null));
+            // 1–2★ 无节日帽的普通/罕见鱼在单次钓鱼后会频繁清仓，保留单击直卖避免打断节奏；高星、稀有以上、带帽或时空遗物以及 0 金币放生需二次确认防误触
+            const needsSaleConfirm = c.quality >= 3 || f.rarity === 'rare' || f.rarity === 'epic' || f.rarity === 'relic' || Boolean(c.halloweenHat) || f.category === 'time-relic';
+            const onSellClick = async () => {
+                if (busy || saleInFlight.current || actionInFlight.current) return;
+                if (needsSaleConfirm) {
+                    const ok = await requestConfirm({
+                        title: `卖出「${f.name}」？`,
+                        message: '这是高星或珍稀藏品，卖出后无法赎回。',
+                        confirmText: '确认卖出',
+                        variant: 'warning',
+                    });
+                    if (!ok) return;
+                }
+                if (f.category === 'fish') void sellToAiven(c.id);
+                else collectionAct('sell');
+            };
+            const onReleaseClick = async () => {
+                if (busy || actionInFlight.current) return;
+                const ok = await requestConfirm({
+                    title: `放生「${f.name}」？`,
+                    message: '放生没有鳞币收益，且这尾鱼获不会再回来。',
+                    confirmText: '确认放生',
+                });
+                if (!ok) return;
+                collectionAct('release');
+            };
             return <Sheet title={f.name} onClose={()=>setSelectedCatch(null)}>
                 <div className="flex justify-center py-2"><FishArt speciesId={c.speciesId} halloweenHat={c.halloweenHat} size={240} animated/></div>
                 <div className="text-center text-[13px]">{rarityLabel[f.rarity]} · {c.sizeCm} cm · {'✦'.repeat(c.quality)}</div><p className="fish-note mt-2 text-center">{f.blurb}</p>
@@ -317,12 +345,12 @@ export const FishingMarketOverlay:React.FC<Props> = ({initialEntry='water',apiCo
                 {error&&<p role="alert" className="mt-2 text-[12px] text-amber-100">{error}</p>}
                 {mine&&<p className="fish-note mt-3">今日回收额度 {remainingSARBuyback(state.buybackBudgets, 'user', now)} / {SAR_DAILY_BUYBACK} 鳞币 · 次日恢复</p>}
                 {mine&&<div className="mt-4 flex flex-wrap gap-2">
-                    <button disabled={busy||!free||catchValue(state,c)>remainingSARBuyback(state.buybackBudgets,'user',now)} className="fish-action primary" onClick={()=>f.category==='fish'?void sellToAiven(c.id):collectionAct('sell')}>{f.category==='fish'&&sarNpcContentEnabled()?'卖给艾文':'按行情卖出'} · {catchValue(state,c)} 鳞币</button>
+                    <button disabled={busy||!free||catchValue(state,c)>remainingSARBuyback(state.buybackBudgets,'user',now)} className="fish-action primary" onClick={()=>void onSellClick()}>{f.category==='fish'&&sarNpcContentEnabled()?'卖给艾文':'按行情卖出'} · {catchValue(state,c)} 鳞币</button>
                     <button disabled={busy||!free} className="fish-action" onClick={()=>{setSelectedCatch(null);beginPost('listing',c.id);}}>自己定价挂板</button>
                     <button disabled={busy||!free} className="fish-action" onClick={()=>collectionAct('display')}>{c.displayed?'收起陈列':'放进陈列'}</button>
                     {f.category==='time-relic'&&<button disabled={busy||!free||c.studied} className="fish-action" onClick={()=>collectionAct('study')}>{c.studied?'已记录观察':'制作观察记录'}</button>}
                     {c.speciesId==='dinosaur-egg'&&(c.incubatingUntil?<button disabled={busy||c.incubatingUntil>now} className="fish-action" onClick={()=>void act(s=>hatchEgg(s,user,c.id),()=>setSelectedCatch(null))}>{c.incubatingUntil>now?'孵化剩余 '+countdown(c.incubatingUntil,now):'揭晓孵化结果'}</button>:<button disabled={busy||!free} className="fish-action" onClick={()=>collectionAct('incubate')}>孵化 · 6 小时</button>)}
-                    {f.category==='fish'&&<button disabled={busy||!free} className="fish-action" onClick={()=>collectionAct('release')}>放生</button>}
+                    {f.category==='fish'&&<button disabled={busy||!free} className="fish-action" onClick={()=>void onReleaseClick()}>放生</button>}
                 </div>}
                 {c.displayed&&<p className="fish-note mt-3">已放在自己的水域陈列架。</p>}
             </Sheet>;
@@ -370,10 +398,12 @@ export const FishingMarketOverlay:React.FC<Props> = ({initialEntry='water',apiCo
                 </div>}
                 <div className="board-detail-actions">
                 {ownerId(activePost)!=='user'&&<button disabled={busy||!!needsSpecimen&&!fulfillmentCatches.some(c=>c.id===fulfillmentCatchId)} className="fish-action primary" onClick={()=>void act(s=>'price' in activePost?buyListing(s,activePost.id,user):fulfillRequest(s,activePost.id,user,postText,Date.now(),fulfillmentCatchId))}>{activePost.encounter?('price' in activePost?(activePost.price?`支付 ${activePost.price} 鳞币，参与`:'去看看'):activePost.offer?`接下这份活 · 酬谢 ${activePost.offer} 鳞币`:'接受邀请'):'price' in activePost?`支付 ${activePost.price} 鳞币，买下`:activePost.kind==='tip'?`赠予 ${activePost.offer} 鳞币`:activePost.kind==='favor'?(isFreeNote(activePost)?'提交回应并完成':`提交并领取 ${activePost.offer} 鳞币`):`交付并领取 ${activePost.offer} 鳞币`}</button>}
+                {/* 撤下并存档仅将便笺收入往期便笺、不删除内容，保留单击完成 */}
                 <div className="flex justify-between gap-3"><button disabled={busy||!postText.trim()} className="board-text-button" onClick={()=>void act(s=>commentOnPost(s,activePost.id,user,postText),()=>setPostText(''))}>{isFreeNote(activePost)?'回复':'仅回复'}</button>{ownerId(activePost)==='user'&&<button disabled={busy} className="board-text-button" onClick={()=>void act(s=>removeMarketPost(s,activePost.id,'user'))}>撤下并存档</button>}</div></div></>}
             {error&&<p role="alert" className="mt-3 text-[12px] text-amber-100">{error}</p>}
             {activePost.alias&&ownerId(activePost)==='user'&&<p className="fish-note mt-3">你的匿名发帖；在这张便笺下回复会沿用「{activePost.alias}」。</p>}
         </BoardPage>}
+        {confirmDialog}
     </div>;
 };
 const BoardPage:React.FC<{title:string;label?:string;onClose:()=>void;children:React.ReactNode}> = ({title,label,onClose,children})=>{

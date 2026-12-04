@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { applyApiSecret, editApiText, readApiSecret } from '../test/helpers/apiField';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,6 +31,9 @@ vi.mock('./activeMsgStore', async () => ({
   maskActiveMsgUserId: (value: string) => value,
 }));
 vi.mock('./analytics', () => ({ trackEvent: vi.fn() }));
+// 默认按网页版跑；iOS 包的用例单独打开。
+const ios = vi.hoisted(() => ({ on: false }));
+vi.mock('./iosPackage', () => ({ get IS_IOS_PACKAGE() { return ios.on; }, packageHas: () => !ios.on }));
 const deployment = vi.hoisted(() => ({ source: 'official' as 'official' | 'unofficial' | 'unknown' }));
 vi.mock('./deploymentSource', async (importOriginal) => ({
   ...await importOriginal<typeof import('./deploymentSource')>(),
@@ -59,7 +63,7 @@ let host: HTMLDivElement;
 let root: Root;
 const onClose = vi.fn();
 
-async function render(open = true, workspaceSection?: 'features') {
+async function render(open = true, workspaceSection?: 'features' | 'overview') {
   await act(async () => {
     root.render(React.createElement(ActiveMsgGlobalSettingsModal, {
       isOpen: open,
@@ -90,6 +94,7 @@ async function expand(title: string) {
 
 beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  ios.on = false;
   vi.useFakeTimers();
   client.getGlobalConfig.mockReset().mockResolvedValue(initialConfig);
   client.getPushStatus.mockReset().mockResolvedValue(subscribedPush);
@@ -113,6 +118,40 @@ afterEach(async () => {
 });
 
 describe('主动消息 2.0 配置入口', () => {
+  it('已连接时清空地址准备换域名，「后台连接」里仍是地址编辑框，不跳回首次连接入口', async () => {
+    client.getGlobalConfig.mockResolvedValue({ ...initialConfig, workerUrl: 'https://worker.invalid', initializedAt: 1 });
+    await render(true, 'features');
+    const input = host.querySelector<HTMLInputElement>('input[placeholder^="https://amsg."]')!;
+    expect(input).toBeTruthy();
+    await act(async () => {
+      input.focus(); // 输入框只认用户聚焦时的改动（防自动填充）
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(host.querySelector('input[placeholder^="https://amsg."]')).not.toBeNull();
+    expect([...host.querySelectorAll('button')].some(button => button.textContent?.startsWith('新手引导'))).toBe(false);
+  });
+  // 回归守卫：未连接时想直接填地址，曾经只能去一个整页置灰的分区；连接请求网差时也取消不了。
+  it('未连接时「直接填 Worker 地址」就地给出可用的地址表单，连接中可以取消', async () => {
+    // 填过地址、还没验证成功：跟刚把地址粘进去时同一个状态。
+    client.getGlobalConfig.mockResolvedValue({ ...initialConfig, workerUrl: 'https://amsg.fixture.workers.dev' });
+    await render(true, 'features');
+    const tabs = [...host.querySelectorAll('[role="tab"]')].map(tab => tab.getAttribute('aria-label'));
+    expect(tabs).toEqual(['后台连接', '换机与迁移', '数据管理', '高级设置']);
+    await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent?.startsWith('直接填 Worker 地址'))!.click());
+    const input = host.querySelector<HTMLInputElement>('input[placeholder^="https://amsg."]')!;
+    expect(input).toBeTruthy();
+    expect(input.closest('[inert], fieldset[disabled]')).toBeNull();
+    let seenSignal: AbortSignal | undefined;
+    client.connect.mockImplementation(({ signal }: { signal: AbortSignal }) => new Promise((_resolve, reject) => {
+      seenSignal = signal;
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }));
+    await click('连接并启用');
+    await click('取消连接');
+    expect(seenSignal?.aborted).toBe(true);
+    expect(host.textContent).toContain('连接并启用');
+  });
   it.each([initialConfig, { ...initialConfig, workerUrl: 'https://worker.invalid', initializedAt: 1 }])('未连上或已经配好的用户都能进入重配选项，取消不改配置', async (config) => {
     client.getGlobalConfig.mockResolvedValue(config);
     await render(true, 'features');
@@ -144,10 +183,7 @@ describe('主动消息 2.0 配置入口', () => {
     await click('下一步'); expect(host.textContent).toContain('让消息能送到手机上');
     await click('上一步');
     const address = host.querySelector<HTMLInputElement>('input[placeholder="https://amsg.你的账号.workers.dev"]')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(address, 'https://changed.invalid');
-      address.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    editApiText(address, 'https://changed.invalid');
     expect(continueButton().disabled).toBe(true);
     expect(provision.deploy).not.toHaveBeenCalled();
   });
@@ -158,11 +194,8 @@ describe('主动消息 2.0 配置入口', () => {
     provision.replacement.mockResolvedValue({ accountId: 'chosen-account', scriptName: 'sullyos-amsg', databaseName: 'fixture-new-db', secrets: {} });
     provision.deploy.mockResolvedValue({ ok: false, code: 'CF_ERROR', message: '模拟部署失败' });
     await render(true, 'features'); await click('重新配置'); await click('后台也重新部署');
-    const token = host.querySelector<HTMLInputElement>('input[placeholder="粘贴 Cloudflare API Token"]')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(token, 'fixture-cf-token');
-      token.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    const token = host.querySelector<HTMLInputElement>('button[aria-label="粘贴 Cloudflare API Token"]')!;
+    applyApiSecret(token, 'fixture-cf-token');
     await click('查找已有后台'); await click('重新部署，不接续旧数据');
     expect(provision.deploy).not.toHaveBeenCalled();
     await click('确认重新部署');
@@ -179,12 +212,9 @@ describe('主动消息 2.0 配置入口', () => {
     provision.deploy.mockResolvedValueOnce({ ok: false, code: 'SCRIPT_EXISTS', message: '已有部署' }).mockResolvedValue({ ok: false, code: 'CF_ERROR', message: '模拟上传失败，请重试' });
     provision.discover.mockResolvedValue({ backends: [backend], warnings: [] }); provision.replacement.mockResolvedValue(plan);
     await render(true, 'features');
-    await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent?.includes('第一次使用'))!.click());
-    const token = host.querySelector<HTMLInputElement>('.amsg-deploy-form input[type="password"]')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(token, 'fixture-cf-token');
-      token.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent?.includes('新手引导'))!.click());
+    const token = host.querySelector<HTMLInputElement>('.amsg-deploy-form [data-api-secret]')!;
+    applyApiSecret(token, 'fixture-cf-token');
     await click('开始部署'); await click('重新部署，不接续旧数据');
     expect(provision.deploy).toHaveBeenCalledOnce(); expect(provision.replacement).not.toHaveBeenCalled();
     await click('确认重新部署');
@@ -201,13 +231,10 @@ describe('主动消息 2.0 配置入口', () => {
     provision.deploy.mockResolvedValue({ ok: false, code: 'SCRIPT_EXISTS', message: '已有部署' });
     provision.discover.mockReturnValue(lookup.promise);
     await render(true, 'features');
-    const start = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('第一次使用'))!;
+    const start = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('新手引导'))!;
     await act(async () => start.click());
-    const token = host.querySelector<HTMLInputElement>('.amsg-deploy-form input[type="password"]')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(token, '  fixture-cf-token  ');
-      token.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    const token = host.querySelector<HTMLInputElement>('.amsg-deploy-form [data-api-secret]')!;
+    applyApiSecret(token, '  fixture-cf-token  ');
     await click('开始部署');
     expect(provision.deploy).toHaveBeenCalledOnce();
     expect(provision.discover).toHaveBeenCalledOnce();
@@ -215,11 +242,11 @@ describe('主动消息 2.0 配置入口', () => {
     expect(host.querySelector('.amsg-deploy-form')).toBeNull();
     const discovery = [...host.querySelectorAll('details')].find(element => element.querySelector('summary')?.textContent?.includes('查找已有部署'))!;
     expect(discovery.open).toBe(true);
-    expect(discovery.querySelector<HTMLInputElement>('input[type="password"]')?.value).toBe('fixture-cf-token');
+    expect(discovery.querySelector<HTMLButtonElement>('[data-api-secret]')!.disabled).toBe(true);
     expect(discovery.textContent).toContain('正在查找');
     await act(async () => lookup.resolve({ backends: [], warnings: [] }));
     expect(discovery.textContent).toContain('没有找到可确认的后台');
-    expect(discovery.querySelector<HTMLInputElement>('input[type="password"]')?.value).toBe('fixture-cf-token');
+    expect(readApiSecret(discovery.querySelector<HTMLInputElement>('[data-api-secret]')!)).toBe('fixture-cf-token');
     expect(ActiveMsgStore.saveGlobalConfig).not.toHaveBeenCalled();
     expect(client.reconcilePushSubscription).not.toHaveBeenCalled();
   });
@@ -227,17 +254,14 @@ describe('主动消息 2.0 配置入口', () => {
   it('普通部署错误留在原页，不因报错文案提到已有后台而自动查找', async () => {
     provision.deploy.mockResolvedValue({ ok: false, code: 'CF_ERROR', message: '无法确认账号里是否已有后台，请稍后重试。' });
     await render(true, 'features');
-    const start = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('第一次使用'))!;
+    const start = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('新手引导'))!;
     await act(async () => start.click());
-    const token = host.querySelector<HTMLInputElement>('.amsg-deploy-form input[type="password"]')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(token, 'fixture-cf-token');
-      token.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    const token = host.querySelector<HTMLInputElement>('.amsg-deploy-form [data-api-secret]')!;
+    applyApiSecret(token, 'fixture-cf-token');
     await click('开始部署');
     expect(provision.discover).not.toHaveBeenCalled();
     expect(host.querySelector('.amsg-deploy-form')).not.toBeNull();
-    expect(token.value).toBe('fixture-cf-token');
+    expect(readApiSecret(token)).toBe('fixture-cf-token');
     expect(host.textContent).toContain('无法确认账号里是否已有后台');
   });
 
@@ -284,6 +308,52 @@ describe('主动消息 2.0 配置入口', () => {
     expect(ActiveMsgStore.saveGlobalConfig).toHaveBeenLastCalledWith(expect.objectContaining({ pushMode: 'third-party', thirdPartyPush: expect.objectContaining({ provider: 'wxpusher' }) }));
   });
 
+  it('iOS 包默认系统推送并能开启，第三方推送 App 作备选（Bark 在前、说明正文不加密），不提 ntfy 和其他平台', async () => {
+    ios.on = true;
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => 'ios' });
+    client.getGlobalConfig.mockResolvedValue({ ...initialConfig, workerUrl: 'https://worker.invalid', initializedAt: 1, pushMode: 'web-push' });
+    client.getPushStatus.mockResolvedValue({ supported: true, permission: 'default', hasSubscription: false, vapidConfigured: true, transport: 'apns', localEndpoint: null });
+    await render(); await click('通知设置');
+    const system = host.querySelector<HTMLInputElement>('input[aria-label="系统推送"]')!;
+    expect(system.disabled).toBe(false);
+    expect(system.checked).toBe(true);
+    expect(host.textContent).toContain('通过苹果推送接收通知，显示角色头像（推荐）');
+    expect([...host.querySelectorAll('button')].map(item => item.textContent)).toContain('开启通知与推送');
+    expect(host.querySelector('select')).toBeNull();
+    expect(host.textContent).not.toMatch(/ntfy|安卓|Android|PWA|鸿蒙/);
+
+    await click('第三方推送 App');
+    expect(ActiveMsgStore.saveGlobalConfig).toHaveBeenLastCalledWith(expect.objectContaining({ pushMode: 'third-party', thirdPartyPush: { provider: 'bark', token: '' } }));
+    const providers = [...host.querySelectorAll('button')].map(item => item.textContent).filter(text => /Bark|WxPusher|MeoW/.test(text || ''));
+    expect(providers[0]).toContain('Bark');
+    expect(host.textContent).toContain('消息正文不加密');
+    expect(host.textContent).not.toMatch(/ntfy|安卓|Android|PWA|鸿蒙/);
+  });
+
+  it('iOS 包已存的第三方推送配置打开时原样保留，系统推送没开时通知分区标出待允许', async () => {
+    ios.on = true;
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => 'ios' });
+    client.getGlobalConfig.mockResolvedValue({ ...initialConfig, workerUrl: 'https://worker.invalid', initializedAt: 1, pushMode: 'third-party', thirdPartyPush: { provider: 'bark', token: 'fixture-bark-key' } });
+    client.getPushStatus.mockResolvedValue({ ...subscribedPush, transport: 'third-party', thirdPartyProvider: 'bark' });
+    await render(); await click('通知设置');
+    await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="第三方推送 App"]')!.checked).toBe(true);
+    expect(vi.mocked(ActiveMsgStore.saveGlobalConfig).mock.calls.some(([saved]) => 'pushMode' in saved || 'thirdPartyPush' in saved)).toBe(false);
+    expect(client.reconcilePushSubscription).not.toHaveBeenCalled();
+
+    await click('系统推送');
+    expect(ActiveMsgStore.saveGlobalConfig).toHaveBeenLastCalledWith(expect.objectContaining({ pushMode: 'web-push', thirdPartyPush: { provider: 'bark', token: 'fixture-bark-key' } }));
+    expect(client.reconcilePushSubscription).toHaveBeenCalledOnce();
+  });
+
+  it('iOS 系统推送令牌在、权限被关时摘要提示待允许通知', async () => {
+    ios.on = true;
+    client.getGlobalConfig.mockResolvedValue({ ...initialConfig, workerUrl: 'https://worker.invalid', initializedAt: 1 });
+    client.getPushStatus.mockResolvedValue({ ...subscribedPush, transport: 'apns', permission: 'denied' });
+    await render();
+    expect(host.textContent).toContain('已连接 · 待允许通知');
+  });
+
   it('本地配置还没返回时先显示可关闭的加载面板', async () => {
     client.getGlobalConfig.mockReturnValue(new Promise(() => {}));
     await render();
@@ -321,7 +391,7 @@ describe('主动消息 2.0 配置入口', () => {
       },
     });
     await render();
-    await click('即时对话');
+    await click('云端生成');
     expect(host.textContent).not.toContain('先开启通知与推送：');
     expect(host.textContent).not.toContain('有问题');
     expect(host.textContent).toContain('正在检查推送状态');
@@ -332,11 +402,11 @@ describe('主动消息 2.0 配置入口', () => {
     await render();
     await skipGuide();
     expect(host.querySelector('input[placeholder="https://amsg.你的账号.workers.dev"]')).not.toBeNull();
-    expect(host.querySelector('input[placeholder="worker 配了 AMSG_SERVER_TOKEN 才需要填"]')).toBeNull();
+    expect(host.querySelector('button[aria-label="worker 配了 AMSG_SERVER_TOKEN 才需要填"]')).toBeNull();
     expect(Array.from(host.querySelectorAll('button')).some((item) => item.textContent === '随机')).toBe(false);
     expect(host.textContent).toContain('共享密钥 · 已填好');
     await expand('共享密钥');
-    expect(host.querySelector<HTMLInputElement>('input[placeholder="worker 配了 AMSG_SERVER_TOKEN 才需要填"]')?.value).toBe('deployed-token');
+    expect(readApiSecret(host.querySelector<HTMLInputElement>('button[aria-label="worker 配了 AMSG_SERVER_TOKEN 才需要填"]')!)).toBe('deployed-token');
     expect(Array.from(host.querySelectorAll('button')).some((item) => item.textContent === '随机')).toBe(true);
   });
 
@@ -406,7 +476,7 @@ describe('主动消息 2.0 配置入口', () => {
     const usage = { up: 1024 * 1024 * 1.2, down: 1024 * 1024 * 3.4, requests: 128 };
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ today: usage, last7: usage, last30: usage, issuedDay: '2026-11-01' })));
     vi.stubGlobal('fetch', fetchMock);
-    const tokenInput = () => host.querySelector<HTMLInputElement>('input[placeholder="在 SullyOS 的 Discord 群里发 /中转令牌 领取"]');
+    const tokenInput = () => host.querySelector<HTMLInputElement>('button[aria-label="在 SullyOS 的 Discord 群里发 /中转令牌 领取"]');
     try {
       client.getGlobalConfig.mockResolvedValue({ ...initialConfig, workerUrl: 'https://amsg.example.workers.dev' });
       await render();
@@ -421,11 +491,7 @@ describe('主动消息 2.0 配置入口', () => {
       expect(host.textContent).toContain('填好令牌后才会走中转，现在仍是直连');
 
       const token = 'abcdefghijklmnopqrstuvwxyz0123456789_-ABCDE';
-      await act(async () => {
-        const input = tokenInput()!;
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, ` ${token} `);
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      });
+      applyApiSecret(tokenInput()!, ` ${token} `);
       expect(save).toHaveBeenCalledWith({ relayToken: token });
       expect(host.textContent).not.toContain('填好令牌后才会走中转');
       await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
@@ -530,7 +596,7 @@ describe('主动消息 2.0 引导与面板', () => {
     expect(host.querySelector('input')).toBeNull();
     await click('开始配置');
     expect(host.textContent).toContain('第 1 步，共 4 步');
-    expect(host.querySelector('input[placeholder="粘贴 Cloudflare API Token"]')).not.toBeNull();
+    expect(host.querySelector('button[aria-label="粘贴 Cloudflare API Token"]')).not.toBeNull();
     // 地址和密钥那几栏属于手动配置，没选这条路时不摆出来。
     expect(host.querySelector('input[placeholder="https://amsg.你的账号.workers.dev"]')).toBeNull();
     expect(button('装好后继续')?.disabled).toBe(true);
@@ -605,7 +671,7 @@ describe('主动消息 2.0 引导与面板', () => {
     client.getPushStatus.mockResolvedValue({ ...subscribedPush, transport: 'third-party', hasSubscription: false });
     await render();
     await click('通知设置');
-    expect(host.querySelector<HTMLInputElement>('input[placeholder*="AbCdEfGh"]')?.value).toBe('fixture-key');
+    expect(readApiSecret(host.querySelector<HTMLInputElement>('button[aria-label*="AbCdEfGh"]')!)).toBe('fixture-key');
     expect(save.mock.calls.some(([updates]) => 'pushMode' in updates || 'thirdPartyPush' in updates)).toBe(false);
   });
 
@@ -621,7 +687,7 @@ describe('主动消息 2.0 引导与面板', () => {
     expect(client.reconcilePushSubscription).not.toHaveBeenCalled();
   });
 
-  it('引导说清即时对话不是秒回，最后单独一步讲给角色开启，走完回到面板', async () => {
+  it('引导说清云端生成不是秒回，最后单独一步讲给角色开启，走完回到面板', async () => {
     client.getGlobalConfig.mockResolvedValue(connected);
     await render();
     await click('这个功能是做什么的？重看介绍');
@@ -629,7 +695,7 @@ describe('主动消息 2.0 引导与面板', () => {
     expect(host.textContent).toContain('后端已经连上了');
     await click('下一步');
     await click('下一步');
-    expect(host.textContent).toContain('「即时」不是秒回');
+    expect(host.textContent).toContain('云端生成不是秒回');
     expect(host.textContent).toContain('杀后台');
     await click('下一步');
     expect(host.textContent).toContain('第 4 步，共 4 步');
@@ -660,9 +726,55 @@ describe('主动消息 2.0 引导与面板', () => {
     // 暂停保留连接字段，切换分区不触发网络探测。
     expect(host.querySelector<HTMLInputElement>('input[placeholder="https://amsg.你的账号.workers.dev"]')?.value)
       .toBe('https://worker.invalid');
-    // 展开即时对话：暂停态只报总开关暂停，绝不误报「更新 Worker」或「Worker 过旧」。
-    await click('即时对话');
+    // 展开云端生成：暂停态只报总开关暂停，绝不误报「更新 Worker」或「Worker 过旧」。
+    await click('云端生成');
     expect(host.textContent).toContain('总开关已暂停，当前聊天在本机生成');
     expect(host.textContent).not.toContain('点上面的「更新 Worker」');
+  });
+
+  // 回归守卫：saveGlobalConfig 只做浅合并，改一个功能的开关时必须把整份 cloudGen 写回，
+  // 只写 { cloudGen: { dream } } 会把日程、人格模拟已经关掉的开关冲回默认值。
+  it('云端生成按功能的开关：改一项时整份 cloudGen 写回，别的功能原样保留', async () => {
+    client.getGlobalConfig.mockResolvedValue({ ...connected, cloudGen: { schedule: { enabled: false }, 'persona-sim': { notify: false } } });
+    await render();
+    await click('云端生成');
+    expect(button('私聊云端生成')?.getAttribute('aria-checked')).toBe('true');
+    expect(button('日程云端生成')?.getAttribute('aria-checked')).toBe('false');
+    // 功能关着时「完成时通知」置灰，原值保留。
+    expect((button('日程完成时通知') as HTMLButtonElement).disabled).toBe(true);
+    expect(button('梦境完成时通知')?.getAttribute('aria-checked')).toBe('true');
+    vi.mocked(ActiveMsgStore.saveGlobalConfig).mockClear();
+    await click('梦境完成时通知');
+    expect(ActiveMsgStore.saveGlobalConfig).toHaveBeenCalledWith({
+      cloudGen: { schedule: { enabled: false }, 'persona-sim': { notify: false }, dream: { notify: false } },
+    });
+    expect(button('梦境完成时通知')?.getAttribute('aria-checked')).toBe('false');
+    await click('日程云端生成');
+    expect(ActiveMsgStore.saveGlobalConfig).toHaveBeenLastCalledWith({
+      cloudGen: { schedule: { enabled: true }, 'persona-sim': { notify: false }, dream: { notify: false } },
+    });
+  });
+
+  it('选过「本功能不再提醒」的功能下面才有「恢复云端生成提醒」，点了只恢复那一项', async () => {
+    localStorage.setItem('amsg2_cloud_gen_hint_off_v1', JSON.stringify(['dream', 'schedule']));
+    client.getGlobalConfig.mockResolvedValue(connected);
+    await render();
+    await click('云端生成');
+    const restoreButtons = () => Array.from(host.querySelectorAll('button')).filter((item) => item.textContent === '恢复云端生成提醒');
+    expect(restoreButtons()).toHaveLength(2);
+    await act(async () => { restoreButtons()[1].click(); });
+    expect(JSON.parse(localStorage.getItem('amsg2_cloud_gen_hint_off_v1') || '[]')).toEqual(['schedule']);
+    expect(restoreButtons()).toHaveLength(1);
+    localStorage.clear();
+  });
+
+  it('功能总览的云端生成卡片：私聊开关就是即时对话开关，能力表多一行云端生成', async () => {
+    client.getGlobalConfig.mockResolvedValue({ ...connected, instantChatEnabled: false });
+    await render(true, 'overview');
+    expect(host.querySelector('[aria-label="即时对话总开关"]')).toBeNull();
+    expect(button('私聊云端生成')?.getAttribute('aria-checked')).toBe('false');
+    expect(button('人格模拟云端生成')?.getAttribute('aria-checked')).toBe('true');
+    expect(host.textContent).toContain('云端生成（日程 / 人格模拟 / 梦境）');
+    expect(host.textContent).not.toContain('即时对话总开关');
   });
 });

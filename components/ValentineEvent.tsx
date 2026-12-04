@@ -19,6 +19,9 @@ import { safeResponseJson } from '../utils/safeApi';
 import { AppID, CharacterProfile, SpecialMomentRecord } from '../types';
 import { shareOrDownloadBlob } from '../utils/shareExport';
 import TokenImg from './os/TokenImg';
+import BackButton from './os/BackButton';
+import ApiSlotEditor from './settings/ApiSlotEditor';
+import { pickDialogueApi } from '../utils/characterApi';
 import { isImageValue } from '../utils/blobRef';
 import { WhiteDaySession, isWhiteDayEventAvailable, WHITEDAY_RECORD_KEY } from './WhiteDayEvent';
 import { Like520Session, isLike520EventAvailable, isLike520Past, LIKE520_RECORD_KEY } from './Like520Event';
@@ -32,6 +35,8 @@ import {
 import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
 import { markAmsgStateDirty } from '../utils/amsgStateSync';
 import { createQixiChatMessagePair } from '../utils/qixiChatCard';
+import { useConfirmDialog } from '../hooks/useConfirmDialog';
+import { swallowLiftClick } from './novel/useSegmentMenuGesture';
 
 // ============================================================
 // 情人节立绘 Sprite 映射 (占位 emoji，等图片整理好后替换为图床URL)
@@ -236,51 +241,10 @@ export const ValentinePopup: React.FC<ValentinePopupProps> = ({ onView, onDismis
 };
 
 // ============================================================
-// API 配置内联组件 (复刻 Settings 中的 API 配置部分)
+// API 配置内联组件
 // ============================================================
 const InlineApiSetup: React.FC<{ onDone: () => void; onBack: () => void }> = ({ onDone, onBack }) => {
-    const { apiConfig, updateApiConfig, addToast, availableModels, setAvailableModels } = useOS();
-
-    const [localUrl, setLocalUrl] = useState(apiConfig.baseUrl);
-    const [localKey, setLocalKey] = useState(apiConfig.apiKey);
-    const [localModel, setLocalModel] = useState(apiConfig.model);
-    const [isLoadingModels, setIsLoadingModels] = useState(false);
-    const [statusMsg, setStatusMsg] = useState('');
-    const [showModelList, setShowModelList] = useState(false);
-
-    const handleSave = () => {
-        updateApiConfig({ baseUrl: localUrl, apiKey: localKey, model: localModel });
-        setStatusMsg('配置已保存');
-        addToast('API 配置已保存', 'success');
-        setTimeout(() => setStatusMsg(''), 2000);
-    };
-
-    const fetchModels = async () => {
-        if (!localUrl) { setStatusMsg('请先填写 URL'); return; }
-        setIsLoadingModels(true);
-        setStatusMsg('正在连接...');
-        try {
-            const baseUrl = localUrl.replace(/\/+$/, '');
-            const response = await fetch(`${baseUrl}/models`, {
-                method: 'GET',
-                headers: { 'Authorization': `Bearer ${localKey}`, 'Content-Type': 'application/json' }
-            });
-            if (!response.ok) throw new Error(`Status ${response.status}`);
-            const data = await safeResponseJson(response);
-            const list = data.data || data.models || [];
-            if (Array.isArray(list)) {
-                const models = list.map((m: any) => m.id || m);
-                setAvailableModels(models);
-                if (models.length > 0 && !models.includes(localModel)) setLocalModel(models[0]);
-                setStatusMsg(`获取到 ${models.length} 个模型`);
-                setShowModelList(true);
-            } else { setStatusMsg('格式不兼容'); }
-        } catch (error: any) {
-            setStatusMsg('连接失败');
-        } finally {
-            setIsLoadingModels(false);
-        }
-    };
+    const { apiConfig, updateApiConfig } = useOS();
 
     return (
         <div className="fixed inset-0 z-[9998] flex items-center justify-center p-5 animate-fade-in">
@@ -292,36 +256,19 @@ const InlineApiSetup: React.FC<{ onDone: () => void; onBack: () => void }> = ({ 
                     <p className="text-[11px] text-slate-400 mt-1">配置完成后即可查看情人节特别推送</p>
                 </div>
 
-                <div className="px-6 py-4 space-y-4 overflow-y-auto no-scrollbar flex-1">
-                    <div>
-                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 block pl-1">URL</label>
-                        <input type="text" value={localUrl} onChange={(e) => setLocalUrl(e.target.value)} placeholder="https://..." className="w-full bg-white/50 border border-slate-200/60 rounded-xl px-4 py-2.5 text-sm font-mono focus:bg-white transition-all" />
+                <div className="px-6 py-4 overflow-y-auto no-scrollbar flex-1">
+                    <div className="bg-white rounded-2xl p-4 text-slate-800 shadow-sm">
+                        <ApiSlotEditor
+                            slotName="节日活动"
+                            allowFollow={false}
+                            value={pickDialogueApi(apiConfig)}
+                            onCommit={(next) => {
+                                if (next) updateApiConfig(next);
+                            }}
+                            helperText="此处直接修改全局主对话 API，自动保存生效。"
+                            meta={{ appId: 'event', appName: '节日活动' }}
+                        />
                     </div>
-                    <div>
-                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 block pl-1">Key</label>
-                        <input type="password" value={localKey} onChange={(e) => setLocalKey(e.target.value)} placeholder="sk-..." className="w-full bg-white/50 border border-slate-200/60 rounded-xl px-4 py-2.5 text-sm font-mono focus:bg-white transition-all" />
-                    </div>
-                    <div>
-                        <div className="flex justify-between items-center mb-1.5 pl-1">
-                            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Model</label>
-                            <button onClick={fetchModels} disabled={isLoadingModels} className="text-[10px] text-primary font-bold">{isLoadingModels ? 'Fetching...' : '刷新模型列表'}</button>
-                        </div>
-                        <input type="text" value={localModel} onChange={(e) => setLocalModel(e.target.value)} placeholder="gpt-4o-mini" className="w-full bg-white/50 border border-slate-200/60 rounded-xl px-4 py-2.5 text-sm font-mono focus:bg-white transition-all" />
-
-                        {showModelList && availableModels.length > 0 && (
-                            <div className="mt-2 max-h-32 overflow-y-auto no-scrollbar bg-slate-50 rounded-xl border border-slate-200/60 p-1">
-                                {availableModels.map(m => (
-                                    <button key={m} onClick={() => { setLocalModel(m); setShowModelList(false); }} className={`w-full text-left px-3 py-2 rounded-lg text-xs font-mono ${m === localModel ? 'bg-primary/10 text-primary font-bold' : 'text-slate-600 hover:bg-slate-100'}`}>
-                                        {m}
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-
-                    <button onClick={handleSave} className="w-full py-3 rounded-2xl font-bold text-white shadow-lg shadow-primary/20 bg-primary active:scale-95 transition-all">
-                        {statusMsg || '保存配置'}
-                    </button>
                 </div>
 
                 <div className="px-6 pb-6 pt-2 flex gap-3 shrink-0">
@@ -347,6 +294,7 @@ interface ValentineSessionProps {
 
 export const ValentineSession: React.FC<ValentineSessionProps> = ({ charId, onClose }) => {
     const { characters, activeCharacterId, apiConfig, userProfile, addToast, virtualTime, updateCharacter, groups, realtimeConfig } = useOS();
+    const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true, zIndex: 10010 });
 
     // 角色选择
     const [selectedCharId, setSelectedCharId] = useState<string>(charId || activeCharacterId || '');
@@ -572,7 +520,7 @@ export const ValentineSession: React.FC<ValentineSessionProps> = ({ charId, onCl
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
                 body: JSON.stringify({
                     model: apiConfig.model,
-                    messages: (await ContextBuilder.buildCharacterRequest(characterContextInput, [
+                    messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.valentine' }, [
                         { role: 'user', content: `[最近记录 (Previous Context)]:\n${recentMsgs}\n\n---\n\n${valentinePrompt}` }
                     ])),
                     temperature: 0.88
@@ -655,8 +603,17 @@ export const ValentineSession: React.FC<ValentineSessionProps> = ({ charId, onCl
     };
 
     /** 重新生成 */
-    const handleRegenerate = () => {
+    const handleRegenerate = async () => {
         if (!selectedCharId) return;
+        if (phase !== 'error' && (char?.specialMomentRecords?.[VALENTINE_RECORD_KEY] || dialogueLines.length > 0)) {
+            const ok = await requestConfirm({
+                title: '重新生成情人节特别心声？',
+                message: '将重新调用 AI 生成一段新的情人节对话，并覆盖已保存的情人节记录。',
+                confirmText: '确认重新生成',
+                variant: 'warning',
+            });
+            if (!ok) return;
+        }
         setShowRecord(false);
         setDialogueLines([]);
         setCurrentLineIndex(0);
@@ -679,7 +636,7 @@ export const ValentineSession: React.FC<ValentineSessionProps> = ({ charId, onCl
         if (!recordRef.current || isExporting) return;
         setIsExporting(true);
         try {
-            const mod = await import('https://esm.sh/html2canvas@1.4.1');
+            const mod = await import('html2canvas');
             const html2canvas = mod.default;
             const canvas = await html2canvas(recordRef.current, {
                 backgroundColor: '#faf6f1',
@@ -707,9 +664,9 @@ export const ValentineSession: React.FC<ValentineSessionProps> = ({ charId, onCl
     if (phase === 'select') {
         return (
             <div className="fixed inset-0 z-[9997] bg-gradient-to-b from-pink-50 via-white to-rose-50 flex flex-col animate-fade-in">
-                {/* 顶栏 in-flow 自吃 safe-top（不给外壳整体加 padding，避免渐变背景被挤出上下色块） */}
+                {/* 顶栏 in-flow 自吃 chrome-top（不给外壳整体加 padding，避免渐变背景被挤出上下色块） */}
                 <div className="h-16 flex items-center justify-between px-4 border-b border-pink-100 bg-white/80 backdrop-blur-sm shrink-0"
-                    style={{ paddingTop: 'var(--safe-top)', boxSizing: 'content-box' }}>
+                    style={{ paddingTop: 'var(--chrome-top)', boxSizing: 'content-box' }}>
                     <button onClick={onClose} className="p-2 -ml-2 rounded-full hover:bg-pink-50">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6 text-slate-600"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
                     </button>
@@ -784,7 +741,7 @@ export const ValentineSession: React.FC<ValentineSessionProps> = ({ charId, onCl
     // ----- 加载界面 -----
     if (phase === 'loading') {
         return (
-            <div className="fixed inset-0 z-[9997] bg-black flex flex-col items-center justify-center animate-fade-in">
+            <div className="fixed inset-0 z-[9997] bg-black flex flex-col items-center justify-center animate-fade-in" data-statusbar-tone="light">
                 <div className="flex flex-col items-center gap-6">
                     <div className="relative">
                         <div className="w-20 h-20 rounded-full border-2 border-pink-500/20 flex items-center justify-center">
@@ -825,14 +782,14 @@ export const ValentineSession: React.FC<ValentineSessionProps> = ({ charId, onCl
     // ----- 错误界面 -----
     if (phase === 'error') {
         return (
-            <div className="fixed inset-0 z-[9997] bg-black flex flex-col items-center justify-center animate-fade-in p-8">
+            <div className="fixed inset-0 z-[9997] bg-black flex flex-col items-center justify-center animate-fade-in p-8" data-statusbar-tone="light">
                 <div className="text-center max-w-sm">
                     <div className="text-4xl mb-4">😢</div>
                     <h2 className="text-white text-lg font-bold mb-2">暂时无法连接</h2>
                     <p className="text-slate-400 text-sm mb-6">{errorMsg}</p>
                     <div className="flex flex-col gap-3">
                         <button
-                            onClick={handleRegenerate}
+                            onClick={() => void handleRegenerate()}
                             className="w-full py-3 bg-pink-500 text-white font-bold rounded-2xl active:scale-95 transition-transform"
                         >
                             重试
@@ -864,6 +821,7 @@ export const ValentineSession: React.FC<ValentineSessionProps> = ({ charId, onCl
     return (
         <div
             className="fixed inset-0 z-[9997] bg-black overflow-hidden select-none"
+            data-statusbar-tone="light"
             onClick={handleScreenClick}
         >
             {/* 背景 */}
@@ -1042,7 +1000,7 @@ export const ValentineSession: React.FC<ValentineSessionProps> = ({ charId, onCl
                         </button>
                         <div className="flex items-center gap-2">
                             <button
-                                onClick={handleRegenerate}
+                                onClick={() => void handleRegenerate()}
                                 className="px-3 py-1.5 rounded-full bg-white/10 text-white/60 text-[11px] font-bold active:scale-95 transition-transform"
                             >
                                 重新生成
@@ -1114,6 +1072,7 @@ export const ValentineSession: React.FC<ValentineSessionProps> = ({ charId, onCl
                     </div>
                 </div>
             )}
+            {confirmDialog}
         </div>
     );
 };
@@ -1168,16 +1127,12 @@ export const ValentineController: React.FC<ValentineControllerProps> = ({ onClos
 interface EventCardTheme {
     /** 当期渐变（active）—— 不带透明度 */
     activeGradient: string;
-    /** 往期渐变（past）—— 通常加 /70 透明度 */
+    /** 往期渐变（past）—— 不加透明度：浅色页面上半透明的浅色渐变会把白字吃掉，往期靠角标区分 */
     pastGradient: string;
     /** 当期阴影颜色 className（如 shadow-pink-200） */
     activeShadow: string;
     /** 文案副色调（如 text-pink-100） */
     subColor: string;
-    /** hint 颜色（如 text-pink-200/60） */
-    hintColor: string;
-    /** 长按提示颜色 */
-    helpColor: string;
     /** 头像边框 */
     avatarRing: string;
     /** 当期 hasRecord 小圆点 */
@@ -1191,8 +1146,6 @@ interface EventCardProps {
     title: string;
     subtitleActive: string;
     subtitlePast: string;
-    hintActive: string;
-    hintPast: string;
     isPast: boolean;
     characters: CharacterProfile[];
     recordKey: string;
@@ -1200,25 +1153,29 @@ interface EventCardProps {
     onLongPressDelete: (charId: string) => void;
     /** 选中要删的角色 id（用于显示 ring） */
     pendingDeleteId?: string | null;
-    /** 不使用长按删除的活动可提供自己的页脚说明 */
-    footerNote?: string;
 }
 
 const SpecialEventCardImpl: React.FC<EventCardProps> = ({
     theme, icon, eyebrow, title, subtitleActive, subtitlePast,
-    hintActive, hintPast, isPast, characters, recordKey,
-    onPick, onLongPressDelete, pendingDeleteId, footerNote,
+    isPast, characters, recordKey,
+    onPick, onLongPressDelete, pendingDeleteId,
 }) => {
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    // 长按到点时手指还按着，确认框已经弹出；抬手带出的 click 会落在确认框的遮罩上把它关掉，所以吞掉这一下
     const startLP = useCallback((id: string) => {
-        longPressTimer.current = setTimeout(() => onLongPressDelete(id), 600);
+        longPressTimer.current = setTimeout(() => {
+            longPressTimer.current = null;
+            swallowLiftClick();
+            onLongPressDelete(id);
+        }, 600);
     }, [onLongPressDelete]);
     const endLP = useCallback(() => {
         if (longPressTimer.current) { clearTimeout(longPressTimer.current); longPressTimer.current = null; }
     }, []);
 
     return (
-        <div className="mb-6" style={{ contain: 'layout paint' }}>
+        // 不加 paint：paint 会按外层直角矩形裁掉卡片的彩色投影，圆角外面露出方角
+        <div className="mb-6" style={{ contain: 'layout' }}>
             <div
                 className={`rounded-3xl p-6 text-white relative overflow-hidden ${isPast ? `${theme.pastGradient} shadow-lg` : `${theme.activeGradient} shadow-xl ${theme.activeShadow}`}`}
             >
@@ -1234,14 +1191,11 @@ const SpecialEventCardImpl: React.FC<EventCardProps> = ({
 
                 <div className="relative">
                     <div className="text-3xl mb-2">{icon}</div>
-                    {eyebrow && <div className="text-[10px] tracking-[6px] mb-1 opacity-80">{eyebrow}</div>}
+                    {eyebrow && <div className="text-[10px] font-semibold tracking-[6px] mb-1 opacity-90">{eyebrow}</div>}
                     <h2 className="text-xl font-bold mb-1">{title}</h2>
                     <p className={`${theme.subColor} text-xs mb-4`}>
                         {isPast ? subtitlePast : subtitleActive}
                     </p>
-                    <div className={`text-[10px] ${theme.hintColor} mb-4`}>
-                        {isPast ? hintPast : hintActive}
-                    </div>
 
                     {characters.length === 0 ? (
                         <div className="text-center text-xs text-white/70 py-3">还没有角色</div>
@@ -1277,9 +1231,6 @@ const SpecialEventCardImpl: React.FC<EventCardProps> = ({
                             </div>
                         </div>
                     )}
-                    {characters.length > 0 && (
-                        <p className={`text-[10px] ${theme.helpColor} mt-3 text-center`}>{footerNote || '长按角色可删除记录'}</p>
-                    )}
                 </div>
             </div>
         </div>
@@ -1294,41 +1245,33 @@ const THEME_QIXI: EventCardTheme = {
     pastGradient: 'bg-gradient-to-br from-indigo-900/80 via-blue-800/75 to-violet-600/70',
     activeShadow: 'shadow-indigo-300',
     subColor: 'text-indigo-100/90',
-    hintColor: 'text-blue-100/65',
-    helpColor: 'text-indigo-100/45',
     avatarRing: 'border-indigo-100/40',
     dotColor: 'bg-amber-100/80',
 };
 
 const THEME_LIKE520: EventCardTheme = {
     activeGradient: 'bg-gradient-to-br from-pink-400 via-rose-400 to-amber-300',
-    pastGradient: 'bg-gradient-to-br from-pink-300/70 via-rose-300/70 to-amber-200/70',
+    pastGradient: 'bg-gradient-to-br from-pink-500 via-rose-400 to-amber-400',
     activeShadow: 'shadow-rose-200',
-    subColor: 'text-rose-50/90',
-    hintColor: 'text-rose-100/60',
-    helpColor: 'text-rose-100/40',
+    subColor: 'text-white/90',
     avatarRing: 'border-white/30',
     dotColor: 'bg-white/70',
 };
 
 const THEME_WHITEDAY: EventCardTheme = {
     activeGradient: 'bg-gradient-to-br from-amber-500 via-orange-400 to-yellow-400',
-    pastGradient: 'bg-gradient-to-br from-amber-400/70 via-orange-300/70 to-yellow-300/70',
+    pastGradient: 'bg-gradient-to-br from-amber-600 via-orange-500 to-amber-500',
     activeShadow: 'shadow-amber-200',
-    subColor: 'text-amber-100',
-    hintColor: 'text-amber-200/60',
-    helpColor: 'text-amber-200/40',
+    subColor: 'text-white/90',
     avatarRing: 'border-white/30',
     dotColor: 'bg-white/70',
 };
 
 const THEME_VALENTINE: EventCardTheme = {
     activeGradient: 'bg-gradient-to-br from-pink-500 via-rose-500 to-red-400',
-    pastGradient: 'bg-gradient-to-br from-pink-400/70 via-rose-400/70 to-red-300/70',
+    pastGradient: 'bg-gradient-to-br from-pink-500 via-rose-500 to-red-400',
     activeShadow: 'shadow-pink-200',
-    subColor: 'text-pink-100',
-    hintColor: 'text-pink-200/60',
-    helpColor: 'text-pink-200/40',
+    subColor: 'text-white/90',
     avatarRing: 'border-white/30',
     dotColor: 'bg-white/60',
 };
@@ -1358,6 +1301,20 @@ export const SpecialMomentsApp: React.FC = () => {
     const [qixiChoiceCharId, setQixiChoiceCharId] = useState<string>('');
     const [qixiSessionMode, setQixiSessionMode] = useState<QixiSessionMode>('fresh');
     const [qixiReplaySnapshot, setQixiReplaySnapshot] = useState<QixiReplaySnapshot | null>(null);
+
+    const { requestConfirm, confirmDialog } = useConfirmDialog();
+    // 长按后先高亮被选中的角色，再弹统一确认框；取消时撤掉高亮。
+    // 安卓长按会同时触发计时器和 contextmenu，连弹两次时前一次会被当成取消，
+    // 只有最新一次才能撤高亮，否则高亮没了、松手的 click 会直接进活动
+    const deleteAskSeq = useRef(0);
+    const askDeleteRecord = async (cId: string, setTarget: (id: string | null) => void, title: string, what: string, onDelete: (id: string) => Promise<void>) => {
+        const seq = ++deleteAskSeq.current;
+        setTarget(cId);
+        const name = characters.find(c => c.id === cId)?.name || '';
+        const ok = await requestConfirm({ title, message: `将删除「${name}」的${what}此操作不可撤销。`, confirmText: '删除', variant: 'danger' });
+        if (ok) await onDelete(cId);
+        else if (seq === deleteAskSeq.current) setTarget(null);
+    };
 
     // 一次性算好可见性 / 往期态（避免每帧调日期函数）
     const visibility = useMemo(() => {
@@ -1542,11 +1499,9 @@ export const SpecialMomentsApp: React.FC = () => {
     return (
         <div className="h-full w-full bg-gradient-to-b from-pink-50 via-white to-rose-50 flex flex-col font-light">
             {/* Header */}
-            <div className="border-b border-pink-100 bg-white/80 backdrop-blur-sm shrink-0" style={{ paddingTop: 'var(--safe-top)' }}>
+            <div className="border-b border-pink-100 bg-white/80 backdrop-blur-sm shrink-0" style={{ paddingTop: 'var(--chrome-top)' }}>
                 <div className="h-16 flex items-center justify-between px-4">
-                    <button onClick={closeApp} className="p-2 -ml-2 rounded-full hover:bg-pink-50">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6 text-slate-600"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
-                    </button>
+                    <BackButton onClick={closeApp} className="text-slate-600" />
                     <span className="font-bold text-slate-700">特别时光</span>
                     <div className="w-8" />
                 </div>
@@ -1558,18 +1513,15 @@ export const SpecialMomentsApp: React.FC = () => {
                 <SpecialEventCard
                     theme={THEME_QIXI}
                     icon="✦"
-                    eyebrow="七 月 初 七 · DEMO"
+                    eyebrow="七 月 初 七"
                     title="星月梦境童话"
-                    subtitleActive="2026 七夕 — 掉进上下文夹层，寻找也正在寻找你的 ta"
+                    subtitleActive="2026 七夕 — 掉进上下文夹层，寻找也正在寻找你的 TA"
                     subtitlePast="2026 七夕 — 重温那场星月梦境"
-                    hintActive="选择一位角色，从星月首页直接进入故事"
-                    hintPast="点击角色重温记录"
                     isPast={false}
                     characters={characters}
                     recordKey={QIXI_DEMO_RECORD_KEY}
                     onPick={pickQixiCharacter}
                     onLongPressDelete={() => undefined}
-                    footerNote="UI / CSS / 手写 SVG · 固定坐标星图 · 首次 1 次 LLM 生成记忆星线"
                 />
 
                 {/* 520 */}
@@ -1578,16 +1530,14 @@ export const SpecialMomentsApp: React.FC = () => {
                         theme={THEME_LIKE520}
                         icon="🌸"
                         eyebrow="5 · 2 · 0"
-                        title="如果 ta 变得小小的"
-                        subtitleActive="2026.5.20 — 和 ta 一起度过一个小小的下午"
+                        title="如果 TA 变得小小的"
+                        subtitleActive="2026.5.20 — 和 TA 一起度过一个小小的下午"
                         subtitlePast="2026.5.20 — 重温那个小小的下午"
-                        hintActive="选择一位角色开始"
-                        hintPast="点击角色重温记录"
                         isPast={visibility.like520.past}
                         characters={characters}
                         recordKey={LIKE520_RECORD_KEY}
                         onPick={(id) => { setLike520CharId(id); setShow520Session(true); }}
-                        onLongPressDelete={(id) => setL520DeleteTargetId(id)}
+                        onLongPressDelete={(id) => void askDeleteRecord(id, setL520DeleteTargetId, '删除 520 记录', '520 记录，包括所有相关的聊天消息。', handleL520DeleteRecord)}
                         pendingDeleteId={l520DeleteTargetId}
                     />
                 )}
@@ -1598,15 +1548,13 @@ export const SpecialMomentsApp: React.FC = () => {
                         theme={THEME_WHITEDAY}
                         icon="🍫"
                         title="白色情人节特别活动"
-                        subtitleActive="2026 White Day — 和 ta 一起 DIY 一块专属巧克力"
+                        subtitleActive="2026 White Day — 和 TA 一起 DIY 一块专属巧克力"
                         subtitlePast="2026.3.14 — 重温你们的专属巧克力"
-                        hintActive="选择一位角色开始"
-                        hintPast="点击角色查看记录或重新制作"
                         isPast={visibility.whiteday.past}
                         characters={characters}
                         recordKey={WHITEDAY_RECORD_KEY}
                         onPick={(id) => { setWhiteDayCharId(id); setShowWhiteDaySession(true); }}
-                        onLongPressDelete={(id) => setWdDeleteTargetId(id)}
+                        onLongPressDelete={(id) => void askDeleteRecord(id, setWdDeleteTargetId, '删除白色情人节记录', '白色情人节记录。', handleWdDeleteRecord)}
                         pendingDeleteId={wdDeleteTargetId}
                     />
                 )}
@@ -1617,15 +1565,13 @@ export const SpecialMomentsApp: React.FC = () => {
                         theme={THEME_VALENTINE}
                         icon="💝"
                         title="情人节特别推送"
-                        subtitleActive="2026 Valentine's Day — 听听 ta 想对你说什么"
-                        subtitlePast="2026.2.14 — 重温那天 ta 说的话"
-                        hintActive="选择一位角色开始"
-                        hintPast="点击角色重播或重新生成"
+                        subtitleActive="2026 Valentine's Day — 听听 TA 想对你说什么"
+                        subtitlePast="2026.2.14 — 重温那天 TA 说的话"
                         isPast={visibility.valentine.past}
                         characters={characters}
                         recordKey={VALENTINE_RECORD_KEY}
                         onPick={(id) => { setSelectedCharId(id); setShowSession(true); }}
-                        onLongPressDelete={(id) => setDeleteTargetId(id)}
+                        onLongPressDelete={(id) => void askDeleteRecord(id, setDeleteTargetId, '删除情人节记录', '情人节记录，包括存储的回忆和对应的聊天消息。', handleDeleteRecord)}
                         pendingDeleteId={deleteTargetId}
                     />
                 )}
@@ -1640,38 +1586,7 @@ export const SpecialMomentsApp: React.FC = () => {
                 />
             )}
 
-            {/* 520 删除确认弹窗 */}
-            {l520DeleteTargetId && (
-                <ConfirmDeleteModal
-                    title="删除 520 记录"
-                    charName={characters.find(c => c.id === l520DeleteTargetId)?.name || ''}
-                    note="将删除该角色的 520 记录，包括所有相关的聊天消息。此操作不可撤销。"
-                    onCancel={() => setL520DeleteTargetId(null)}
-                    onConfirm={() => handleL520DeleteRecord(l520DeleteTargetId)}
-                />
-            )}
-
-            {/* 白色情人节删除确认弹窗 */}
-            {wdDeleteTargetId && (
-                <ConfirmDeleteModal
-                    title="删除白色情人节记录"
-                    charName={characters.find(c => c.id === wdDeleteTargetId)?.name || ''}
-                    note="将删除该角色的白色情人节记录。此操作不可撤销。"
-                    onCancel={() => setWdDeleteTargetId(null)}
-                    onConfirm={() => handleWdDeleteRecord(wdDeleteTargetId)}
-                />
-            )}
-
-            {/* 情人节删除确认弹窗 */}
-            {deleteTargetId && (
-                <ConfirmDeleteModal
-                    title="删除情人节记录"
-                    charName={characters.find(c => c.id === deleteTargetId)?.name || ''}
-                    note="将删除该角色的情人节记录，包括存储的回忆和对应的聊天消息。此操作不可撤销。"
-                    onCancel={() => setDeleteTargetId(null)}
-                    onConfirm={() => handleDeleteRecord(deleteTargetId)}
-                />
-            )}
+            {confirmDialog}
         </div>
     );
 };
@@ -1682,7 +1597,7 @@ export const QixiReplayChoiceModal: React.FC<{
     onFresh: () => void;
     onCancel: () => void;
 }> = ({ charName, onReplay, onFresh, onCancel }) => (
-    <div className="qixi-replay-modal">
+    <div className="qixi-replay-modal" data-statusbar-tone="light">
         <button type="button" aria-label="关闭" className="qixi-replay-modal__scrim" onClick={onCancel} />
         <div className="qixi-replay-modal__panel">
             <div className="qixi-replay-modal__orbit" /><div className="qixi-replay-modal__glow" />
@@ -1699,34 +1614,6 @@ export const QixiReplayChoiceModal: React.FC<{
                     </button>
                 </div>
                 <button type="button" onClick={onCancel} className="qixi-replay-modal__cancel">暂时不进入</button>
-            </div>
-        </div>
-    </div>
-);
-
-// ============================================================
-// 共享：删除确认弹窗
-// ============================================================
-const ConfirmDeleteModal: React.FC<{
-    title: string;
-    charName: string;
-    note: string;
-    onCancel: () => void;
-    onConfirm: () => void;
-}> = ({ title, charName, note, onCancel, onConfirm }) => (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-6 animate-fade-in">
-        <div className="absolute inset-0 bg-black/50" onClick={onCancel} />
-        <div className="relative bg-white rounded-3xl p-6 max-w-xs w-full shadow-2xl">
-            <div className="text-center mb-4">
-                <div className="text-3xl mb-2">🗑️</div>
-                <h3 className="font-bold text-slate-700 text-base">{title}</h3>
-                <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-                    将删除 <span className="font-bold text-slate-600">{charName}</span> 的记录。{note}
-                </p>
-            </div>
-            <div className="flex gap-3">
-                <button onClick={onCancel} className="flex-1 py-2.5 bg-slate-100 text-slate-500 font-bold rounded-xl active:scale-95 transition-transform text-sm">取消</button>
-                <button onClick={onConfirm} className="flex-1 py-2.5 bg-red-500 text-white font-bold rounded-xl active:scale-95 transition-transform text-sm">确认删除</button>
             </div>
         </div>
     </div>
