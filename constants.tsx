@@ -38,10 +38,8 @@ import {
   Planet,
   Wrench,
   HouseLine,
-  Feather,
-  ArrowsLeftRight,
-  DiceFive,
   Leaf,
+  Feather,
 } from '@phosphor-icons/react';
 
 // SVG 图标库 - Phosphor Icons
@@ -64,7 +62,6 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   Study: ({ className }) => <Books className={className} weight="regular" />,
   FAQ: ({ className }) => <Question className={className} weight="regular" />,
   Game: ({ className }) => <GameController className={className} weight="regular" />,
-  GameHub: ({ className }) => <DiceFive className={className} weight="regular" />,
   Worldbook: ({ className }) => <Globe className={className} weight="regular" />,
   Novel: ({ className }) => <PenNib className={className} weight="regular" />,
   Bank: ({ className }) => <PiggyBank className={className} weight="regular" />,
@@ -85,9 +82,9 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   VRWorld: ({ className }) => <Planet className={className} weight="regular" />,
   CharCreatorDev: ({ className }) => <Wrench className={className} weight="regular" />,
   WorldHome: ({ className }) => <HouseLine className={className} weight="regular" />,
+  LifeRecord: ({ className }) => <Leaf className={className} weight="regular" />,
   Fanwai: ({ className }) => <Feather className={className} weight="regular" />,
   Weread: ({ className }) => <Books className={className} weight="regular" />,
-  LifeRecord: ({ className }) => <Leaf className={className} weight="regular" />,
 };
 
 export const INSTALLED_APPS: AppConfig[] = [
@@ -134,7 +131,6 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.SpecialMoments, name: '特别时光', icon: 'SpecialMoments', color: 'pink' },
   { id: AppID.Music, name: '音乐', icon: 'Music', color: 'rose' },
   { id: AppID.CharCreatorDev, name: '捏脸·开发', icon: 'CharCreatorDev', color: 'amber' }, // 仅开发模式显示（Launcher 过滤）
-  // { id: AppID.Weread, name: '微信读书', icon: 'Weread', color: 'green' }, // Hidden（代码保留，取消注释即恢复）
   // { id: AppID.QQBridge, name: 'QQ 桥', icon: 'QQBridge', color: 'sky' }, // Hidden temporarily
 ];
 
@@ -158,58 +154,3 @@ export const HIDDEN_APP_NAMES: Partial<Record<AppID, string>> = {
 };
 
 export const DOCK_APPS = [AppID.Chat, AppID.GroupChat, AppID.Social, AppID.Settings];
-
-// ===== 反查手机 · 角色「反查倾向」性格映射 =====
-// 从角色人设(systemPrompt)中的关键词推导「反查倾向」，决定角色多主动发起反查手机、
-// 拒绝后多闹腾、总结卡片的篇幅。纯本地关键词匹配，不给 LLM 额外开销。
-
-/** 反查倾向等级 */
-export type ReverseProclivity = 'high' | 'medium' | 'low' | 'none';
-
-/** 反查倾向映射配置：命中关键词 → 加成（分）。分数越高越爱查手机/越爱闹腾。 */
-export const REVERSE_PROCLIVITY_KEYWORDS: {
-    /** 命中后加多少分（正=更爱查，负=更不爱查） */
-    score: number;
-    /** 命中的关键词（对 systemPrompt 做包含匹配） */
-    words: string[];
-}[] = [
-    // 高频主动发起（查手机狂魔/控制欲强/粘人）
-    { score: 3, words: ['查手机', '偷看', '控制欲', '占有欲', '爱吃醋', '吃醋', '粘人', '黏人', '多疑', '疑心', '爱翻手机', '八卦'] },
-    { score: 2, words: ['傲娇', '傲娇系', '别扭', '嘴硬', '小气', '嫉妒', '敏感', '小心眼'] },
-    // 中性（略倾向）
-    { score: 1, words: ['好奇', '爱凑热闹', '活跃', '自来熟', '直率', '敢爱敢恨'] },
-    // 低频/不主动（温和/内向/克制）
-    { score: -3, words: ['内向', '害羞', '腼腆', '温和', '温柔', '佛系', '沉稳', '克制', '尊重隐私'] },
-    { score: -2, words: ['安静', '话少', '高冷', '清冷', '疏离', '不主动'] },
-];
-
-/** 把 systemPrompt 文本换算成反查倾向等级 */
-export function resolveReverseProclivity(systemPrompt?: string): ReverseProclivity {
-    const text = (systemPrompt || '').toLowerCase();
-    if (!text) return 'medium';
-    let score = 0;
-    for (const group of REVERSE_PROCLIVITY_KEYWORDS) {
-        for (const w of group.words) {
-            if (text.includes(w.toLowerCase())) score += group.score;
-        }
-    }
-    if (score >= 3) return 'high';
-    if (score >= 1) return 'medium';
-    if (score <= -2) return 'low';
-    return 'medium';
-}
-
-/** 反查倾向等级 → 主动发起频率（每 N 秒最小间隔 / 概率权重，实施时由触发逻辑使用） */
-export const REVERSE_PROCLIVITY_TUNE: Record<ReverseProclivity, {
-    /** 主动发起的相对权重（越大越频繁） */
-    weight: number;
-    /** 拒绝后意见弹窗条数上限（max 3） */
-    maxRejectPopups: number;
-    /** 总结卡片字数倾向 */
-    summaryVerbosity: 'short' | 'medium' | 'long';
-}> = {
-    high:   { weight: 3, maxRejectPopups: 3, summaryVerbosity: 'long' },
-    medium: { weight: 2, maxRejectPopups: 2, summaryVerbosity: 'medium' },
-    low:    { weight: 1, maxRejectPopups: 1, summaryVerbosity: 'short' },
-    none:   { weight: 0, maxRejectPopups: 0, summaryVerbosity: 'short' },
-};

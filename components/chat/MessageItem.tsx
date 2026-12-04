@@ -1,68 +1,91 @@
+import ContractCardMessage from './ContractCardMessage';
+import { renderContent } from './renderChatText';
+import { ChatLocationPin } from './ChatLocationPin';
+import { SullyHelpCard } from './SullyHelpCard';
+import { BUILTIN_SULLY_ID } from '../../utils/sullyIdentity';
 import { avatarDecorationImageStyle, isAnniversaryFrame } from '../../utils/anniversaryGifts';
 
 
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import ChatSendProgress from './ChatSendProgress';
+import ChatAvatarTimestamp, { AVATAR_TIMESTAMP_HEIGHT, ChatDayDivider } from './ChatAvatarTimestamp';
+import GroupTopicDate from './GroupTopicDate';
+import type { ChatSendPhase } from '../../utils/chatSendProgress';
 import { createPortal } from 'react-dom';
-import { Message, ChatTheme, OfflineConfig, LetterRecord, LetterPaperThemeId } from '../../types';
-import { resolveBubbleCornerRadii, shouldHideBubbleTail } from '../../utils/bubbleAppearance';
-import { HTML_TYPE_LABELS } from '../../utils/fanwai/formatDetector';
-// SAR 设施卡：钓鱼卖出回执（上游新增，按需加载）
 const AivenFishSaleReceipt = React.lazy(() => import('../../apps/vrWorld/AivenFishSaleReceipt').then(module => ({ default: module.AivenFishSaleReceipt })));
+import { Message, ChatTheme, type OSTheme } from '../../types';
 import { phoneFieldToText } from '../../utils/phoneEvidence';
 import { tryParseLifeSimResetCard } from '../../utils/lifeSimChatCard';
-import { detectOfflineFormatBreak, parseOfflineMessage, describeOfflineClock } from '../../utils/offlineMode/offlineParser';
-import { stripPhoneHolderMarker } from '../../utils/offlineMode/phoneHolder';
-import { normalizeOfflineConfig, isChineseText } from '../../utils/offlineMode/offlineSettings';
 import { VALID_INTERJECTION_TAGS, cleanVoiceMarkupForDisplay } from '../../utils/minimaxTts';
 import { stripFishCuesForDisplay } from '../../utils/fishAudioTts';
 import { formatStatCount } from '../../utils/videoParser';
+import { buildXhsNoteLink } from '../../utils/xhsNoteLink';
 import { trackEvent } from '../../utils/analytics';
-import ChatAvatarTimestamp, { AVATAR_TIMESTAMP_HEIGHT, ChatDayDivider } from './ChatAvatarTimestamp';
+import { resolveBubbleCornerRadii, shouldHideBubbleTail } from '../../utils/bubbleAppearance';
 import { formatChatTimeDivider, formatChatTimestamp } from '../../utils/chatMessageGrouping';
-import { dataUrlToBlob, isImageValue, useBlobRefUrl } from '../../utils/blobRef';
 import { isReducedBlurActive } from '../../utils/blurPolicy';
+import { isImageValue, useBlobRefUrl } from '../../utils/blobRef';
 import { buildReplySnapshotContent } from '../../utils/applyAssistantPostProcessing';
 import { stripLeakedSourceTags } from '../../utils/sanitize';
-import { fetchBlobForShare, shareOrDownloadBlob } from '../../utils/shareExport';
-import { getPaperTheme } from '../../utils/letter/paperThemes';
-import LetterEnvelope from '../letter/LetterEnvelope';
-import LetterReplyView from '../letter/LetterReplyView';
+import TokenImg from '../os/TokenImg';
+import EmojiImage from './EmojiImage';
 import ChatImage from './ChatImage';
-import { ChatTranslationText } from './ChatSubtitleLayer';
 import { SARSpeechSwitch } from '../sar/SARSpeechSwitch';
 import McdCard from './McdCard';
 import HtmlCard from './HtmlCard';
 import LuckinCard from './LuckinCard';
 import LuckinCheckoutCard from './LuckinCheckoutCard';
-import LocationMapThumb from './LocationMapThumb';
-import GameReplayCard from '../games/GameReplayCard';
 import QixiEventCardView from './QixiEventCard';
-import TokenImg from '../os/TokenImg';
 
 import {SERIF, resolveThinkingChainStyle, type ThinkingChainStyleId, type ThinkingChainStyleSpec} from '../../utils/psycheAppearance';
 export {THINKING_CHAIN_PRESETS,resolveThinkingChainStyle} from '../../utils/psycheAppearance';
 export type {ThinkingChainStyleId,ThinkingChainStyleSpec} from '../../utils/psycheAppearance';
 import {ChatCardSurface} from './ChatCardSurface';
 import {FriendFeedNote} from './FriendFeedNote';
+import { ChatTranslationText } from './ChatSubtitleLayer';
+import type { ChatTranslationStyle } from '../../utils/chatTranslationStyle';
 import FriendFeedShareCard from './FriendFeedShareCard';
+import LetterEnvelope from '../letter/LetterEnvelope';
+import LetterReplyView from '../letter/LetterReplyView';
+import LocationMapThumb from './LocationMapThumb';
+import GameReplayCard from '../games/GameReplayCard';
 import ThinkingActionsMenu from './ThinkingActionsMenu';
 import { readThinkingTranslation, thinkingTranslationPairs, type ThinkingTranslation } from '../../utils/thinkingTranslation';
 
-// 渲染层剥离"发照片触发段"：角色文本里 `图片- 描述`/`图片：描述` 这类动作段只用于触发生图，
-// 不显示给用户（生图触发读的是消息原始 content，不受此处影响）。仅剥离发照片动作，不影响正常文字与 HTML 卡片。
-function stripImageGenMarkers(text: string): string {
-    if (!text) return text;
-    return text
-        // 独占一行的触发（图片- xxx / 图片：xxx / （图片- xxx）），整行删除（可带行内修饰如 ~、*）
-        .replace(/^[ \t]*[*~]?[（(]?图片\s*[-－—:：]\s*[^\n）)]*[）)]?[*~]?[ \t]*$/gm, '')
-        // 行内夹带且用破折号分隔的触发（如 "给你看这个~图片- 海边"），仅删该段、保正文
-        .replace(/图片\s*[-－—][^\n，。！？!?；;]*/g, '')
-        // 行首引导语后紧跟破折号触发的整行（如 "来，图片- xxx"）
-        .replace(/^[ \t]*(来|看|给你|你瞧|给你看|发你)[，,]?\s*图片[-－—][^\n]*$/gm, '')
-        // 清理剥离后残留的行尾波浪号
-        .replace(/\s*[~～]+[ \t]*$/gm, '');
-}
+// ─── 视频气泡：本地播放原片（从不播放压缩副本），带时长角标 ───
+// 宽高比取自消息写入时的元数据：视频还没有 poster，不先定尺寸的话，加载那一刻
+// 会把整个聊天列表顶一下，正好和"贴底校正"打架。
+const formatVideoDuration = (seconds?: number): string => {
+    const total = Math.max(0, Math.round(Number(seconds) || 0));
+    const minutes = Math.floor(total / 60);
+    const rest = total % 60;
+    return `${minutes}:${String(rest).padStart(2, '0')}`;
+};
+
+const VideoBubble: React.FC<{ value: string; metadata?: any; className?: string }> = ({ value, metadata, className }) => {
+    const url = useBlobRefUrl(value);
+    const meta = metadata?.video || {};
+    const width = Number(meta.width) || 0;
+    const height = Number(meta.height) || 0;
+    const ratio = width > 0 && height > 0 ? width / height : 16 / 9;
+    return (
+        <div className={`relative overflow-hidden rounded-2xl bg-black ${className || ''}`} style={{ width: 220, aspectRatio: String(ratio) }}>
+            {url ? (
+                <video src={url} controls playsInline preload="metadata" className="w-full h-full object-cover" />
+            ) : (
+                <div className="w-full h-full flex items-center justify-center text-slate-300 text-xs">视频加载中…</div>
+            )}
+            {Number(meta.duration) > 0 && (
+                <span className="pointer-events-none absolute bottom-1.5 right-2 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-white/90">
+                    {formatVideoDuration(meta.duration)}
+                </span>
+            )}
+        </div>
+    );
+};
+
+
 // 心象卡片的「破格」装饰：溢出卡片边框的风格化元素。
 // 必须渲染在卡片（overflow-hidden）的兄弟层、且父容器 relative + 不裁剪，才能真的探出边框。
 // 被 ThinkingChainBlock 与设置弹窗的 StylePreview 共用；compact 用于迷你预览缩小尺寸。
@@ -516,6 +539,12 @@ export const ThinkingChainBlock: React.FC<{
 };
 
 // --- Forward Card with expand/collapse ---
+const renderChatOverlayPortal = (node: React.ReactNode, anchorEl: HTMLElement | null) => {
+    if (typeof document === 'undefined') return node;
+    const mountTarget = anchorEl?.closest('.home-phone-screen') || document.body;
+    return createPortal(node, mountTarget);
+};
+
 const ForwardCard: React.FC<{
     forwardData: any;
     commonLayout: (content: React.ReactNode) => JSX.Element;
@@ -523,6 +552,7 @@ const ForwardCard: React.FC<{
     selectionMode: boolean;
 }> = ({ forwardData, commonLayout, selectionMode }) => {
     const [expanded, setExpanded] = useState(false);
+    const cardRef = useRef<HTMLDivElement | null>(null);
 
     const handleCardClick = (e: React.MouseEvent) => {
         if (selectionMode) return;
@@ -530,12 +560,12 @@ const ForwardCard: React.FC<{
         setExpanded(true);
     };
 
-    const formatTime = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    const formatTime = formatChatTimestamp;
 
     return (
         <>
             {commonLayout(
-                <div className="w-64 bg-white rounded-2xl overflow-hidden shadow-sm border border-slate-100 active:scale-[0.98] transition-transform cursor-pointer" onClick={handleCardClick}>
+                <div ref={cardRef} className="sully-chat-card-face w-64 bg-white rounded-2xl overflow-hidden shadow-sm border border-slate-100 active:scale-[0.98] transition-transform cursor-pointer" onClick={handleCardClick}>
                     <div className="px-4 pt-3 pb-2 border-b border-slate-50">
                         <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4 text-primary"><path strokeLinecap="round" strokeLinejoin="round" d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.129.166 2.27.293 3.423.379.35.026.67.21.865.501L12 21l2.755-4.133a1.14 1.14 0 0 1 .865-.501 48.172 48.172 0 0 0 3.423-.379c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z" /></svg>
@@ -555,8 +585,8 @@ const ForwardCard: React.FC<{
             )}
 
             {/* Expanded Full-screen Overlay */}
-            {expanded && (
-                <div className="fixed inset-0 z-[100] bg-slate-50 flex flex-col animate-fade-in" style={{ paddingBottom: 'var(--safe-bottom)' }} onClick={(e) => e.stopPropagation()}>
+            {expanded && renderChatOverlayPortal(
+                <div className="fixed inset-0 z-[100] bg-slate-50 text-slate-800 flex flex-col animate-fade-in" style={{ paddingBottom: 'var(--safe-bottom)' }} onClick={(e) => e.stopPropagation()}>
                     {/* Header */}
                     <div className="pt-[calc(var(--safe-top)+0.75rem)] pb-3 px-4 bg-white border-b border-slate-100 shrink-0 flex items-center gap-3">
                         <button onClick={() => setExpanded(false)} className="p-2 -ml-2 rounded-full hover:bg-slate-100 text-slate-600">
@@ -579,7 +609,7 @@ const ForwardCard: React.FC<{
                                         <div className="text-[10px] text-slate-400 mb-1 px-1">{senderName} {msg.timestamp ? formatTime(msg.timestamp) : ''}</div>
                                         <div className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap break-normal [overflow-wrap:anywhere] ${isUser ? 'bg-primary text-white rounded-br-sm' : 'bg-white text-slate-700 rounded-bl-sm shadow-sm border border-slate-100'}`}>
                                             {msg.type === 'image' ? (msg.content ? <TokenImg value={msg.content} className="max-w-[200px] rounded-xl" /> : <span className="italic opacity-60">[图片已丢失]</span>) :
-                                             msg.type === 'emoji' ? (msg.content ? <TokenImg value={msg.content} className="max-w-[100px]" /> : <span className="italic opacity-60">[表情已丢失]</span>) :
+                                             msg.type === 'emoji' ? (msg.content ? <EmojiImage value={msg.content} className="max-w-[100px]" /> : <span className="italic opacity-60">[表情已丢失]</span>) :
                                              msg.content}
                                         </div>
                                     </div>
@@ -587,41 +617,10 @@ const ForwardCard: React.FC<{
                             );
                         })}
                     </div>
-                </div>
+                </div>,
+                cardRef.current
             )}
         </>
-    );
-};
-
-// ─── 视频气泡：本地播放原片（从不播放压缩副本），带时长角标 ───
-// 宽高比取自消息写入时的元数据：视频还没有 poster，不先定尺寸的话，加载那一刻
-// 会把整个聊天列表顶一下，正好和"贴底校正"打架。
-const formatVideoDuration = (seconds?: number): string => {
-    const total = Math.max(0, Math.round(Number(seconds) || 0));
-    const minutes = Math.floor(total / 60);
-    const rest = total % 60;
-    return `${minutes}:${String(rest).padStart(2, '0')}`;
-};
-
-const VideoBubble: React.FC<{ value: string; metadata?: any; className?: string }> = ({ value, metadata, className }) => {
-    const url = useBlobRefUrl(value);
-    const meta = metadata?.video || {};
-    const width = Number(meta.width) || 0;
-    const height = Number(meta.height) || 0;
-    const ratio = width > 0 && height > 0 ? width / height : 16 / 9;
-    return (
-        <div className={`relative overflow-hidden rounded-2xl bg-black ${className || ''}`} style={{ width: 220, aspectRatio: String(ratio) }}>
-            {url ? (
-                <video src={url} controls playsInline preload="metadata" className="w-full h-full object-cover" />
-            ) : (
-                <div className="w-full h-full flex items-center justify-center text-slate-300 text-xs">视频加载中…</div>
-            )}
-            {Number(meta.duration) > 0 && (
-                <span className="pointer-events-none absolute bottom-1.5 right-2 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-white/90">
-                    {formatVideoDuration(meta.duration)}
-                </span>
-            )}
-        </div>
     );
 };
 
@@ -641,10 +640,14 @@ const SullyPayMark: React.FC<{ className?: string }> = ({ className }) => (
 
 // ─── 生活记录代记卡（角色 [[LIFE:...]] 落库后插入；用户可确认 / 否决）───
 const LIFE_CARD_STYLE: Record<string, { icon: string; ring: string; bg: string; label: string }> = {
+    diet: { icon: '🥗', ring: '#86efac', bg: 'linear-gradient(135deg,#f0fdf4 0%,#dcfce7 100%)', label: '饮食' },
+    water: { icon: '💧', ring: '#7dd3fc', bg: 'linear-gradient(135deg,#f0f9ff 0%,#e0f2fe 100%)', label: '饮水' },
+    sleep: { icon: '💤', ring: '#a5b4fc', bg: 'linear-gradient(135deg,#eef2ff 0%,#e0e7ff 100%)', label: '睡眠' },
     period: { icon: '🌙', ring: '#fda4af', bg: 'linear-gradient(135deg,#fff1f2 0%,#ffe4e6 100%)', label: '生理期' },
-    med: { icon: '💊', ring: '#7dd3fc', bg: 'linear-gradient(135deg,#f0f9ff 0%,#e0f2fe 100%)', label: '药盒' },
+    med: { icon: '💊', ring: '#5eead4', bg: 'linear-gradient(135deg,#f0fdfa 0%,#ccfbf1 100%)', label: '药盒' },
     expense: { icon: '🧾', ring: '#fcd34d', bg: 'linear-gradient(135deg,#fffbeb 0%,#fef3c7 100%)', label: '记账' },
     exercise: { icon: '🏃', ring: '#6ee7b7', bg: 'linear-gradient(135deg,#ecfdf5 0%,#d1fae5 100%)', label: '锻炼' },
+    custom: { icon: '✦', ring: '#d8b4fe', bg: 'linear-gradient(135deg,#faf5ff 0%,#f3e8ff 100%)', label: '日常' },
 };
 
 const LifeRecordCard: React.FC<{
@@ -666,7 +669,7 @@ const LifeRecordCard: React.FC<{
     })();
 
     return commonLayout(
-        <div className="w-64 rounded-2xl overflow-hidden shadow-sm border border-white/70" style={{ background: style.bg }}>
+        <div className="sully-chat-card-face w-64 rounded-2xl overflow-hidden shadow-sm border border-white/70" style={{ background: style.bg }}>
             <div className="px-3.5 pt-3 pb-2.5">
                 <div className="flex items-center gap-2.5">
                     <div className="shrink-0 w-9 h-9 rounded-full bg-white/80 flex items-center justify-center text-lg shadow-sm"
@@ -701,13 +704,13 @@ const LifeRecordCard: React.FC<{
                 ) : canResolve ? (
                     <div className="mt-2.5 flex gap-2">
                         <button
-                            onClick={(e) => { e.stopPropagation(); onResolveLifeRecord?.(m, 'confirmed'); trackEvent('处理角色代记的生活记录', { result: 'confirmed' }); }}
+                            onClick={(e) => { e.stopPropagation(); onResolveLifeRecord?.(m, 'confirmed'); }}
                             className="flex-1 py-1.5 rounded-xl bg-white/85 text-emerald-600 text-[11px] font-bold shadow-sm active:scale-95 transition-transform"
                         >
                             ✓ 确认
                         </button>
                         <button
-                            onClick={(e) => { e.stopPropagation(); onResolveLifeRecord?.(m, 'rejected'); trackEvent('处理角色代记的生活记录', { result: 'rejected' }); }}
+                            onClick={(e) => { e.stopPropagation(); onResolveLifeRecord?.(m, 'rejected'); }}
                             className="flex-1 py-1.5 rounded-xl bg-white/60 text-slate-500 text-[11px] font-bold shadow-sm active:scale-95 transition-transform"
                         >
                             ✗ 否决
@@ -762,7 +765,7 @@ const TransferCard: React.FC<{
                         {actor}{accepted ? '已收款' : '退回了转账'}
                     </div>
                     {amount !== undefined && (
-                        <div className="sully-chat-transfer-amount text-[10px] text-slate-400">₩ {amount}</div>
+                        <div className="sully-chat-transfer-amount text-[10px] text-slate-400">¥ {amount}</div>
                     )}
                 </div>
             </div>
@@ -796,7 +799,7 @@ const TransferCard: React.FC<{
                         <div className="sully-chat-transfer-icon p-2 bg-white/20 rounded-full"><SullyPayMark className="w-5 h-5" /></div>
                         <span className="sully-chat-transfer-brand font-medium text-white/90">Sully Pay</span>
                     </div>
-                    <div className="sully-chat-transfer-amount text-2xl font-bold tracking-tight mb-1">₩ {amount}</div>
+                    <div className="sully-chat-transfer-amount text-2xl font-bold tracking-tight mb-1">¥ {amount}</div>
                     {note ? (
                         <div className="sully-chat-transfer-note text-[11px] text-white/80 truncate mb-0.5">{note}</div>
                     ) : null}
@@ -810,26 +813,27 @@ const TransferCard: React.FC<{
             )}
 
             {open && (
-                <div className="sully-chat-transfer-overlay fixed inset-0 z-[100] bg-black/40 backdrop-blur-sm flex items-center justify-center p-6 animate-fade-in" onClick={(e) => { e.stopPropagation(); setOpen(false); }}>
+                <div className="sully-chat-transfer-overlay fixed inset-0 z-[100] bg-black/40 flex items-center justify-center p-6 animate-fade-in" onClick={(e) => { e.stopPropagation(); setOpen(false); }}>
                     <div
-                        className="sully-chat-transfer-dialog w-full max-w-[320px] bg-white rounded-3xl overflow-hidden shadow-2xl"
+                        className="sully-chat-transfer-dialog w-full max-w-[320px] bg-white text-slate-800 rounded-3xl overflow-hidden shadow-2xl"
+                        role="dialog" aria-modal="true" aria-label="转账详情"
                         onClick={(e) => e.stopPropagation()}
                     >
                         {/* 顶部金额区 */}
-                        <div className="bg-gradient-to-br from-amber-400 to-orange-500 px-6 pt-7 pb-8 text-white relative overflow-hidden">
+                        <div className="sully-chat-transfer-detail-header bg-gradient-to-br from-amber-400 to-orange-500 px-6 pt-7 pb-8 text-white relative overflow-hidden">
                             <div className="absolute -top-4 -right-4 opacity-15"><SullyPayMark className="w-28 h-28" /></div>
                             <div className="flex items-center gap-2 mb-5">
                                 <div className="p-1.5 bg-white/20 rounded-full"><SullyPayMark className="w-4 h-4" /></div>
                                 <span className="text-sm font-medium text-white/90">Sully Pay 转账</span>
                             </div>
                             <div className="text-[11px] text-white/70 mb-1">{isUser ? `你向${charName}转账` : `${charName}向你转账`}</div>
-                            <div className="text-4xl font-bold tracking-tight">₩ {amount}</div>
+                            <div className="sully-chat-transfer-detail-amount text-4xl font-bold tracking-tight">¥ {amount}</div>
                         </div>
 
                         {/* 详情区 */}
-                        <div className="px-6 py-5 space-y-3.5">
+                        <div className="sully-chat-transfer-detail-body px-6 py-5 space-y-3.5">
                             {note && (
-                                <div className="bg-slate-50 rounded-xl px-3.5 py-2.5">
+                                <div className="sully-chat-transfer-detail-note bg-slate-50 rounded-xl px-3.5 py-2.5">
                                     <div className="text-[10px] text-slate-400 mb-0.5">转账留言</div>
                                     <div className="text-sm text-slate-700 break-words">{note}</div>
                                 </div>
@@ -882,6 +886,7 @@ const TransferCard: React.FC<{
 
 const Like520ChatCard: React.FC<{ data: any }> = ({ data }) => {
     const [open, setOpen] = useState(false);
+    const cardRef = useRef<HTMLDivElement | null>(null);
     const stop = (e: React.MouseEvent | React.TouchEvent) => e.stopPropagation();
     const dateStr = (() => {
         try {
@@ -894,6 +899,7 @@ const Like520ChatCard: React.FC<{ data: any }> = ({ data }) => {
         <>
             {/* 拍立得 / 复古剪贴本：照片 + 胶带 + 手写感落款 */}
             <div
+                ref={cardRef}
                 onClick={() => setOpen(true)}
                 style={{
                     width: 256,
@@ -1015,8 +1021,9 @@ const Like520ChatCard: React.FC<{ data: any }> = ({ data }) => {
                 </div>
             </div>
 
-            {open && (
+            {open && renderChatOverlayPortal(
                 <div
+                    className="fixed"
                     onClick={() => setOpen(false)}
                     style={{
                         position: 'fixed', inset: 0, zIndex: 9999,
@@ -1093,7 +1100,8 @@ const Like520ChatCard: React.FC<{ data: any }> = ({ data }) => {
                             </div>
                         </div>
                     </div>
-                </div>
+                </div>,
+                cardRef.current
             )}
         </>
     );
@@ -1105,7 +1113,7 @@ const LifeSimResetCardView: React.FC<{ card: any }> = ({ card }) => {
 
     return (
         <div
-            className="w-72 overflow-hidden"
+            className="sully-chat-card-face w-72 overflow-hidden"
             style={{
                 border: '2px solid #8f674a',
                 borderRadius: 2,
@@ -1121,7 +1129,7 @@ const LifeSimResetCardView: React.FC<{ card: any }> = ({ card }) => {
                 }}
             >
                 {parsed.charAvatar ? (
-                    <TokenImg value={parsed.charAvatar} className="w-8 h-8 object-cover shrink-0" style={{ borderRadius: 2, border: '2px solid rgba(255,255,255,0.25)' }} alt="" />
+                    <TokenImg value={parsed.charAvatar} className="w-8 h-8 object-cover shrink-0" style={{ borderRadius: 2, border: '2px solid rgba(255,255,255,0.25)' }} />
                 ) : (
                     <div className="w-8 h-8 flex items-center justify-center text-white text-sm font-bold shrink-0" style={{ borderRadius: 2, background: 'linear-gradient(135deg, #b86c3d, #d39b62)' }}>
                         {parsed.charName?.[0] || '?'}
@@ -1203,9 +1211,9 @@ interface MessageItemProps {
     isLastInGroup: boolean;
     activeTheme: ChatTheme;
     charAvatar: string;
-    charName: string;
-    /** 点击角色头像打开角色名片（上游 3.6 起的交互） */
     onOpenCharacterProfile?: () => void;
+    charName: string;
+    locationPinCharId?: string;
     userAvatar: string;
     /** 当前窗口里的最后一条消息；最新图片需要立即解码，避免移动端懒加载卡在滚动容器底部。 */
     isLatestMessage?: boolean;
@@ -1216,18 +1224,13 @@ interface MessageItemProps {
     selectionMode: boolean;
     isSelected: boolean;
     onToggleSelect: (id: number) => void;
-    /** 协作文档文件卡片：点击打开（可选；不传则卡片仅展示不可打开） */
-    onOpenCollaborationFile?: (m: Message) => Promise<void>;
-    openingCollaborationFile?: boolean;
     /** 思维链卡片在多选模式下有独立勾选框，与 isSelected 分开。 */
     isThinkingSelected?: boolean;
     onToggleThinkingSelect?: (id: number) => void;
     // Translation (AI messages only, bilingual content parsed from %%BILINGUAL%%)
     translationEnabled?: boolean;
-    /** 「直接展开」模式：原文与译文同时显示（按角色保存，见 chat_translate_expanded_*） */
     translationExpanded?: boolean;
-    /** 翻译呈现方式：气泡内追加（默认）或外挂字幕 */
-    translationStyle?: 'bubble' | 'subtitle';
+    translationStyle?: ChatTranslationStyle;
     isShowingTarget?: boolean;
     onTranslateToggle?: (msgId: number) => void;
     // Voice TTS
@@ -1242,10 +1245,16 @@ interface MessageItemProps {
     bubbleVariant?: 'modern' | 'flat' | 'outline' | 'shadow' | 'wechat' | 'ios';
     messageSpacing?: 'compact' | 'default' | 'spacious';
     showTimestamp?: 'always' | 'hover' | 'never';
-    /** 时间戳位置：气泡下方（默认）/ 头像下方 / 上方居中分段线 */
-    timestampPosition?: 'below' | 'below_avatar' | 'top_center';
-    /** 该消息是否开启一个新的时间段（供上方居中/头像下方分隔用） */
+    timestampPosition?: OSTheme['chatTimestampPosition'];
+    avatarPlacement?: OSTheme['chatAvatarPlacement'];
     startsTimeSegment?: boolean;
+    /** 当天（设备本地日期）第一条对话：气泡下方 / 头像下方两种时间位置在它上面画一条日期分隔，和群聊一致。 */
+    startsDay?: boolean;
+    timestampNow?: Date;
+    /** Only the user turn being handed to the Worker receives this prop. */
+    sendPhase?: ChatSendPhase;
+    /** 云端即时对话这一轮跑过的工具（已译成人话），只挂在该轮最后一条气泡上；空则不画。 */
+    toolTrace?: string;
     /** HTML / 心象 / 音乐卡片的出现位置（聊天细节微调 chatModuleAlign 合并后的生效值）。缺省 = 居中 */
     moduleAlign?: 'anchor' | 'center';
     /** 流式预览无缝接棒时，正式消息首帧已经可见，不应再次从透明态淡入。 */
@@ -1260,10 +1269,8 @@ interface MessageItemProps {
     onResolveTransfer?: (m: Message, action: 'accepted' | 'returned') => void;
     /** 用户点「生活记录」卡 → 确认 / 否决（角色代记的记录） */
     onResolveLifeRecord?: (m: Message, action: 'confirmed' | 'rejected') => void;
-    /** 生图消息：AI 主动生成的图片，失败时点「重试」重新触发 */
-    onRetryImageGen?: (msgId: number, sceneDesc: string) => void;
-    /** 来信卡片：点开后提交回信（落库 + 幂等写记忆） */
-    onLetterReply?: (letter: LetterRecord, text: string) => void | Promise<void>;
+    /** 打开协同文件柜里的原始 Blob；消息本身只保存 assetId 引用。 */
+    onOpenCollaborationFile?: (m: Message) => void | Promise<void>;
     /** 思考链卡片视觉与交互 */
     thinkingChainOptions?: {
         styleId?: ThinkingChainStyleId;
@@ -1271,9 +1278,6 @@ interface MessageItemProps {
         onOpenSettings?: () => void;
         onTranslate?: (message: Message) => Promise<ThinkingTranslation>;
     };
-    /** 线下模式配置：offline 消息按行级解析渲染旁白/台词（缺省走默认样式） */
-    offlineConfig?: OfflineConfig;
-
 }
 
 const MessageItem = React.memo(({
@@ -1284,8 +1288,9 @@ const MessageItem = React.memo(({
     isLastInGroup,
     activeTheme,
     charAvatar,
-    charName,
     onOpenCharacterProfile,
+    charName,
+    locationPinCharId,
     userAvatar,
     isLatestMessage = false,
     onMediaLoad,
@@ -1294,8 +1299,6 @@ const MessageItem = React.memo(({
     selectionMode,
     isSelected,
     onToggleSelect,
-    onOpenCollaborationFile,
-    openingCollaborationFile,
     isThinkingSelected,
     onToggleThinkingSelect,
     translationEnabled,
@@ -1314,7 +1317,12 @@ const MessageItem = React.memo(({
     messageSpacing = 'default',
     showTimestamp = 'always',
     timestampPosition = 'below',
+    avatarPlacement = 'beside',
     startsTimeSegment = false,
+    startsDay = false,
+    timestampNow,
+    sendPhase,
+    toolTrace,
     moduleAlign = 'center',
     suppressEntranceAnimation = false,
     onMcdSendCart,
@@ -1323,15 +1331,19 @@ const MessageItem = React.memo(({
     onLuckinCandidate,
     onResolveTransfer,
     onResolveLifeRecord,
-    onRetryImageGen,
-    onLetterReply,
+    onOpenCollaborationFile,
     thinkingChainOptions,
-    offlineConfig,
 }: MessageItemProps) => {
     const isUser = m.role === 'user';
+    const showSendProgress = isUser && !selectionMode && !!sendPhase && sendPhase !== 'accepted' && sendPhase !== 'cancelled';
     const isSystem = m.role === 'system';
-    const spacingClass = messageSpacing === 'compact' ? (isLastInGroup ? 'mb-3' : 'mb-0.5') : messageSpacing === 'spacious' ? (isLastInGroup ? 'mb-8' : 'mb-2.5') : (isLastInGroup ? 'mb-6' : 'mb-1.5');
-    const marginBottom = spacingClass;
+    const groupBottomGap = timestampPosition === 'top_center'
+        ? (messageSpacing === 'compact' ? 'mb-2.5' : messageSpacing === 'spacious' ? 'mb-6' : 'mb-3.5')
+        : (messageSpacing === 'compact' ? 'mb-3' : messageSpacing === 'spacious' ? 'mb-8' : 'mb-6');
+    const spacingClass = isLastInGroup
+        ? groupBottomGap
+        : (messageSpacing === 'compact' ? 'mb-0.5' : messageSpacing === 'spacious' ? 'mb-2.5' : 'mb-1.5');
+    const marginBottom = showSendProgress && (timestampPosition === 'top_center' || !isLastInGroup) ? 'mb-5' : spacingClass;
     const avatarSizeClass = avatarSize === 'small' ? 'w-7 h-7' : avatarSize === 'large' ? 'w-12 h-12' : 'w-9 h-9';
     const avatarRadiusClass = avatarShape === 'square' ? 'rounded-sm' : avatarShape === 'rounded' ? 'rounded-xl' : 'rounded-full';
     const avatarSizePx = avatarSize === 'small' ? 28 : avatarSize === 'large' ? 48 : 36;
@@ -1348,22 +1360,12 @@ const MessageItem = React.memo(({
     const replyReadyRef = useRef(false);
 
     const styleConfig = isUser ? activeTheme.user : activeTheme.ai;
-    // 头像可能是 `blobref:<id>` 本地存储令牌，必须先经 useBlobRefUrl 解析成 objectURL，
-    // 直接塞给 <img src> 会报 ERR_UNKNOWN_URL_SCHEME（与 Chat 顶栏 TokenImg 同一套解析）。
-    const resolvedCharAvatar = useBlobRefUrl(charAvatar);
-    const resolvedUserAvatar = useBlobRefUrl(userAvatar);
     // 气泡底纹画在 CSS background-image 上，拿不到 <img> 那层的自动解析，只能在顶层
     // 无条件解析一次（hook 不能进条件分支）。挂件/头像挂件走 TokenImg，各自组件内解析。
     const bubbleBgUrl = useBlobRefUrl(styleConfig.backgroundImage);
     const [showVoiceText, setShowVoiceText] = useState(previewExpanded);
-    // 点击聊天气泡里的图片 → 全屏浅色弹层放大查看；null 表示未打开
-    const [previewSrc, setPreviewSrc] = useState<string | null>(null);
-    const [previewDownloading, setPreviewDownloading] = useState(false);
     const [showSarTruth, setShowSarTruth] = useState(false);
-    // 来信卡片：点击拆开 → 信封浮层（null = 未打开）
-    const [openLetter, setOpenLetter] = useState<LetterRecord | null>(null);
-    // 回信卡片：点击展开我写的那封（null = 未打开）
-    const [openReply, setOpenReply] = useState<{ text: string; occasion: string; paperTheme?: LetterPaperThemeId } | null>(null);
+    const [openingCollaborationFile, setOpeningCollaborationFile] = useState(false);
     const [replyOffset, setReplyOffset] = useState(0);
     const [isReplyGestureActive, setIsReplyGestureActive] = useState(false);
     const [isReplyReady, setIsReplyReady] = useState(false);
@@ -1380,24 +1382,6 @@ const MessageItem = React.memo(({
         setIsReplyGestureActive(false);
         setIsReplyReady(false);
         setReplyOffset(0);
-    };
-
-    // 全屏预览里的下载/分享：base64 直接转 Blob，http URL 走 CORS-free 拉取，再调分享/下载
-    const handlePreviewDownload = async () => {
-        if (!previewSrc || previewDownloading) return;
-        setPreviewDownloading(true);
-        try {
-            const isData = previewSrc.startsWith('data:');
-            const blob = isData
-                ? dataUrlToBlob(previewSrc)
-                : await fetchBlobForShare(previewSrc, 'image/png');
-            const name = `sully-image-${Date.now()}.png`;
-            await shareOrDownloadBlob({ blob, fileName: name });
-        } catch (e) {
-            console.error('[MessageItem] 图片保存失败', e);
-        } finally {
-            setPreviewDownloading(false);
-        }
     };
 
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1496,762 +1480,60 @@ const MessageItem = React.memo(({
         onClick: handleClick
     };
 
-    const formatTime = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-
-    // 时间条美化：时间戳位置由设置项 chatTimestampPosition 驱动。
-    // 'below' 保持原有气泡下方小字；'top_center' 微信式分段线；'below_avatar' 头像下方时间 + 跨天分割线。
+    const formatTime = formatChatTimestamp;
     const showTopTimeDivider = timestampPosition === 'top_center' && startsTimeSegment && showTimestamp !== 'never';
+    const showBelowTimestamp = timestampPosition === 'below' && isLastInGroup && showTimestamp !== 'never';
     const showAvatarTime = timestampPosition === 'below_avatar' && showTimestamp !== 'never';
-    const showBelowTimestamp = timestampPosition === 'below';
     const isWechatTopCapsule = bubbleVariant === 'wechat';
     const timeDividerNode = showTopTimeDivider ? (
         <div className={`sully-chat-time-divider flex justify-center w-full px-3 mt-1.5 mb-3 select-none ${showTimestamp === 'hover' ? 'opacity-0 hover:opacity-100 transition-opacity' : ''}`}>
             <span className={`sully-chat-timestamp text-[11px] leading-tight font-normal whitespace-nowrap ${isWechatTopCapsule ? 'bg-black/[0.05] text-[#7f7f7f] px-2.5 py-[3px] rounded-[4px]' : 'text-slate-400 px-2 py-0.5 rounded-md'}`}>
-                {formatChatTimeDivider(m.timestamp)}
+                {formatChatTimeDivider(m.timestamp, timestampNow)}
             </span>
         </div>
-    ) : showAvatarTime && startsTimeSegment ? <ChatDayDivider timestamp={m.timestamp} /> : null;
+    ) : startsDay && timestampPosition !== 'top_center' && showTimestamp !== 'never' ? <ChatDayDivider timestamp={m.timestamp} now={timestampNow} visibleByDefault hover={showTimestamp === 'hover'} /> : null;
 
     // Render Avatar with potential decoration/frame
     // Removed mb-5 from here, handled via absolute positioning in parent
-    const renderAvatar = (
-        src: string | undefined,
-        options?: { visible?: boolean; className?: string },
-    ) => {
-        const visible = options?.visible ?? shouldShowAvatar;
-        // 头像下方时间戳只挂在普通消息头像上，避免 turn-avatar slot / 离线消息重复出现。
-        const hasCaption = showAvatarTime && visible && options?.className === 'sully-chat-message-avatar';
-        // 角色头像可点开角色名片；用户头像不响应，多选模式下不抢点击
+    const renderAvatar = (src: string, turnAvatar = false) => {
+        const visible = turnAvatar || shouldShowAvatar;
+        const hasCaption = showAvatarTime && visible && turnAvatar === (avatarPlacement === 'above_group');
         const opensProfile = visible && !isUser && !selectionMode && !!onOpenCharacterProfile;
+        const Wrap = opensProfile ? 'button' : 'div';
         return (
             <>
-            <div
-                className={`${visible ? 'sully-chat-avatar-wrap' : ''} relative ${avatarSizeClass} z-0 ${options?.className || ''}${opensProfile ? ' cursor-pointer' : ''}`}
-                onClick={opensProfile ? (event) => { event.stopPropagation(); onOpenCharacterProfile?.(); } : undefined}
-                onKeyDown={opensProfile ? (event) => {
-                    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpenCharacterProfile?.(); }
-                } : undefined}
-                role={opensProfile ? 'button' : undefined}
-                tabIndex={opensProfile ? 0 : undefined}
-                aria-label={opensProfile ? `查看${charName}的角色名片` : undefined}
-            >
-                {visible && (
-                    <>
-                        <TokenImg
-                            value={src}
-                            style={isAnniversaryFrame(styleConfig.avatarDecoration) ? { borderRadius: "50%" } : undefined}
-                            className={`sully-chat-message-avatar-img w-full h-full ${avatarRadiusClass} object-cover shadow-sm ring-1 ring-black/5 relative z-0`}
-                            alt="avatar"
-                            loading="lazy"
-                            decoding="async"
-                        />
-                        {styleConfig.avatarDecoration && (
+                <Wrap type={opensProfile ? 'button' : undefined}
+                    aria-label={opensProfile ? `查看${charName}的角色名片` : undefined}
+                    onClick={opensProfile ? (event: React.MouseEvent) => { event.stopPropagation(); onOpenCharacterProfile?.(); } : undefined}
+                    className={`${visible ? 'sully-chat-avatar-wrap' : ''} ${hasCaption ? 'block' : ''} relative ${avatarSizeClass} z-0 ${turnAvatar ? 'sully-chat-turn-avatar' : 'sully-chat-message-avatar'}`}>
+                    {visible && (
+                        <>
                             <TokenImg
-                                value={styleConfig.avatarDecoration}
-                                className="sully-chat-avatar-frame absolute pointer-events-none z-10 max-w-none"
-                                style={avatarDecorationImageStyle(styleConfig, avatarSizePx)}
+                                value={src}
+                                style={isAnniversaryFrame(styleConfig.avatarDecoration) ? { borderRadius: "50%" } : undefined}
+                                className={`sully-chat-message-avatar-img w-full h-full ${avatarRadiusClass} object-cover shadow-sm ring-1 ring-black/5 relative z-0`}
+                                alt="avatar"
+                                loading="lazy"
+                                decoding="async"
                             />
-                        )}
-                    </>
-                )}
-            </div>
-            {hasCaption && <ChatAvatarTimestamp timestamp={m.timestamp} hover={showTimestamp === 'hover'} />}
+                            {styleConfig.avatarDecoration && (
+                                <TokenImg
+                                    value={styleConfig.avatarDecoration}
+                                    className="sully-chat-avatar-frame absolute pointer-events-none z-10 max-w-none"
+                                    style={avatarDecorationImageStyle(styleConfig, avatarSizePx)}
+                                />
+                            )}
+                        </>
+                    )}
+                </Wrap>
+                {hasCaption && <ChatAvatarTimestamp timestamp={m.timestamp} hover={showTimestamp === 'hover'} />}
             </>
         );
     };
 
     // Secrets are revealed on entering the home, or inspected in history management.
     if (m.type === 'secret_note') return null;
-    if (m.type === 'friend_feed_card' && m.metadata?.friendFeedComment) {
-        return <div className={`w-full relative ${selectionMode ? 'pl-8' : ''}`} {...interactionProps}>
-            {selectionMode && <button type="button" aria-label="选择好友圈记录" aria-pressed={isSelected}
-                className="absolute left-1 top-2 text-xs" onClick={event => {event.stopPropagation(); onToggleSelect(m.id);}}>
-                {isSelected ? '☑' : '□'}
-            </button>}
-            <FriendFeedNote note={m.metadata.friendFeedComment}/>
-        </div>;
-    }
 
-    // --- SYSTEM MESSAGE RENDERING ---
-    if (isSystem) {
-        const isCallSummary = m.metadata?.source === 'call-end-popup';
-
-        // Guidebook end card — rendered as pretty card, not ugly system pill
-        if (m.type === 'score_card') {
-            let scoreData: any = null;
-            try { scoreData = m.metadata?.scoreCard || JSON.parse(m.content); } catch {}
-            if (scoreData?.type === 'lifesim_reset_card') {
-                return (
-                    <div className={`flex items-center w-full ${selectionMode ? 'pl-8' : ''} animate-fade-in relative transition-[padding] duration-300`}>
-                        {selectionMode && (
-                            <div className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
-                                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
-                                    {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
-                                </div>
-                            </div>
-                        )}
-                        <div className="w-full px-4 my-3" {...interactionProps}>
-                            <div className="mx-auto w-72">
-                                <LifeSimResetCardView card={scoreData} />
-                            </div>
-                        </div>
-                    </div>
-                );
-            }
-            if (scoreData?.type === 'diary_card') {
-                const dateParts = (scoreData.date || '').split('-');
-                const monthDay = dateParts.length === 3 ? `${dateParts[1]}/${dateParts[2]}` : (scoreData.date || '');
-                const year = dateParts[0] || '';
-                const userText = (scoreData.userText || '').trim();
-                const charText = (scoreData.charText || '').trim();
-                const truncate = (s: string, n: number) => (s.length > n ? s.slice(0, n) + '…' : s);
-                return (
-                    <div className={`flex items-center w-full ${selectionMode ? 'pl-8' : ''} animate-fade-in relative transition-[padding] duration-300`}>
-                        {selectionMode && (
-                            <div className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
-                                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
-                                    {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
-                                </div>
-                            </div>
-                        )}
-                        <div className="w-full px-4 my-3" {...interactionProps}>
-                            <div className="w-72 mx-auto rounded-2xl overflow-hidden shadow-md" style={{ border: '1.5px solid rgba(217,180,120,0.35)', background: 'linear-gradient(180deg, #fff9ec 0%, #fffdf6 35%, #fdf2dc 100%)' }}>
-                                {/* Header — date stamp + char avatar */}
-                                <div className="px-4 pt-3 pb-2.5 flex items-center gap-2.5" style={{ borderBottom: '1px dashed rgba(200,160,100,0.3)', background: 'linear-gradient(135deg, rgba(245,210,150,0.25), rgba(240,195,130,0.15))' }}>
-                                    {scoreData.charAvatar ? (
-                                        <TokenImg value={scoreData.charAvatar} className="w-9 h-9 rounded-xl object-cover shadow-sm shrink-0" style={{ boxShadow: '0 0 0 2px rgba(220,180,110,0.5)' }} alt="" />
-                                    ) : (
-                                        <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white text-sm font-bold shrink-0" style={{ background: 'linear-gradient(135deg, #d4a55a, #b8843a)' }}>{scoreData.charName?.[0] || '?'}</div>
-                                    )}
-                                    <div className="flex-1 min-w-0">
-                                        <div className="text-[9px] font-bold tracking-widest uppercase" style={{ color: '#a07840' }}>Exchange Diary · 交换日记</div>
-                                        <div className="text-xs font-bold truncate" style={{ color: '#5c3e1a' }}>与 {scoreData.charName} · {scoreData.date}</div>
-                                    </div>
-                                    <div className="shrink-0 text-right leading-none">
-                                        <div className="text-[8px] font-mono opacity-60" style={{ color: '#8a6230' }}>{year}</div>
-                                        <div className="text-base font-black font-mono" style={{ color: '#7a4e1a' }}>{monthDay}</div>
-                                    </div>
-                                </div>
-
-                                {/* User page */}
-                                <div className="px-4 pt-3 pb-2">
-                                    <div className="flex items-center justify-between mb-1.5">
-                                        <span className="text-[9px] font-bold tracking-widest uppercase" style={{ color: '#a07840' }}>● {scoreData.userName || '我'} 写道</span>
-                                        {scoreData.userPaperName && <span className="text-[8px] font-mono opacity-50" style={{ color: '#a07840' }}>{scoreData.userPaperName}</span>}
-                                    </div>
-                                    <div className="rounded-xl px-3 py-2.5 text-[11px] leading-relaxed whitespace-pre-wrap" style={{ background: 'rgba(255,253,245,0.85)', border: '1px solid rgba(217,180,120,0.25)', color: '#4a3520', fontFamily: 'ui-serif, Georgia, serif' }}>
-                                        {userText ? truncate(userText, 160) : <span className="opacity-40 italic">(空白页)</span>}
-                                    </div>
-                                </div>
-
-                                {/* Char page */}
-                                <div className="px-4 pb-3 pt-1.5">
-                                    <div className="flex items-center justify-between mb-1.5">
-                                        <span className="text-[9px] font-bold tracking-widest uppercase" style={{ color: '#a07840' }}>● {scoreData.charName} 回道</span>
-                                        {scoreData.charPaperName && <span className="text-[8px] font-mono opacity-50" style={{ color: '#a07840' }}>{scoreData.charPaperName}</span>}
-                                    </div>
-                                    <div className="rounded-xl px-3 py-2.5 text-[11px] leading-relaxed whitespace-pre-wrap" style={{ background: 'linear-gradient(135deg, rgba(255,245,220,0.85), rgba(255,238,200,0.7))', border: '1px solid rgba(217,180,120,0.3)', color: '#4a3520', fontFamily: 'ui-serif, Georgia, serif' }}>
-                                        {charText ? truncate(charText, 200) : <span className="opacity-40 italic">(空白页)</span>}
-                                    </div>
-                                </div>
-
-                                {/* Footer */}
-                                <div className="px-4 py-2 flex items-center justify-between" style={{ borderTop: '1px dashed rgba(200,160,100,0.25)', background: 'linear-gradient(135deg, rgba(245,210,150,0.12), rgba(240,195,130,0.06))' }}>
-                                    <span className="text-[9px]" style={{ color: '#b89060' }}>
-                                        {(scoreData.userStickerCount || 0) + (scoreData.charStickerCount || 0) > 0
-                                            ? `贴了 ${(scoreData.userStickerCount || 0) + (scoreData.charStickerCount || 0)} 张贴纸`
-                                            : '今天的纸面很干净'}
-                                    </span>
-                                    <span className="text-[9px] font-bold" style={{ color: '#a07840' }}>交换日记 ✿</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                );
-            }
-            if (scoreData?.type === 'guidebook_card') {
-                const diff = (scoreData.finalAffinity ?? 0) - (scoreData.initialAffinity ?? 0);
-                const isPositive = diff > 0;
-                return (
-                    <div className={`flex items-center w-full ${selectionMode ? 'pl-8' : ''} animate-fade-in relative transition-[padding] duration-300`}>
-                        {selectionMode && (
-                            <div className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
-                                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
-                                    {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
-                                </div>
-                            </div>
-                        )}
-                        <div className="w-full px-4 my-3" {...interactionProps}>
-                            <div className="w-72 mx-auto rounded-2xl overflow-hidden shadow-md" style={{ border: '1.5px solid rgba(200,185,190,0.4)', background: 'linear-gradient(180deg, #f0ebe8 0%, #fff 25%, #ece6e9 100%)' }}>
-                                {/* Header */}
-                                <div className="px-4 pt-3 pb-2 flex items-center gap-2.5" style={{ borderBottom: '1px solid rgba(200,185,190,0.2)', background: 'linear-gradient(135deg, rgba(200,185,190,0.2), rgba(190,175,195,0.15))' }}>
-                                    {scoreData.charAvatar ? (
-                                        <TokenImg value={scoreData.charAvatar} className="w-9 h-9 rounded-xl object-cover shadow-sm shrink-0" style={{ boxShadow: '0 0 0 2px rgba(180,165,170,0.4)' }} alt="" />
-                                    ) : (
-                                        <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white text-sm font-bold shrink-0" style={{ background: 'linear-gradient(135deg, #b8909a, #a07880)' }}>{scoreData.charName?.[0] || '?'}</div>
-                                    )}
-                                    <div className="flex-1 min-w-0">
-                                        <div className="text-[9px] font-bold tracking-widest uppercase" style={{ color: '#9b8a8e' }}>攻略本 · 结算报告</div>
-                                        <div className="text-xs font-bold truncate" style={{ color: '#5a4a50' }}>「{scoreData.title}」</div>
-                                    </div>
-                                    <div className={`text-lg font-black shrink-0 ${isPositive ? 'text-emerald-500' : diff < 0 ? 'text-red-400' : 'text-slate-400'}`}>
-                                        {isPositive ? '+' : ''}{diff}
-                                    </div>
-                                </div>
-                                {/* Body */}
-                                <div className="px-4 py-3 space-y-2.5">
-                                    <div className="flex items-center gap-2">
-                                        <span className="text-[9px] font-bold shrink-0" style={{ color: '#9b8a8e' }}>好感度</span>
-                                        <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: 'rgba(230,220,225,0.6)' }}>
-                                            <div className="h-full rounded-full" style={{ width: `${Math.min(Math.max((scoreData.finalAffinity + 100) / 200 * 100, 2), 100)}%`, background: isPositive ? 'linear-gradient(90deg, #c9b1bd, #b8909a)' : 'linear-gradient(90deg, #c8a0a8, #b87880)' }} />
-                                        </div>
-                                        <span className="text-[9px] font-mono font-bold shrink-0" style={{ color: '#8b7a7e' }}>{scoreData.finalAffinity}</span>
-                                    </div>
-                                    {scoreData.charVerdict && (
-                                        <div className="text-xs leading-relaxed italic" style={{ color: '#5a4a50' }}>"{scoreData.charVerdict}"</div>
-                                    )}
-                                    {scoreData.charNewInsight && (
-                                        <div className="rounded-xl px-3 py-2" style={{ background: 'linear-gradient(135deg, rgba(215,230,248,0.6), rgba(200,220,245,0.45))', border: '1px solid rgba(150,185,225,0.35)' }}>
-                                            <div className="text-[9px] font-bold mb-1" style={{ color: '#4a6a92' }}>◆ 这局游戏让我发现的你</div>
-                                            <div className="text-xs leading-relaxed italic" style={{ color: '#2a4a68' }}>{scoreData.charNewInsight}</div>
-                                        </div>
-                                    )}
-                                    <div className="flex items-center justify-between pt-1" style={{ borderTop: '1px solid rgba(200,185,190,0.15)' }}>
-                                        <span className="text-[9px]" style={{ color: '#c0b0b5' }}>{scoreData.rounds} 回合</span>
-                                        <span className="text-[9px] font-bold" style={{ color: '#9b8a8e' }}>攻略本 ♥</span>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                );
-            }
-        }
-
-        // Clean up text: remove [System:] or [系统:] prefix for display
-        const displayText = m.content.replace(/^\[(System|系统|System Log|系统记录)\s*[:：]?\s*/i, '').replace(/\]$/, '').trim();
-
-        if (isCallSummary) {
-            const durationSec = Math.max(1, Number(m.metadata?.durationSec || 0));
-            const turnCount = Math.max(1, Number(m.metadata?.turnCount || 1));
-            const durationText = `${String(Math.floor(durationSec / 60)).padStart(2, '0')}:${String(durationSec % 60).padStart(2, '0')}`;
-            const callMemo = String(m.metadata?.keepsakeLine || `"今天这通电话，我会记很久。" —— ${m.metadata?.characterName || charName}`);
-            const memoTitle = m.metadata?.characterName || charName;
-            const memoAvatar = m.metadata?.characterAvatar || charAvatar;
-            const timeHint = durationSec <= 240 ? '差不多是一杯咖啡的时间' : '像听完一首喜欢的歌再多一点';
-
-            return (
-                <div className={`flex items-center w-full ${selectionMode ? 'pl-8' : ''} animate-fade-in relative transition-[padding] duration-300`}>
-                    {selectionMode && (
-                        <div className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
-                            <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
-                                {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
-                            </div>
-                        </div>
-                    )}
-                    <div className="w-full px-5 my-3" {...interactionProps}>
-                        <div className="rounded-3xl bg-gradient-to-br from-slate-50 to-slate-100/80 border border-slate-200/50 p-4 shadow-sm">
-                            <div className="flex items-center gap-3">
-                                <TokenImg value={memoAvatar} alt={memoTitle} className="h-9 w-9 rounded-full object-cover ring-1 ring-slate-200/80" loading="lazy" decoding="async" />
-                                <div className="min-w-0 flex-1">
-                                    <div className="text-sm font-medium text-slate-600 truncate">和 {memoTitle} 通了电话</div>
-                                    <div className="text-xs text-slate-400 mt-0.5">{durationText} · {turnCount}轮对话</div>
-                                </div>
-                            </div>
-                            <div className="mt-3 rounded-2xl bg-white/70 border border-slate-100 px-3.5 py-2.5 text-[13px] italic leading-relaxed text-slate-500">
-                                {callMemo}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            );
-        }
-
-        return (
-            <div className={`flex items-center w-full ${selectionMode ? 'pl-8' : ''} animate-fade-in relative transition-[padding] duration-300`}>
-                {selectionMode && (
-                    <div className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
-                        <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
-                            {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
-                        </div>
-                    </div>
-                )}
-                <div className="flex justify-center my-6 px-10 w-full" {...interactionProps}>
-                    <div className="flex items-center gap-1.5 bg-white/60 text-slate-500 px-3 py-1 rounded-full shadow-sm border border-slate-200/70 select-none cursor-pointer active:scale-95 transition-transform">
-                        {/* Optional Icon based on content */}
-                        <img src={displayText.includes('任务') ? 'https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/2728.png' :
-                        displayText.includes('纪念日') || displayText.includes('Event') ? 'https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f4c5.png' :
-                        displayText.includes('转账') ? 'https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f4b0.png' : 'https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f514.png'} alt="" className="w-4 h-4" />
-                        <span className="text-[10px] font-medium tracking-wide">{displayText}</span>
-                    </div>
-                </div>
-            </div>
-        );
-    }
-
-    if (m.type === 'interaction') {
-        return (
-            <div className={`flex flex-col items-center ${marginBottom} w-full animate-fade-in relative transition-[padding] duration-300 ${selectionMode ? 'pl-8' : ''}`}>
-                {selectionMode && (
-                    <div className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
-                        <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
-                            {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
-                        </div>
-                    </div>
-                )}
-                <div className="text-[10px] text-slate-400 mb-1 opacity-70">{formatTime(m.timestamp)}</div>
-                <div className="group relative cursor-pointer active:scale-95 transition-transform" {...interactionProps}>
-                        <div className="text-[11px] text-slate-500 bg-white/60 px-4 py-1.5 rounded-full flex items-center gap-1.5 border border-slate-200/70 shadow-sm select-none">
-                        <img src="https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f449.png" alt="poke" className="w-4 h-4 group-hover:animate-bounce" />
-                        <span className="font-medium opacity-80">{isUser ? '你' : charName}</span>
-                        <span className="opacity-60">戳了戳</span>
-                        <span className="font-medium opacity-80">{isUser ? charName : '你'}</span>
-                    </div>
-                </div>
-            </div>
-        );
-    }
-
-    // HTML 卡片（280px 定宽模块）默认位置就是"视觉居中"的约定：包装层打上 sully-html-wrap，
-    // 让「聊天细节微调」的贴边/缩进规则 :not() 绕开它——美化怎么开卡片都不挪窝。
-    const isHtmlCard = m.type === 'html_card';
-    // 音乐卡片（一起听 / 收歌单）与 HTML 卡片同为定宽模块，跟随同一套 chatModuleAlign 约定。
-    // 条件与下方渲染分支一致：没有 song 元数据会落回普通气泡，不按模块排版。
-    const isMusicCard = m.type === 'music_card' && !!m.metadata?.song;
-    const isModuleCard = isHtmlCard || isMusicCard;
-    // 聊天细节微调 chatModuleAlign：HTML 卡片 / 心象卡片 / 音乐卡片默认水平居中，'anchor' 才贴气泡列。
-    // 心象居中时抽出到气泡行上方的独立行（不带 .group 类，注入的钉位 CSS 自然不命中）。
-    const centerModules = moduleAlign !== 'anchor';
-    // 心象卡片（思考链）：默认渲染在气泡包装层内、气泡上方；居中模式挪到独立行。
-    const thinkingChainNode = !isUser && m.metadata?.thinkingChain ? (
-        <div className={`relative w-full ${selectionMode ? 'pl-7' : ''}`}>
-            {selectionMode && onToggleThinkingSelect && (
-                <div
-                    className="absolute left-0 top-3 cursor-pointer z-20 pointer-events-auto"
-                    onClick={(e) => { e.stopPropagation(); onToggleThinkingSelect(m.id); }}
-                >
-                    <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isThinkingSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
-                        {isThinkingSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
-                    </div>
-                </div>
-            )}
-            <div className={selectionMode ? 'pointer-events-none' : ''}>
-                <ThinkingChainBlock
-                    chain={String(m.metadata!.thinkingChain)}
-                    initiallyExpanded={previewExpanded}
-                    styleId={thinkingChainOptions?.styleId}
-                    customColors={thinkingChainOptions?.customColors}
-                    onOpenSettings={thinkingChainOptions?.onOpenSettings}
-                    translation={m.metadata?.thinkingChainTranslation}
-                    onTranslate={thinkingChainOptions?.onTranslate ? () => thinkingChainOptions.onTranslate!(m) : undefined}
-                />
-            </div>
-        </div>
-    ) : null;
-    const commonLayout = (content: React.ReactNode) => (
-        <>
-            {timeDividerNode}
-            {centerModules && thinkingChainNode && (
-                <div className="px-3 flex justify-center">
-                    <div className="w-[72%] max-w-[72%]">{thinkingChainNode}</div>
-                </div>
-            )}
-            <div className={[
-                'sully-chat-message',
-                isUser
-                    ? 'sully-chat-message-user justify-end'
-                    : `sully-chat-message-ai ${isModuleCard && centerModules ? 'justify-center' : 'justify-start'}`,
-                isFirstInGroup ? 'sully-chat-message-group-first' : '',
-                isLastInGroup ? 'sully-chat-message-group-last' : '',
-                isModuleCard ? 'sully-chat-message-module' : '',
-                `flex items-end ${marginBottom} px-3 group select-none relative transition-[padding] duration-300`,
-                selectionMode ? 'pl-12' : '',
-            ].filter(Boolean).join(' ')}
-            style={{ '--sully-chat-message-avatar-size': `${avatarSizePx}px` } as React.CSSProperties}>
-                {selectionMode && (
-                    <div className="absolute left-3 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
-                        <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
-                            {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
-                        </div>
-                    </div>
-                )}
-
-                {/* 白框布局钩子：组首额外挂一份默认隐藏的头像；显示它即可做"每轮一次、头像在气泡上方"。 */}
-                {isFirstInGroup && !isModuleCard && (
-                    <div className={`sully-chat-turn-avatar-slot hidden absolute top-0 z-0 ${isUser ? 'right-3' : (selectionMode ? 'left-14' : 'left-3')}`}>
-                        {renderAvatar(isUser ? resolvedUserAvatar : resolvedCharAvatar, {
-                            visible: true,
-                            className: 'sully-chat-turn-avatar',
-                        })}
-                    </div>
-                )}
-
-                {/* HTML / 音乐卡片是独立模块，不继承普通消息外壳的角色头像。卡片内部自己的头像不受影响。 */}
-                {!isUser && !isModuleCard && (
-                    <div className={`sully-chat-message-avatar-slot absolute bottom-0 z-0 ${selectionMode ? 'left-14' : 'left-3'} transition-[left] duration-300`}>
-                        {renderAvatar(resolvedCharAvatar, { className: 'sully-chat-message-avatar' })}
-                    </div>
-                )}
-
-                {/*
-                    UPDATED: Limit bubble max-width to 72% for better spacing.
-                    Added min-w-0 to prevent flexbox overflow issues.
-                    Added explicit margins to clear absolute avatars.
-                */}
-                <div className={`sully-chat-message-content relative min-w-0 ${isModuleCard && centerModules ? 'w-fit max-w-full mx-auto' : `max-w-[72%] ${!isUser ? 'ml-12' : 'mr-12'}`} ${isModuleCard ? 'sully-html-wrap' : ''}`}>
-                    <div
-                        aria-hidden="true"
-                        className={`absolute -right-10 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center pointer-events-none transition-all duration-150 ${isReplyReady ? 'bg-indigo-500 text-white shadow-md shadow-indigo-200' : 'bg-white/90 text-slate-400 shadow-sm'}`}
-                        style={{
-                            opacity: Math.min(1, Math.abs(replyOffset) / 36),
-                            transform: replyOffset !== 0 ? `translateY(-50%) scale(${isReplyReady ? 1 : 0.86})` : undefined,
-                        }}
-                    >
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                            <path d="M9 17 4 12l5-5" />
-                            <path d="M4 12h10a6 6 0 0 1 6 6v1" />
-                        </svg>
-                    </div>
-                    <div
-                        className={`relative flex flex-col ${isModuleCard && centerModules ? 'items-center' : (isUser ? 'items-end' : 'items-start')} min-w-0`}
-                        style={{
-                            transform: replyOffset !== 0 ? `translateX(${replyOffset}px)` : undefined,
-                            transition: isReplyGestureActive ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-                            touchAction: 'pan-y',
-                            userSelect: 'none',
-                            WebkitUserSelect: 'none',
-                            WebkitTouchCallout: 'none',
-                        } as React.CSSProperties}
-                        {...interactionProps}
-                    >
-                    {!centerModules && thinkingChainNode}
-                    <div className={selectionMode ? 'pointer-events-none' : ''}>
-                        {<ChatCardSurface message={m}>{content}</ChatCardSurface>}
-                    </div>
-                    {isLastInGroup && showBelowTimestamp && showTimestamp !== 'never' && (
-                        <div className={`absolute top-full ${isUser ? 'right-0' : 'left-0'} mt-0.5 px-1 text-[9px] text-slate-400/80 font-medium whitespace-nowrap pointer-events-none ${showTimestamp === 'hover' ? 'opacity-0 group-hover:opacity-100 transition-opacity' : ''}`}>{formatTime(m.timestamp)}</div>
-                    )}
-                    </div>
-                </div>
-
-                {/* 用户侧若存在导入/历史模块卡，也保持同一条"卡片不带消息外侧头像"规则。 */}
-                {isUser && !isModuleCard && (
-                    <div className={`sully-chat-message-avatar-slot absolute right-3 bottom-0 z-0 transition-[left] duration-300`}>
-                        {renderAvatar(resolvedUserAvatar, { className: 'sully-chat-message-avatar' })}
-                    </div>
-                )}
-            </div>
-        </>
-    );
-
-    // [New] Social Card Rendering
-    // --- Chat Forward Card ---
-    if (m.type === 'chat_forward') {
-        let forwardData: any = null;
-        try { forwardData = JSON.parse(m.content); } catch {}
-        if (forwardData) {
-            return <ForwardCard forwardData={forwardData} commonLayout={commonLayout} interactionProps={interactionProps} selectionMode={selectionMode} />;
-        }
-    }
-
-    // --- Music Card Rendering (一起听 / 加入歌单) ---
-    if (m.type === 'music_card' && m.metadata?.song) {
-        const song = m.metadata.song as { songId: number; name: string; artists: string; albumPic: string };
-        const intent = (m.metadata.intent || 'join') as 'join' | 'add' | 'join_and_add';
-        const isTogether = intent === 'join' || intent === 'join_and_add';
-        const addedTo = m.metadata.addedToPlaylistTitle as string | undefined;
-
-        // 头像渲染：有图用图，无图显姓名首字
-        const renderAvatar = (src: string | undefined, name: string, ring: string) => (
-            <div
-                className="relative shrink-0 rounded-full overflow-hidden"
-                style={{
-                    width: 32, height: 32,
-                    boxShadow: `0 0 0 2px #fff, 0 0 0 3.5px ${ring}, 0 2px 6px ${ring}66`,
-                }}
-            >
-                {src ? (
-                    <img src={src} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer"
-                        onError={(e: any) => {
-                            const img = e.target;
-                            const p = img.parentElement;
-                            if (!p || p.querySelector('.ava-fallback')) return;
-                            img.style.display = 'none';
-                            const fb = document.createElement('div');
-                            fb.className = 'ava-fallback w-full h-full flex items-center justify-center text-white text-xs font-semibold';
-                            fb.style.background = `linear-gradient(135deg, ${ring}, #c3b2ff)`;
-                            fb.textContent = (name || '·').slice(0, 1);
-                            p.appendChild(fb);
-                        }}
-                    />
-                ) : (
-                    <div className="w-full h-full flex items-center justify-center text-white text-xs font-semibold"
-                        style={{ background: `linear-gradient(135deg, ${ring}, #c3b2ff)` }}>
-                        {(name || '·').slice(0, 1)}
-                    </div>
-                )}
-            </div>
-        );
-
-        return commonLayout(
-            <div className="w-64 rounded-2xl overflow-hidden shadow-sm border cursor-pointer active:opacity-90 transition-opacity"
-                style={{
-                    borderColor: '#f3d9e6',
-                    background: 'linear-gradient(135deg, #fff2f7 0%, #f5edff 55%, #eaf1ff 100%)',
-                }}>
-
-                {/* 一起听 · 居中双头像头图（仅 join / join_and_add 显示）*/}
-                {isTogether && (
-                    <div className="relative px-3 pt-3 pb-2 overflow-hidden">
-                        {/* 粉紫光晕背景 */}
-                        <div aria-hidden className="pointer-events-none absolute inset-0 opacity-70"
-                            style={{
-                                background: `radial-gradient(ellipse at 30% 50%, rgba(255,170,200,0.32) 0%, transparent 52%),
-                                             radial-gradient(ellipse at 70% 50%, rgba(195,178,255,0.32) 0%, transparent 55%)`,
-                            }} />
-                        {/* 居中：用户头像 · ♥ · 角色头像 */}
-                        <div className="relative flex items-center justify-center gap-2">
-                            {renderAvatar(resolvedUserAvatar, '你', '#ffb5cf')}
-                            <svg width="16" height="15" viewBox="0 0 24 22" fill="none"
-                                className="animate-pulse"
-                                style={{ color: '#ff7fae', filter: 'drop-shadow(0 0 5px rgba(255,127,174,0.55))' }}>
-                                <path d="M12 21s-8-5.3-8-11.5C4 6 6.5 3.5 9.5 3.5c1.6 0 3 .8 2.5 2.2C11.5 4.3 12.9 3.5 14.5 3.5 17.5 3.5 20 6 20 9.5 20 15.7 12 21 12 21z"
-                                    fill="currentColor" />
-                            </svg>
-                            {renderAvatar(resolvedCharAvatar, charName, '#c3b2ff')}
-                        </div>
-                        {/* 标签 */}
-                        <div className="relative mt-1.5 text-center text-[9px] tracking-[0.3em] uppercase font-semibold"
-                            style={{ color: '#9c6fc2', opacity: 0.8 }}>
-                            Listening Together
-                        </div>
-                        <div className="relative mt-0.5 text-center text-[11px]"
-                            style={{ color: '#5a49a8', fontFamily: `'Noto Serif','Georgia',serif` }}>
-                            <span className="font-medium">你</span>
-                            <span className="mx-1.5 opacity-50">×</span>
-                            <span className="font-medium">{charName || 'Ta'}</span>
-                            {intent === 'join_and_add' && (
-                                <span className="ml-1.5 text-[9px] px-1.5 py-0.5 rounded-full align-middle"
-                                    style={{ background: 'rgba(195,178,255,0.3)', color: '#7a5db0', border: '1px solid rgba(195,178,255,0.5)' }}>
-                                    + 歌单
-                                </span>
-                            )}
-                        </div>
-                    </div>
-                )}
-
-                {/* Cover */}
-                <div className="relative w-full h-28 overflow-hidden">
-                    {song.albumPic ? (
-                        <img
-                            src={song.albumPic}
-                            alt=""
-                            className="w-full h-full object-cover"
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            onError={(e: any) => {
-                                const img = e.target;
-                                const container = img.parentElement;
-                                if (!container) return;
-                                img.style.display = 'none';
-                                if (container.querySelector('.music-cover-fallback')) return;
-                                const fallback = document.createElement('div');
-                                fallback.className = 'music-cover-fallback w-full h-full flex items-center justify-center';
-                                fallback.style.background = 'linear-gradient(135deg, #8b7ab8 0%, #6b95c7 100%)';
-                                fallback.innerHTML = `<div style="color:rgba(255,255,255,0.9);font-size:24px;">♪</div>`;
-                                container.appendChild(fallback);
-                            }}
-                        />
-                    ) : (
-                        <div className="w-full h-full flex items-center justify-center"
-                            style={{ background: 'linear-gradient(135deg, #8b7ab8 0%, #6b95c7 100%)' }}>
-                            <span style={{ color: 'rgba(255,255,255,0.9)', fontSize: '28px' }}>♪</span>
-                        </div>
-                    )}
-                    {/* 纯"收入歌单"保留角标；一起听意图已在头部表达，不再重复 */}
-                    {!isTogether && (
-                        <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-full backdrop-blur-sm text-[9px] font-medium"
-                            style={{ background: 'rgba(255,255,255,0.85)', color: '#5a49a8' }}>
-                            📌 收入歌单
-                        </div>
-                    )}
-                </div>
-                <div className="p-3">
-                    <div className="font-bold text-sm line-clamp-1 leading-snug"
-                        style={{ color: '#2a1f4d', fontFamily: `'Noto Serif','Georgia',serif` }}>
-                        {song.name || '未命名'}
-                    </div>
-                    <div className="text-[10px] mt-0.5 truncate" style={{ color: '#6b5b8f' }}>
-                        {song.artists || '—'}
-                    </div>
-                    {addedTo && (
-                        <div className="text-[9px] mt-1.5 italic" style={{ color: '#5a49a8' }}>
-                            已加入《{addedTo}》
-                        </div>
-                    )}
-                    <div className="mt-2 pt-1.5 flex items-center gap-1 text-[9px] border-t" style={{ color: '#a89bc5', borderColor: '#e0d9f0' }}>
-                        <span style={{ color: '#5a49a8', fontWeight: 600 }}>Shizuku Music</span>
-                        <span>·</span>
-                        <span>{isUser ? '分享' : '互动'}</span>
-                    </div>
-                </div>
-            </div>
-        );
-    }
-
-    // --- XHS Card Rendering (小红书笔记卡片) ---
-    if (m.type === 'xhs_card' && m.metadata?.xhsNote) {
-        const note = m.metadata.xhsNote;
-        const openXhsNote = () => {
-            const nid = note.noteId || note.note_id || note.id;
-            if (!nid) return;
-            const token = note.xsecToken || note.xsec_token;
-            const url = `https://www.xiaohongshu.com/explore/${nid}${token ? `?xsec_token=${encodeURIComponent(token)}&xsec_source=pc_feed` : ''}`;
-            window.open(url, '_blank', 'noopener,noreferrer');
-        };
-        return commonLayout(
-            <div
-                onClick={openXhsNote}
-                className="w-64 bg-white rounded-xl overflow-hidden shadow-sm border border-slate-100 cursor-pointer active:opacity-90 transition-opacity">
-                {/* Cover image */}
-                {note.coverUrl ? (
-                    <div className="relative w-full h-36 bg-slate-100 overflow-hidden">
-                        <img
-                            src={note.coverUrl}
-                            alt=""
-                            className="w-full h-full object-cover"
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            crossOrigin="anonymous"
-                            onError={(e: any) => {
-                                // 图片加载失败时显示占位图（保持卡片高度）
-                                const img = e.target;
-                                const container = img.parentElement;
-                                if (!container) return;
-                                img.style.display = 'none';
-                                // 避免重复插入占位
-                                if (container.querySelector('.xhs-cover-fallback')) return;
-                                const fallback = document.createElement('div');
-                                fallback.className = 'xhs-cover-fallback w-full h-full bg-gradient-to-br from-red-50 to-pink-100 flex items-center justify-center';
-                                fallback.innerHTML = `<div class="text-center"><div class="mb-1"><img src="https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f4d5.png" alt="" class="w-6 h-6 mx-auto" /></div><div class="text-[10px] text-red-300 font-medium">${note.title ? '封面加载失败' : '小红书笔记'}</div></div>`;
-                                container.appendChild(fallback);
-                            }}
-                        />
-                        {note.type === 'video' && (
-                            <div className="absolute top-2 right-2 bg-black/50 rounded-full px-1.5 py-0.5 flex items-center gap-0.5">
-                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3 text-white"><path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z" /></svg>
-                                <span className="text-[9px] text-white font-medium">视频</span>
-                            </div>
-                        )}
-                    </div>
-                ) : (
-                    <div className="h-14 bg-gradient-to-r from-red-400 to-pink-500 flex items-center justify-center">
-                        <span className="text-white/80 text-xs font-medium tracking-wide">小红书笔记</span>
-                    </div>
-                )}
-                <div className="p-3">
-                    {/* Title */}
-                    <div className="font-bold text-sm text-slate-800 line-clamp-2 leading-snug mb-1.5">{note.title || '无标题笔记'}</div>
-                    {/* Description */}
-                    {note.desc && <p className="text-xs text-slate-500 line-clamp-3 leading-relaxed mb-2">{note.desc}</p>}
-                    {/* Author + Likes */}
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-50">
-                        <div className="flex items-center gap-1.5">
-                            <div className="w-4 h-4 rounded-full bg-gradient-to-br from-red-400 to-pink-400 flex items-center justify-center text-[8px] text-white font-bold">{(note.author || '?')[0]}</div>
-                            <span className="text-[10px] text-slate-500 truncate max-w-[100px]">{note.author || '小红书用户'}</span>
-                        </div>
-                        <div className="flex items-center gap-1 text-[10px] text-slate-400">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3 text-red-300"><path d="m9.653 16.915-.005-.003-.019-.01a20.759 20.759 0 0 1-1.162-.682 22.045 22.045 0 0 1-2.582-1.9C4.045 12.733 2 10.352 2 7.5a4.5 4.5 0 0 1 8-2.828A4.5 4.5 0 0 1 18 7.5c0 2.852-2.044 5.233-3.885 6.82a22.049 22.049 0 0 1-3.744 2.582l-.019.01-.005.003h-.002a.723.723 0 0 1-.692 0l-.003-.002Z" /></svg>
-                            <span>{note.likes || 0}</span>
-                        </div>
-                    </div>
-                    {/* Footer label */}
-                    <div className="mt-2 pt-1.5 flex items-center gap-1 text-[9px] text-slate-300">
-                        <span className="text-red-400 font-bold">小红书</span> <span>·</span> <span>{note.type === 'video' ? '视频' : '笔记'}{isUser ? '分享' : '推荐'}</span>
-                    </div>
-                </div>
-            </div>
-        );
-    }
-
-    // --- Webpage Share Card (用户分享的网页 / 视频平台链接) ---
-    if (m.type === 'webpage_card' && m.metadata?.webpage) {
-        const wp = m.metadata.webpage;
-        const vd = wp.video; // videoParser 解析路径才有：平台/作者/热度
-        let host = (wp.siteName || '').trim();
-        try { host = new URL(wp.finalUrl || wp.url).hostname.replace(/^www\./, ''); } catch { /* 用 siteName 兜底 */ }
-        const openPage = () => {
-            const u = wp.finalUrl || wp.url;
-            if (u) window.open(u, '_blank', 'noopener,noreferrer');
-        };
-        const excerpt = (wp.excerpt || '').trim();
-        const vdStats = vd ? [
-            vd.playCount ? `▶ ${formatStatCount(vd.playCount)}` : '',
-            vd.likeCount ? `♥ ${formatStatCount(vd.likeCount)}` : '',
-            vd.commentCount ? `💬 ${formatStatCount(vd.commentCount)}` : '',
-        ].filter(Boolean) : [];
-        return commonLayout(
-            <div
-                onClick={openPage}
-                className="w-64 bg-white rounded-2xl overflow-hidden border border-slate-200/80 shadow-[0_2px_10px_rgba(0,0,0,0.05)] cursor-pointer active:opacity-90 transition-opacity">
-                {/* 封面图（og:image / 正文首图 / 视频封面），加载失败自动隐藏 */}
-                {wp.image && (
-                    <div className="relative w-full h-32 bg-slate-100 overflow-hidden">
-                        <img
-                            src={wp.image}
-                            alt=""
-                            className="w-full h-full object-cover"
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            onError={(e: any) => { const c = e.target?.parentElement; if (c) c.style.display = 'none'; }}
-                        />
-                        {/* 视频分享：封面加播放角标；图集显示张数 */}
-                        {vd && vd.contentType !== 'image' && (
-                            <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                                <span className="w-10 h-10 rounded-full bg-black/40 backdrop-blur-[2px] flex items-center justify-center">
-                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-5 h-5 text-white translate-x-[1px]"><path d="M6.3 2.84A1.5 1.5 0 0 0 4 4.11v11.78a1.5 1.5 0 0 0 2.3 1.27l9.34-5.89a1.5 1.5 0 0 0 0-2.54L6.3 2.84Z" /></svg>
-                                </span>
-                            </span>
-                        )}
-                        {vd && vd.contentType === 'image' && !!vd.imageCount && (
-                            <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/45 text-white text-[9px] font-medium pointer-events-none">
-                                图集 · {vd.imageCount}张
-                            </span>
-                        )}
-                    </div>
-                )}
-                <div className="p-3.5">
-                    {/* 域名 / 平台行 */}
-                    <div className="flex items-center gap-1.5 mb-2">
-                        <span className="w-4 h-4 rounded-full bg-slate-100 flex items-center justify-center shrink-0">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-2.5 h-2.5 text-slate-400">
-                                <path fillRule="evenodd" d="M12.232 4.232a2.5 2.5 0 0 1 3.536 3.536l-1.225 1.224a.75.75 0 0 0 1.061 1.06l1.224-1.224a4 4 0 0 0-5.656-5.656l-3 3a4 4 0 0 0 .225 5.865.75.75 0 0 0 .977-1.138 2.5 2.5 0 0 1-.142-3.667l3-3Z" clipRule="evenodd" />
-                                <path fillRule="evenodd" d="M11.603 7.963a.75.75 0 0 0-.977 1.138 2.5 2.5 0 0 1 .142 3.667l-3 3a2.5 2.5 0 0 1-3.536-3.536l1.225-1.224a.75.75 0 0 0-1.061-1.06l-1.224 1.224a4 4 0 1 0 5.656 5.656l3-3a4 4 0 0 0-.225-5.865Z" clipRule="evenodd" />
-                            </svg>
-                        </span>
-                        <span className="text-[11px] text-slate-400 font-medium truncate">{vd?.platformLabel || host || '网页'}</span>
-                    </div>
-                    {/* 标题 */}
-                    <div className="font-semibold text-[15px] text-slate-800 line-clamp-2 leading-snug">{wp.title || host || '网页'}</div>
-                    {/* 视频分享：作者 + 热度行 */}
-                    {vd ? (
-                        <div className="flex items-center justify-between mt-1.5 gap-2">
-                            <span className="text-[10px] text-slate-500 truncate">{vd.authorName ? `@${vd.authorName}` : ''}</span>
-                            {vdStats.length > 0 && (
-                                <span className="text-[10px] text-slate-400 shrink-0">{vdStats.join(' · ')}</span>
-                            )}
-                        </div>
-                    ) : excerpt ? (
-                        <p className="text-xs text-slate-500 line-clamp-3 leading-relaxed mt-1.5">{excerpt}</p>
-                    ) : (
-                        <p className="text-[11px] text-slate-300 mt-1.5">未能提取到正文预览，点开看原网页</p>
-                    )}
-                </div>
-            </div>
-        );
-    }
-
-    // --- Fanwai Card (拾光转发的番外故事·迷你书卡片·横版长方形) ---
     if (m.type === 'fanwai_card' && (m.metadata?.fanwaiStory || m.metadata?.fanwai)) {
         // 兼容两代字段：早期预览/旧数据用 metadata.fanwai，正式转发用 fanwaiStory
         const fw = m.metadata.fanwaiStory || m.metadata.fanwai;
@@ -2343,6 +1625,7 @@ const MessageItem = React.memo(({
         );
     }
 
+
     // --- Letter Card (重要日子角色写来的信·信封卡片) ---
     if (m.type === 'letter_card' && m.metadata?.letter) {
         const letter: LetterRecord = m.metadata.letter;
@@ -2395,6 +1678,7 @@ const MessageItem = React.memo(({
             </>
         );
     }
+
 
     // --- Letter Reply Card (我写的回信·与来信卡片成对，用白底 + 虚线描边区分方向) ---
     if (m.type === 'letter_reply_card') {
@@ -2453,123 +1737,7 @@ const MessageItem = React.memo(({
         );
     }
 
-    if (m.type === 'mcd_card') {
-        const meta = m.metadata || {};
-        const kind = meta.mcdCardKind;
-        // 来自小程序的卡片 (proposal / cart / candidate) → 主聊天里只渲染一张漂亮的"刷卡"占位
-        // 真实可交互内容只在小程序界面里展示, 主聊天里点小程序按钮回到那个界面看。
-        if (kind === 'proposal' || kind === 'cart' || kind === 'candidate' || meta.fromMcdMiniApp) {
-            const label = kind === 'proposal' ? '推荐了几样'
-                : kind === 'cart' ? '想下单的购物车'
-                : kind === 'candidate' ? '问问意见'
-                : '麦当劳卡片';
-            const summary = kind === 'proposal' && Array.isArray(meta.mcdProposal?.items)
-                ? `${meta.mcdProposal.items.length} 件: ${meta.mcdProposal.items.slice(0, 3).map((i: any) => i.name).join(' / ')}${meta.mcdProposal.items.length > 3 ? '…' : ''}`
-                : kind === 'cart' && Array.isArray(meta.mcdCartItems)
-                ? `${meta.mcdCartItems.length} 件: ${meta.mcdCartItems.slice(0, 3).map((i: any) => i.name).join(' / ')}${meta.mcdCartItems.length > 3 ? '…' : ''}`
-                : kind === 'candidate' && meta.mcdCandidate?.name
-                ? `「${meta.mcdCandidate.name}」`
-                : '';
-            return commonLayout(
-                <div className="w-60 rounded-2xl overflow-hidden border border-yellow-200 shadow-sm bg-gradient-to-br from-yellow-50 to-amber-50 select-none">
-                    <div className="flex items-center gap-2 px-3 py-2 bg-gradient-to-r from-yellow-300 to-amber-300">
-                        <span className="text-lg">🍟</span>
-                        <div className="flex-1 min-w-0">
-                            <div className="text-[10px] text-yellow-900/70 leading-none">麦当劳卡片</div>
-                            <div className="text-[11px] font-bold text-yellow-900 leading-tight">{label}</div>
-                        </div>
-                    </div>
-                    <div className="px-3 py-2 text-[10px] text-slate-500 leading-snug min-h-[28px]">
-                        {summary || '在麦当劳小程序里查看完整内容'}
-                    </div>
-                    <div className="px-3 pb-2 text-[9px] text-yellow-700/60 italic">
-                        💳 已记录在麦记录里
-                    </div>
-                </div>
-            );
-        }
-        // 老的 mcd_card (从旧 LLM 工具调用残留 / 无 kind), 保持原有 McdCard 渲染兼容
-        return commonLayout(
-            <McdCard
-                toolName={meta.mcdToolName || m.content || 'mcd_tool'}
-                args={meta.mcdToolArgs}
-                result={meta.mcdToolResult}
-                error={meta.mcdToolError}
-                rawText={meta.mcdToolRawText}
-                kind={kind || 'generic'}
-                onSendCart={onMcdSendCart}
-                onCandidate={onMcdCandidate}
-                cartItems={meta.mcdCartItems}
-                candidateItem={meta.mcdCandidate}
-            />
-        );
-    }
 
-    if (m.type === 'luckin_card') {
-        const meta = m.metadata || {};
-        const kind = meta.luckinCardKind;
-        // 来自小程序的卡片 (proposal / cart / candidate) → 主聊天里只渲染一张"刷卡"占位
-        if (kind === 'proposal' || kind === 'cart' || kind === 'candidate' || meta.fromLuckinMiniApp) {
-            const label = kind === 'proposal' ? '推荐了几样'
-                : kind === 'cart' ? '想下单的购物车'
-                : kind === 'candidate' ? '问问意见'
-                : '瑞幸卡片';
-            const summary = kind === 'proposal' && Array.isArray(meta.luckinProposal?.items)
-                ? `${meta.luckinProposal.items.length} 件: ${meta.luckinProposal.items.slice(0, 3).map((i: any) => i.name).join(' / ')}${meta.luckinProposal.items.length > 3 ? '…' : ''}`
-                : kind === 'cart' && Array.isArray(meta.luckinCartItems)
-                ? `${meta.luckinCartItems.length} 件: ${meta.luckinCartItems.slice(0, 3).map((i: any) => i.name).join(' / ')}${meta.luckinCartItems.length > 3 ? '…' : ''}`
-                : kind === 'candidate' && meta.luckinCandidate?.name
-                ? `「${meta.luckinCandidate.name}」`
-                : '';
-            return commonLayout(
-                <div className="w-60 rounded-2xl overflow-hidden border border-blue-200 shadow-sm bg-gradient-to-br from-blue-50 to-sky-50 select-none">
-                    <div className="flex items-center gap-2 px-3 py-2 bg-gradient-to-r from-blue-600 to-sky-500">
-                        <span className="text-lg">🦌</span>
-                        <div className="flex-1 min-w-0">
-                            <div className="text-[10px] text-white/70 leading-none">瑞幸卡片</div>
-                            <div className="text-[11px] font-bold text-white leading-tight">{label}</div>
-                        </div>
-                    </div>
-                    <div className="px-3 py-2 text-[10px] text-slate-500 leading-snug min-h-[28px]">
-                        {summary || '在瑞幸小程序里查看完整内容'}
-                    </div>
-                    <div className="px-3 pb-2 text-[9px] text-blue-700/60 italic">
-                        💳 已记录在瑞幸记录里
-                    </div>
-                </div>
-            );
-        }
-        // 结账卡 (聊天点单 previewOrder 的终点): 可改数量 + 直接扫码支付
-        if (kind === 'checkout' && meta.luckinToolResult) {
-            return commonLayout(
-                <LuckinCheckoutCard
-                    deptId={meta.luckinToolArgs?.deptId}
-                    args={meta.luckinToolArgs}
-                    preview={meta.luckinToolResult}
-                    loc={meta.luckinLoc}
-                />
-            );
-        }
-        // 工具结果卡 (门店/商品/订单) 或老的 luckin_card → 走 LuckinCard 渲染
-        return commonLayout(
-            <LuckinCard
-                toolName={meta.luckinToolName || m.content || 'luckin_tool'}
-                args={meta.luckinToolArgs}
-                result={meta.luckinToolResult}
-                error={meta.luckinToolError}
-                rawText={meta.luckinToolRawText}
-                kind={kind || 'generic'}
-                onSendCart={onLuckinSendCart}
-                onCandidate={onLuckinCandidate}
-                cartItems={meta.luckinCartItems}
-                candidateItem={meta.luckinCandidate}
-            />
-        );
-    }
-
-    // ── 小花园 · 巡园留言卡片 ──
-    // 花园巡检/聊天同步回私聊的留言（metadata.source='garden' && gardenBoard），
-    // 像「彼方活动室」一样渲染成一张独立的花园主题卡片，不再走普通白色气泡。
     // 注意：只改渲染层，落库仍是 type='text'、role='assistant'，私聊同步和记忆库不受影响。
     if (m.metadata?.source === 'garden' && (m.metadata as any)?.gardenBoard) {
         const md: any = m.metadata || {};
@@ -2622,6 +1790,905 @@ const MessageItem = React.memo(({
         return commonLayout(card);
     }
 
+
+    if (m.type === 'location_card') {
+        const md: any = m.metadata || {};
+        const name: string = md.name || (md.lat && md.lng ? `${md.lat.toFixed(4)}, ${md.lng.toFixed(4)}` : '未知位置');
+        const desc: string | undefined = md.desc;
+        const lat: number | undefined = md.lat;
+        const lng: number | undefined = md.lng;
+        const isReal = md.source === 'real' && lat != null && lng != null;
+        const card = (
+            <div className="w-56 rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-[0_2px_10px_rgba(0,0,0,0.06)]">
+                {/* 顶栏：定位图标 + 来源 */}
+                <div className="flex items-center justify-between px-3 pt-2.5">
+                    <span className="flex items-center gap-1 text-[10px] font-bold text-amber-600">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 256 256" className="w-3.5 h-3.5"><path d="M128 24a88.1 88.1 0 0 0-88 88c0 58 74 112 80 119.2a12 12 0 0 0 16 0c6-7.2 80-61.2 80-119.2a88.1 88.1 0 0 0-88-88Zm0 56a32 32 0 1 1-32 32 32 32 0 0 1 32-32Z"/></svg>
+                        位置
+                    </span>
+                    <span className="flex items-center gap-1 text-[9px] text-slate-400">
+                        {isReal ? (
+                            <>
+                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3"><path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /><path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 0 1 15 0Z" /></svg>
+                                真实定位
+                            </>
+                        ) : (
+                            <>
+                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3"><path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125" /></svg>
+                                手动填写
+                            </>
+                        )}
+                    </span>
+                </div>
+                {/* 真实定位：迷你地图缩略图（微信发位置样式，失败自动回落纯文字） */}
+                {isReal && (
+                    <div className="px-3 pt-2">
+                        <LocationMapThumb lat={lat!} lng={lng!} name={name} />
+                    </div>
+                )}
+                {/* 地点名 */}
+                <div className="px-3 py-2">
+                    <p className="text-[13px] font-bold text-slate-800 leading-snug">{name}</p>
+                    {desc && <p className="text-[11px] text-slate-500 leading-snug mt-0.5">{desc}</p>}
+                    {isReal && (
+                        <p className="text-[9px] text-slate-400 font-mono mt-1">({lat!.toFixed(4)}, {lng!.toFixed(4)})</p>
+                    )}
+                </div>
+            </div>
+        );
+        return commonLayout(card);
+    }
+
+
+    if (m.type === 'game_replay') {
+        const meta: any = m.metadata || {};
+        const card = <GameReplayCard meta={meta} />;
+        return commonLayout(card);
+    }
+
+
+    if (m.type === 'video') {
+        const videoMeta = (m as any).metadata || {};
+        return commonLayout(
+            m.content ? (
+                <VideoBubble value={m.content} metadata={videoMeta} />
+            ) : (
+                <div className="px-4 py-6 rounded-2xl bg-slate-100 text-slate-400 text-xs italic text-center min-w-[120px]">[视频已丢失]</div>
+            )
+        );
+    }
+
+    if (m.type === 'friend_feed_card' && m.metadata?.friendFeedComment) {
+        return <div className={`w-full relative ${selectionMode ? 'pl-8' : ''}`} {...interactionProps}>
+            {selectionMode && <button type="button" aria-label="选择好友圈记录" aria-pressed={isSelected}
+                className="absolute left-1 top-2 text-xs" onClick={event => {event.stopPropagation(); onToggleSelect(m.id);}}>
+                {isSelected ? '☑' : '□'}
+            </button>}
+            <FriendFeedNote note={m.metadata.friendFeedComment}/>
+        </div>;
+    }
+
+    // --- SYSTEM MESSAGE RENDERING ---
+    if (isSystem) {
+        const isCallSummary = m.metadata?.source === 'call-end-popup';
+
+        // Guidebook end card — rendered as pretty card, not ugly system pill
+        if (m.type === 'score_card') {
+            let scoreData: any = null;
+            try { scoreData = m.metadata?.scoreCard || JSON.parse(m.content); } catch {}
+            if (scoreData?.type === 'lifesim_reset_card') {
+                return (
+                    <div className={`flex items-center w-full ${selectionMode ? 'pl-8' : ''} animate-fade-in relative transition-[padding] duration-300`}>
+                        {selectionMode && (
+                            <div className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
+                                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
+                                    {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
+                                </div>
+                            </div>
+                        )}
+                        <div className="w-full px-4 my-3" {...interactionProps}>
+                            <div className="mx-auto w-72">
+                                <LifeSimResetCardView card={scoreData} />
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+            if (scoreData?.type === 'diary_card') {
+                const dateParts = (scoreData.date || '').split('-');
+                const monthDay = dateParts.length === 3 ? `${dateParts[1]}/${dateParts[2]}` : (scoreData.date || '');
+                const year = dateParts[0] || '';
+                const userText = (scoreData.userText || '').trim();
+                const charText = (scoreData.charText || '').trim();
+                const truncate = (s: string, n: number) => (s.length > n ? s.slice(0, n) + '…' : s);
+                return (
+                    <div className={`flex items-center w-full ${selectionMode ? 'pl-8' : ''} animate-fade-in relative transition-[padding] duration-300`}>
+                        {selectionMode && (
+                            <div className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
+                                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
+                                    {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
+                                </div>
+                            </div>
+                        )}
+                        <div className="w-full px-4 my-3" {...interactionProps}>
+                            <div className="sully-chat-card-face w-72 mx-auto rounded-2xl overflow-hidden shadow-md" style={{ border: '1.5px solid rgba(217,180,120,0.35)', background: 'linear-gradient(180deg, #fff9ec 0%, #fffdf6 35%, #fdf2dc 100%)' }}>
+                                {/* Header — date stamp + char avatar */}
+                                <div className="px-4 pt-3 pb-2.5 flex items-center gap-2.5" style={{ borderBottom: '1px dashed rgba(200,160,100,0.3)', background: 'linear-gradient(135deg, rgba(245,210,150,0.25), rgba(240,195,130,0.15))' }}>
+                                    {scoreData.charAvatar ? (
+                                        <TokenImg value={scoreData.charAvatar} className="w-9 h-9 rounded-xl object-cover shadow-sm shrink-0" style={{ boxShadow: '0 0 0 2px rgba(220,180,110,0.5)' }} />
+                                    ) : (
+                                        <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white text-sm font-bold shrink-0" style={{ background: 'linear-gradient(135deg, #d4a55a, #b8843a)' }}>{scoreData.charName?.[0] || '?'}</div>
+                                    )}
+                                    <div className="flex-1 min-w-0">
+                                        <div className="text-[9px] font-bold tracking-widest uppercase" style={{ color: '#a07840' }}>Exchange Diary · 交换日记</div>
+                                        <div className="text-xs font-bold truncate" style={{ color: '#5c3e1a' }}>与 {scoreData.charName} · {scoreData.date}</div>
+                                    </div>
+                                    <div className="shrink-0 text-right leading-none">
+                                        <div className="text-[8px] font-mono opacity-60" style={{ color: '#8a6230' }}>{year}</div>
+                                        <div className="text-base font-black font-mono" style={{ color: '#7a4e1a' }}>{monthDay}</div>
+                                    </div>
+                                </div>
+
+                                {/* User page */}
+                                <div className="px-4 pt-3 pb-2">
+                                    <div className="flex items-center justify-between mb-1.5">
+                                        <span className="text-[9px] font-bold tracking-widest uppercase" style={{ color: '#a07840' }}>● {scoreData.userName || '我'} 写道</span>
+                                        {scoreData.userPaperName && <span className="text-[8px] font-mono opacity-50" style={{ color: '#a07840' }}>{scoreData.userPaperName}</span>}
+                                    </div>
+                                    <div className="rounded-xl px-3 py-2.5 text-[11px] leading-relaxed whitespace-pre-wrap" style={{ background: 'rgba(255,253,245,0.85)', border: '1px solid rgba(217,180,120,0.25)', color: '#4a3520', fontFamily: 'ui-serif, Georgia, serif' }}>
+                                        {userText ? truncate(userText, 160) : <span className="opacity-40 italic">(空白页)</span>}
+                                    </div>
+                                </div>
+
+                                {/* Char page */}
+                                <div className="px-4 pb-3 pt-1.5">
+                                    <div className="flex items-center justify-between mb-1.5">
+                                        <span className="text-[9px] font-bold tracking-widest uppercase" style={{ color: '#a07840' }}>● {scoreData.charName} 回道</span>
+                                        {scoreData.charPaperName && <span className="text-[8px] font-mono opacity-50" style={{ color: '#a07840' }}>{scoreData.charPaperName}</span>}
+                                    </div>
+                                    <div className="rounded-xl px-3 py-2.5 text-[11px] leading-relaxed whitespace-pre-wrap" style={{ background: 'linear-gradient(135deg, rgba(255,245,220,0.85), rgba(255,238,200,0.7))', border: '1px solid rgba(217,180,120,0.3)', color: '#4a3520', fontFamily: 'ui-serif, Georgia, serif' }}>
+                                        {charText ? truncate(charText, 200) : <span className="opacity-40 italic">(空白页)</span>}
+                                    </div>
+                                </div>
+
+                                {/* Footer */}
+                                <div className="px-4 py-2 flex items-center justify-between" style={{ borderTop: '1px dashed rgba(200,160,100,0.25)', background: 'linear-gradient(135deg, rgba(245,210,150,0.12), rgba(240,195,130,0.06))' }}>
+                                    <span className="text-[9px]" style={{ color: '#b89060' }}>
+                                        {(scoreData.userStickerCount || 0) + (scoreData.charStickerCount || 0) > 0
+                                            ? `贴了 ${(scoreData.userStickerCount || 0) + (scoreData.charStickerCount || 0)} 张贴纸`
+                                            : '今天的纸面很干净'}
+                                    </span>
+                                    <span className="text-[9px] font-bold" style={{ color: '#a07840' }}>交换日记 ✿</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+            if (scoreData?.type === 'guidebook_card') {
+                const diff = (scoreData.finalAffinity ?? 0) - (scoreData.initialAffinity ?? 0);
+                const isPositive = diff > 0;
+                return (
+                    <div className={`flex items-center w-full ${selectionMode ? 'pl-8' : ''} animate-fade-in relative transition-[padding] duration-300`}>
+                        {selectionMode && (
+                            <div className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
+                                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
+                                    {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
+                                </div>
+                            </div>
+                        )}
+                        <div className="w-full px-4 my-3" {...interactionProps}>
+                            <div className="sully-chat-card-face w-72 mx-auto rounded-2xl overflow-hidden shadow-md" style={{ border: '1.5px solid rgba(200,185,190,0.4)', background: 'linear-gradient(180deg, #f0ebe8 0%, #fff 25%, #ece6e9 100%)' }}>
+                                {/* Header */}
+                                <div className="px-4 pt-3 pb-2 flex items-center gap-2.5" style={{ borderBottom: '1px solid rgba(200,185,190,0.2)', background: 'linear-gradient(135deg, rgba(200,185,190,0.2), rgba(190,175,195,0.15))' }}>
+                                    {scoreData.charAvatar ? (
+                                        <TokenImg value={scoreData.charAvatar} className="w-9 h-9 rounded-xl object-cover shadow-sm shrink-0" style={{ boxShadow: '0 0 0 2px rgba(180,165,170,0.4)' }} />
+                                    ) : (
+                                        <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white text-sm font-bold shrink-0" style={{ background: 'linear-gradient(135deg, #b8909a, #a07880)' }}>{scoreData.charName?.[0] || '?'}</div>
+                                    )}
+                                    <div className="flex-1 min-w-0">
+                                        <div className="text-[9px] font-bold tracking-widest uppercase" style={{ color: '#9b8a8e' }}>攻略本 · 结算报告</div>
+                                        <div className="text-xs font-bold truncate" style={{ color: '#5a4a50' }}>「{scoreData.title}」</div>
+                                    </div>
+                                    <div className={`text-lg font-black shrink-0 ${isPositive ? 'text-emerald-500' : diff < 0 ? 'text-red-400' : 'text-slate-400'}`}>
+                                        {isPositive ? '+' : ''}{diff}
+                                    </div>
+                                </div>
+                                {/* Body */}
+                                <div className="px-4 py-3 space-y-2.5">
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-[9px] font-bold shrink-0" style={{ color: '#9b8a8e' }}>好感度</span>
+                                        <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: 'rgba(230,220,225,0.6)' }}>
+                                            <div className="sully-chat-meter-fill h-full rounded-full" style={{ width: `${Math.min(Math.max((scoreData.finalAffinity + 100) / 200 * 100, 2), 100)}%`, background: isPositive ? 'linear-gradient(90deg, #c9b1bd, #b8909a)' : 'linear-gradient(90deg, #c8a0a8, #b87880)' }} />
+                                        </div>
+                                        <span className="text-[9px] font-mono font-bold shrink-0" style={{ color: '#8b7a7e' }}>{scoreData.finalAffinity}</span>
+                                    </div>
+                                    {scoreData.charVerdict && (
+                                        <div className="text-xs leading-relaxed italic" style={{ color: '#5a4a50' }}>"{scoreData.charVerdict}"</div>
+                                    )}
+                                    {scoreData.charNewInsight && (
+                                        <div className="rounded-xl px-3 py-2" style={{ background: 'linear-gradient(135deg, rgba(215,230,248,0.6), rgba(200,220,245,0.45))', border: '1px solid rgba(150,185,225,0.35)' }}>
+                                            <div className="text-[9px] font-bold mb-1" style={{ color: '#4a6a92' }}>◆ 这局游戏让我发现的你</div>
+                                            <div className="text-xs leading-relaxed italic" style={{ color: '#2a4a68' }}>{scoreData.charNewInsight}</div>
+                                        </div>
+                                    )}
+                                    <div className="flex items-center justify-between pt-1" style={{ borderTop: '1px solid rgba(200,185,190,0.15)' }}>
+                                        <span className="text-[9px]" style={{ color: '#c0b0b5' }}>{scoreData.rounds} 回合</span>
+                                        <span className="text-[9px] font-bold" style={{ color: '#9b8a8e' }}>攻略本 ♥</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+        }
+
+        // Clean up text: remove [System:] or [系统:] prefix for display
+        const displayText = m.content.replace(/^\[(System|系统|System Log|系统记录)\s*[:：]?\s*/i, '').replace(/\]$/, '').trim();
+
+        if (isCallSummary) {
+            const durationSec = Math.max(1, Number(m.metadata?.durationSec || 0));
+            const turnCount = Math.max(1, Number(m.metadata?.turnCount || 1));
+            const durationText = `${String(Math.floor(durationSec / 60)).padStart(2, '0')}:${String(durationSec % 60).padStart(2, '0')}`;
+            const callMemo = String(m.metadata?.keepsakeLine || `“今天这通电话，我会记很久。” —— ${m.metadata?.characterName || charName}`);
+            const memoTitle = m.metadata?.characterName || charName;
+            const memoAvatar = m.metadata?.characterAvatar || charAvatar;
+            const timeHint = durationSec <= 240 ? '差不多是一杯咖啡的时间' : '像听完一首喜欢的歌再多一点';
+
+            return (
+                <div className={`flex items-center w-full ${selectionMode ? 'pl-8' : ''} animate-fade-in relative transition-[padding] duration-300`}>
+                    {selectionMode && (
+                        <div className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
+                            <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
+                                {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
+                            </div>
+                        </div>
+                    )}
+                    <div className="w-full px-5 my-3" {...interactionProps}>
+                        <div className="sully-chat-card-face rounded-3xl bg-gradient-to-br from-slate-50 to-slate-100/80 border border-slate-200/50 p-4 shadow-sm">
+                            <div className="flex items-center gap-3">
+                                <TokenImg value={memoAvatar} alt={memoTitle} className="h-9 w-9 rounded-full object-cover ring-1 ring-slate-200/80" loading="lazy" decoding="async" />
+                                <div className="min-w-0 flex-1">
+                                    <div className="text-sm font-medium text-slate-600 truncate">和 {memoTitle} 通了电话</div>
+                                    <div className="text-xs text-slate-400 mt-0.5">{durationText} · {turnCount}轮对话</div>
+                                </div>
+                            </div>
+                            <div className="mt-3 rounded-2xl bg-white/70 border border-slate-100 px-3.5 py-2.5 text-[13px] italic leading-relaxed text-slate-500">
+                                {callMemo}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        return (
+            <div className={`flex items-center w-full ${selectionMode ? 'pl-8' : ''} animate-fade-in relative transition-[padding] duration-300`}>
+                {selectionMode && (
+                    <div className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
+                        <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
+                            {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
+                        </div>
+                    </div>
+                )}
+                <div className="flex justify-center my-6 px-10 w-full" {...interactionProps}>
+                    <div className="sully-chat-system-notice flex items-center gap-1.5 bg-white/60 bg-slate-200/40 backdrop-blur-md text-slate-500 px-3 py-1 rounded-full shadow-sm border border-slate-200/70 border-white/20 select-none cursor-pointer active:scale-95 transition-transform">
+                        {/* Optional Icon based on content */}
+                        <img src={displayText.includes('任务') ? 'https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/2728.png' :
+                        displayText.includes('纪念日') || displayText.includes('Event') ? 'https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f4c5.png' :
+                        displayText.includes('转账') ? 'https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f4b0.png' : 'https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f514.png'} alt="" className="w-4 h-4" />
+                        <span className="text-[10px] font-medium tracking-wide">{displayText}</span>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    if (m.type === 'interaction') {
+        return (
+            <>
+                {timeDividerNode}
+                <div className={`flex flex-col items-center ${marginBottom} w-full animate-fade-in relative transition-[padding] duration-300 ${selectionMode ? 'pl-8' : ''}`}>
+                    {selectionMode && (
+                        <div className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
+                            <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
+                                {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
+                            </div>
+                        </div>
+                    )}
+                    {timestampPosition === 'below' && showTimestamp !== 'never' && (
+                        <div className={`sully-chat-timestamp text-[10px] text-slate-400 mb-1 opacity-70 ${showTimestamp === 'hover' ? 'opacity-0 hover:opacity-100 transition-opacity' : ''}`}>{formatTime(m.timestamp)}</div>
+                    )}
+                    <div className="group relative cursor-pointer active:scale-95 transition-transform" {...interactionProps}>
+                            <div className="sully-chat-poke text-[11px] text-slate-500 bg-white/60 bg-slate-200/50 backdrop-blur-sm px-4 py-1.5 rounded-full flex items-center gap-1.5 border border-slate-200/70 border-white/40 shadow-sm select-none">
+                            <img src="https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f449.png" alt="poke" className="w-4 h-4 group-hover:animate-bounce" />
+                            <span className="font-medium opacity-80">{isUser ? '你' : charName}</span>
+                            <span className="opacity-60">戳了戳</span>
+                            <span className="font-medium opacity-80">{isUser ? charName : '你'}</span>
+                        </div>
+                    </div>
+                </div>
+            </>
+        );
+    }
+
+    // HTML 卡片（280px 定宽模块）默认位置就是"视觉居中"的约定：包装层打上 sully-html-wrap，
+    // 让「聊天细节微调」的贴边/缩进规则 :not() 绕开它——美化怎么开卡片都不挪窝。
+    const isHtmlCard = m.type === 'html_card';
+    // 音乐卡片（一起听 / 收歌单）与 HTML 卡片同为定宽模块，跟随同一套 chatModuleAlign 约定。
+    // 条件与下方渲染分支一致：没有 song 元数据会落回普通气泡，不按模块排版。
+    const isMusicCard = m.type === 'music_card' && !!m.metadata?.song;
+    const isModuleCard = isHtmlCard || isMusicCard;
+    // 聊天细节微调 chatModuleAlign：HTML 卡片 / 心象卡片 / 音乐卡片默认水平居中，'anchor' 才贴气泡列。
+    // 心象居中时抽出到气泡行上方的独立行（不带 .group 类，注入的钉位 CSS 自然不命中）。
+    const centerModules = moduleAlign !== 'anchor';
+    // 心象卡片（思考链）：默认渲染在气泡包装层内、气泡上方；居中模式挪到独立行。
+    const thinkingChainNode = !isUser && m.metadata?.thinkingChain ? (
+        <div className={`relative w-full ${selectionMode ? 'pl-7' : ''}`}>
+            {selectionMode && onToggleThinkingSelect && (
+                <div
+                    className="absolute left-0 top-3 cursor-pointer z-20 pointer-events-auto"
+                    onClick={(e) => { e.stopPropagation(); onToggleThinkingSelect(m.id); }}
+                >
+                    <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isThinkingSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
+                        {isThinkingSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
+                    </div>
+                </div>
+            )}
+            <div className={selectionMode ? 'pointer-events-none' : ''}>
+                <ThinkingChainBlock
+                    chain={String(m.metadata!.thinkingChain)}
+                    initiallyExpanded={previewExpanded}
+                    styleId={thinkingChainOptions?.styleId}
+                    customColors={thinkingChainOptions?.customColors}
+                    onOpenSettings={thinkingChainOptions?.onOpenSettings}
+                    translation={m.metadata?.thinkingChainTranslation}
+                    onTranslate={thinkingChainOptions?.onTranslate ? () => thinkingChainOptions.onTranslate!(m) : undefined}
+                />
+            </div>
+        </div>
+    ) : null;
+    const commonLayout = (content: React.ReactNode) => (
+        <>
+            {timeDividerNode}
+            {centerModules && thinkingChainNode && (
+                <div className="sully-chat-psyche-row px-3 flex justify-center">
+                    <div className="w-[72%] max-w-[72%]">{thinkingChainNode}</div>
+                </div>
+            )}
+            <div data-selecting={selectionMode || undefined} className={[
+                'sully-chat-message',
+                isUser
+                    ? 'sully-chat-message-user justify-end'
+                    : `sully-chat-message-ai ${isModuleCard && centerModules ? 'justify-center' : 'justify-start'}`,
+                isFirstInGroup ? 'sully-chat-message-group-first' : '',
+                isLastInGroup ? 'sully-chat-message-group-last' : '',
+                isModuleCard ? 'sully-chat-message-module' : '',
+                `flex items-end ${marginBottom} px-3 group select-none relative transition-[padding] duration-300`,
+                selectionMode ? 'pl-12' : '',
+            ].filter(Boolean).join(' ')}
+            style={{
+                ...(locationPinCharId ? { marginBottom: 18 } : {}),
+                '--sully-chat-message-avatar-size': `${avatarSizePx}px`,
+                '--sully-chat-avatar-time-space': showAvatarTime ? `${AVATAR_TIMESTAMP_HEIGHT}px` : undefined,
+                minHeight: showAvatarTime && shouldShowAvatar && !isModuleCard && avatarPlacement === 'beside' ? avatarSizePx + AVATAR_TIMESTAMP_HEIGHT : undefined,
+            } as React.CSSProperties}>
+                {selectionMode && (
+                    <div className="absolute left-3 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
+                        <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
+                            {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
+                        </div>
+                    </div>
+                )}
+
+                {/* 白框布局钩子：组首额外挂一份默认隐藏的头像；显示它即可做“每轮一次、头像在气泡上方”。 */}
+                {isFirstInGroup && !isModuleCard && (
+                    <div className={`sully-chat-turn-avatar-slot hidden absolute top-0 z-0 ${isUser ? 'right-3' : (selectionMode ? 'left-14' : 'left-3')}`}>
+                        {renderAvatar(isUser ? userAvatar : charAvatar, true)}
+                    </div>
+                )}
+
+                {/* HTML / 音乐卡片是独立模块，不继承普通消息外壳的角色头像。卡片内部自己的头像不受影响。 */}
+                {!isUser && !isModuleCard && (
+                    <div className={`sully-chat-message-avatar-slot absolute bottom-0 z-0 ${selectionMode ? 'left-14' : 'left-3'} transition-[left] duration-300`}>
+                        {renderAvatar(charAvatar)}
+                    </div>
+                )}
+
+                {/*
+                    UPDATED: Limit bubble max-width to 72% for better spacing.
+                    Added min-w-0 to prevent flexbox overflow issues.
+                    Added explicit margins to clear absolute avatars.
+                */}
+                <div className={`sully-chat-message-content relative min-w-0 ${isModuleCard && centerModules ? 'w-fit max-w-full mx-auto' : `max-w-[72%] ${!isUser ? 'ml-12' : 'mr-12'}`} ${isModuleCard ? 'sully-html-wrap' : ''}`}>
+                    <div
+                        aria-hidden="true"
+                        className={`absolute -right-10 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center pointer-events-none transition-all duration-150 ${isReplyReady ? 'bg-indigo-500 text-white shadow-md shadow-indigo-200' : 'bg-white/90 text-slate-400 shadow-sm'}`}
+                        style={{
+                            opacity: Math.min(1, Math.abs(replyOffset) / 36),
+                            transform: replyOffset !== 0 ? `translateY(-50%) scale(${isReplyReady ? 1 : 0.86})` : undefined,
+                        }}
+                    >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                            <path d="M9 17 4 12l5-5" />
+                            <path d="M4 12h10a6 6 0 0 1 6 6v1" />
+                        </svg>
+                    </div>
+                    <div
+                        className={`relative flex flex-col ${isModuleCard && centerModules ? 'items-center' : (isUser ? 'items-end' : 'items-start')} min-w-0`}
+                        style={{
+                            transform: replyOffset !== 0 ? `translateX(${replyOffset}px)` : undefined,
+                            transition: isReplyGestureActive ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                            touchAction: 'pan-y',
+                            userSelect: 'none',
+                            WebkitUserSelect: 'none',
+                            WebkitTouchCallout: 'none',
+                        } as React.CSSProperties}
+                        {...interactionProps}
+                    >
+                    {!centerModules && thinkingChainNode}
+                    <div className={selectionMode ? 'pointer-events-none' : ''}>
+                        {<ChatCardSurface message={m}>{content}</ChatCardSurface>}
+                    </div>
+                    {/* 工具胶囊放在气泡列的正常文档流里，气泡下方的时间（absolute top-full）会自动排到它下面，两者不会叠在一起。 */}
+                    {toolTrace && (
+                        <div className="sully-chat-tool-trace mt-1 inline-flex max-w-full items-start gap-1 rounded-xl border border-slate-200/70 bg-white/80 px-2 py-0.5 text-[10.5px] font-medium leading-snug text-slate-500 shadow-sm select-none">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-px h-3 w-3 shrink-0" aria-hidden="true">
+                                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+                            </svg>
+                            <span className="min-w-0 break-words">调用了工具：{toolTrace}</span>
+                        </div>
+                    )}
+                    {(showSendProgress || showBelowTimestamp) && (
+                        <div className={`sully-chat-timestamp-slot absolute top-full ${isUser ? 'right-0' : 'left-0'} mt-0.5 px-1 flex items-center gap-1 text-[9px] text-slate-400/80 font-medium whitespace-nowrap pointer-events-none`}>
+                            {showSendProgress && <ChatSendProgress phase={sendPhase!} />}
+                            {showBelowTimestamp && (
+                                <span className={`sully-chat-timestamp ${showTimestamp === 'hover' ? 'opacity-0 group-hover:opacity-100 transition-opacity' : ''}`}>
+                                    {formatTime(m.timestamp)}
+                                </span>
+                            )}
+                        </div>
+                    )}
+                    </div>
+                </div>
+
+                {/* 用户侧若存在导入/历史模块卡，也保持同一条“卡片不带消息外侧头像”规则。 */}
+                {isUser && !isModuleCard && (
+                    <div className={`sully-chat-message-avatar-slot absolute right-3 bottom-0 z-0 transition-[left] duration-300`}>
+                        {renderAvatar(userAvatar)}
+                        {locationPinCharId && <ChatLocationPin charId={locationPinCharId} />}
+                    </div>
+                )}
+            </div>
+        </>
+    );
+
+    // [New] Social Card Rendering
+    // --- Chat Forward Card ---
+    if (m.type === 'chat_forward') {
+        let forwardData: any = null;
+        try { forwardData = JSON.parse(m.content); } catch {}
+        if (forwardData) {
+            return <ForwardCard forwardData={forwardData} commonLayout={commonLayout} interactionProps={interactionProps} selectionMode={selectionMode} />;
+        }
+    }
+
+    // --- Music Card Rendering (一起听 / 加入歌单) ---
+    if (m.type === 'sully_help_card' && m.role === 'assistant' && m.charId === BUILTIN_SULLY_ID) {
+        return commonLayout(<SullyHelpCard />);
+    }
+
+    if (m.type === 'music_card' && m.metadata?.song) {
+        const song = m.metadata.song as { songId: number; name: string; artists: string; albumPic: string };
+        const intent = (m.metadata.intent || 'join') as 'join' | 'add' | 'join_and_add';
+        const isTogether = intent === 'join' || intent === 'join_and_add';
+        const addedTo = m.metadata.addedToPlaylistTitle as string | undefined;
+
+        // 头像渲染：有图用图，无图显姓名首字
+        const renderAvatar = (src: string | undefined, name: string, ring: string) => (
+            <div
+                className="relative shrink-0 rounded-full overflow-hidden"
+                style={{
+                    width: 32, height: 32,
+                    boxShadow: `0 0 0 2px #fff, 0 0 0 3.5px ${ring}, 0 2px 6px ${ring}66`,
+                }}
+            >
+                {src ? (
+                    <TokenImg value={src} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer"
+                        onError={(e: any) => {
+                            const img = e.target;
+                            const p = img.parentElement;
+                            if (!p || p.querySelector('.ava-fallback')) return;
+                            img.style.display = 'none';
+                            const fb = document.createElement('div');
+                            fb.className = 'ava-fallback w-full h-full flex items-center justify-center text-white text-xs font-semibold';
+                            fb.style.background = `linear-gradient(135deg, ${ring}, #c3b2ff)`;
+                            fb.textContent = (name || '·').slice(0, 1);
+                            p.appendChild(fb);
+                        }}
+                    />
+                ) : (
+                    <div className="w-full h-full flex items-center justify-center text-white text-xs font-semibold"
+                        style={{ background: `linear-gradient(135deg, ${ring}, #c3b2ff)` }}>
+                        {(name || '·').slice(0, 1)}
+                    </div>
+                )}
+            </div>
+        );
+
+        return commonLayout(
+            <div className="sully-chat-card-face w-64 rounded-2xl overflow-hidden shadow-sm border cursor-pointer active:opacity-90 transition-opacity"
+                style={{
+                    borderColor: '#f3d9e6',
+                    background: 'linear-gradient(135deg, #fff2f7 0%, #f5edff 55%, #eaf1ff 100%)',
+                }}>
+
+                {/* 一起听 · 居中双头像头图（仅 join / join_and_add 显示）*/}
+                {isTogether && (
+                    <div className="relative px-3 pt-3 pb-2 overflow-hidden">
+                        {/* 粉紫光晕背景 */}
+                        <div aria-hidden className="pointer-events-none absolute inset-0 opacity-70"
+                            style={{
+                                background: `radial-gradient(ellipse at 30% 50%, rgba(255,170,200,0.32) 0%, transparent 52%),
+                                             radial-gradient(ellipse at 70% 50%, rgba(195,178,255,0.32) 0%, transparent 55%)`,
+                            }} />
+                        {/* 居中：用户头像 · ♥ · 角色头像 */}
+                        <div className="relative flex items-center justify-center gap-2">
+                            {renderAvatar(userAvatar, '你', '#ffb5cf')}
+                            <svg width="16" height="15" viewBox="0 0 24 22" fill="none"
+                                className="animate-pulse"
+                                style={{ color: '#ff7fae', filter: 'drop-shadow(0 0 5px rgba(255,127,174,0.55))' }}>
+                                <path d="M12 21s-8-5.3-8-11.5C4 6 6.5 3.5 9.5 3.5c1.6 0 3 .8 2.5 2.2C11.5 4.3 12.9 3.5 14.5 3.5 17.5 3.5 20 6 20 9.5 20 15.7 12 21 12 21z"
+                                    fill="currentColor" />
+                            </svg>
+                            {renderAvatar(charAvatar, charName, '#c3b2ff')}
+                        </div>
+                        {/* 标签 */}
+                        <div className="relative mt-1.5 text-center text-[9px] tracking-[0.3em] uppercase font-semibold"
+                            style={{ color: '#9c6fc2', opacity: 0.8 }}>
+                            Listening Together
+                        </div>
+                        <div className="relative mt-0.5 text-center text-[11px]"
+                            style={{ color: '#5a49a8', fontFamily: `'Noto Serif','Georgia',serif` }}>
+                            <span className="font-medium">你</span>
+                            <span className="mx-1.5 opacity-50">×</span>
+                            <span className="font-medium">{charName || 'Ta'}</span>
+                            {intent === 'join_and_add' && (
+                                <span className="ml-1.5 text-[9px] px-1.5 py-0.5 rounded-full align-middle"
+                                    style={{ background: 'rgba(195,178,255,0.3)', color: '#7a5db0', border: '1px solid rgba(195,178,255,0.5)' }}>
+                                    + 歌单
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                )}
+
+                {/* Cover */}
+                <div className="sully-chat-card-banner relative w-full h-28 overflow-hidden">
+                    {song.albumPic ? (
+                        <TokenImg
+                            value={song.albumPic}
+                            alt=""
+                            className="w-full h-full object-cover"
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            onError={(e: any) => {
+                                const img = e.target;
+                                const container = img.parentElement;
+                                if (!container) return;
+                                img.style.display = 'none';
+                                if (container.querySelector('.music-cover-fallback')) return;
+                                const fallback = document.createElement('div');
+                                fallback.className = 'music-cover-fallback w-full h-full flex items-center justify-center';
+                                fallback.style.background = 'linear-gradient(135deg, #8b7ab8 0%, #6b95c7 100%)';
+                                fallback.innerHTML = `<div style="color:rgba(255,255,255,0.9);font-size:24px;">♪</div>`;
+                                container.appendChild(fallback);
+                            }}
+                        />
+                    ) : (
+                        <div className="w-full h-full flex items-center justify-center"
+                            style={{ background: 'linear-gradient(135deg, #8b7ab8 0%, #6b95c7 100%)' }}>
+                            <span style={{ color: 'rgba(255,255,255,0.9)', fontSize: '28px' }}>♪</span>
+                        </div>
+                    )}
+                    {/* 纯"收入歌单"保留角标；一起听意图已在头部表达，不再重复 */}
+                    {!isTogether && (
+                        <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-full backdrop-blur-sm text-[9px] font-medium"
+                            style={{ background: 'rgba(255,255,255,0.85)', color: '#5a49a8' }}>
+                            📌 收入歌单
+                        </div>
+                    )}
+                </div>
+                <div className="p-3">
+                    <div className="font-bold text-sm line-clamp-1 leading-snug"
+                        style={{ color: '#2a1f4d', fontFamily: `'Noto Serif','Georgia',serif` }}>
+                        {song.name || '未命名'}
+                    </div>
+                    <div className="text-[10px] mt-0.5 truncate" style={{ color: '#6b5b8f' }}>
+                        {song.artists || '—'}
+                    </div>
+                    {addedTo && (
+                        <div className="text-[9px] mt-1.5 italic" style={{ color: '#5a49a8' }}>
+                            已加入《{addedTo}》
+                        </div>
+                    )}
+                    <div className="mt-2 pt-1.5 flex items-center gap-1 text-[9px] border-t" style={{ color: '#a89bc5', borderColor: '#e0d9f0' }}>
+                        <span style={{ color: '#5a49a8', fontWeight: 600 }}>Shizuku Music</span>
+                        <span>·</span>
+                        <span>{isUser ? '分享' : '互动'}</span>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    // --- XHS Card Rendering (小红书笔记卡片) ---
+    if (m.type === 'xhs_card' && m.metadata?.xhsNote) {
+        const note = m.metadata.xhsNote;
+        const noteUrl = buildXhsNoteLink(note, /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
+            || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        return commonLayout(
+            <a href={noteUrl} target="_blank" rel="noopener noreferrer"
+                className="sully-chat-card-face block no-underline w-64 bg-white rounded-xl overflow-hidden shadow-sm border border-slate-100 cursor-pointer active:opacity-90 transition-opacity">
+                {/* Cover image */}
+                {note.coverUrl ? (
+                    <div className="sully-chat-card-media relative w-full h-36 bg-slate-100 overflow-hidden">
+                        <img
+                            src={note.coverUrl}
+                            alt=""
+                            className="w-full h-full object-cover"
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            crossOrigin="anonymous"
+                            onError={(e: any) => {
+                                // 图片加载失败时显示占位图（保持卡片高度）
+                                const img = e.target;
+                                const container = img.parentElement;
+                                if (!container) return;
+                                img.style.display = 'none';
+                                // 避免重复插入占位
+                                if (container.querySelector('.xhs-cover-fallback')) return;
+                                const fallback = document.createElement('div');
+                                fallback.className = 'xhs-cover-fallback w-full h-full bg-gradient-to-br from-red-50 to-pink-100 flex items-center justify-center';
+                                fallback.innerHTML = `<div class="text-center"><div class="mb-1"><img src="https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f4d5.png" alt="" class="w-6 h-6 mx-auto" /></div><div class="text-[10px] text-red-300 font-medium">${note.title ? '封面加载失败' : '小红书笔记'}</div></div>`;
+                                container.appendChild(fallback);
+                            }}
+                        />
+                        {note.type === 'video' && (
+                            <div className="absolute top-2 right-2 bg-black/50 rounded-full px-1.5 py-0.5 flex items-center gap-0.5">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3 text-white"><path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z" /></svg>
+                                <span className="text-[9px] text-white font-medium">视频</span>
+                            </div>
+                        )}
+                    </div>
+                ) : (
+                    <div className="sully-chat-card-banner h-14 bg-gradient-to-r from-red-400 to-pink-500 flex items-center justify-center">
+                        <span className="text-white/80 text-xs font-medium tracking-wide">小红书笔记</span>
+                    </div>
+                )}
+                <div className="p-3">
+                    {/* Title */}
+                    <div className="font-bold text-sm text-slate-800 line-clamp-2 leading-snug mb-1.5">{note.title || '无标题笔记'}</div>
+                    {/* Description */}
+                    {note.desc && <p className="text-xs text-slate-500 line-clamp-3 leading-relaxed mb-2">{note.desc}</p>}
+                    {/* Author + Likes */}
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-50">
+                        <div className="flex items-center gap-1.5">
+                            <div className="w-4 h-4 rounded-full bg-gradient-to-br from-red-400 to-pink-400 flex items-center justify-center text-[8px] text-white font-bold">{(note.author || '?')[0]}</div>
+                            <span className="text-[10px] text-slate-500 truncate max-w-[100px]">{note.author || '小红书用户'}</span>
+                        </div>
+                        <div className="flex items-center gap-1 text-[10px] text-slate-400">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3 text-red-300"><path d="m9.653 16.915-.005-.003-.019-.01a20.759 20.759 0 0 1-1.162-.682 22.045 22.045 0 0 1-2.582-1.9C4.045 12.733 2 10.352 2 7.5a4.5 4.5 0 0 1 8-2.828A4.5 4.5 0 0 1 18 7.5c0 2.852-2.044 5.233-3.885 6.82a22.049 22.049 0 0 1-3.744 2.582l-.019.01-.005.003h-.002a.723.723 0 0 1-.692 0l-.003-.002Z" /></svg>
+                            <span>{note.likes || 0}</span>
+                        </div>
+                    </div>
+                    {/* Footer label */}
+                    <div className="mt-2 pt-1.5 flex items-center gap-1 text-[9px] text-slate-300">
+                        <span className="text-red-400 font-bold">小红书</span> <span>·</span> <span>{note.type === 'video' ? '视频' : '笔记'}{isUser ? '分享' : '推荐'}</span>
+                    </div>
+                    <div className="mt-1 text-[10px] text-slate-400"
+                        onPointerDown={e => { if (!selectionMode) e.stopPropagation(); }}
+                        onContextMenu={e => { if (!selectionMode) e.stopPropagation(); }}
+                        style={{WebkitTouchCallout:'default'}}>
+                        {noteUrl ? '点击查看原帖 · 长按此处复制链接' : '这张卡片缺少有效链接，可按标题搜索原帖'}
+                    </div>
+                </div>
+            </a>
+        );
+    }
+
+    // --- Webpage Share Card (用户分享的网页 / 视频平台链接) ---
+    if (m.type === 'webpage_card' && m.metadata?.webpage) {
+        const wp = m.metadata.webpage;
+        const vd = wp.video; // videoParser 解析路径才有：平台/作者/热度
+        let host = (wp.siteName || '').trim();
+        try { host = new URL(wp.finalUrl || wp.url).hostname.replace(/^www\./, ''); } catch { /* 用 siteName 兜底 */ }
+        const openPage = () => {
+            const u = wp.finalUrl || wp.url;
+            if (u) window.open(u, '_blank', 'noopener,noreferrer');
+        };
+        const excerpt = (wp.excerpt || '').trim();
+        const vdStats = vd ? [
+            vd.playCount ? `▶ ${formatStatCount(vd.playCount)}` : '',
+            vd.likeCount ? `♥ ${formatStatCount(vd.likeCount)}` : '',
+            vd.commentCount ? `💬 ${formatStatCount(vd.commentCount)}` : '',
+        ].filter(Boolean) : [];
+        return commonLayout(
+            <div
+                onClick={openPage}
+                className="sully-chat-card-face w-64 bg-white rounded-2xl overflow-hidden border border-slate-200/80 shadow-[0_2px_10px_rgba(0,0,0,0.05)] cursor-pointer active:opacity-90 transition-opacity">
+                {/* 封面图（og:image / 正文首图 / 视频封面），加载失败自动隐藏 */}
+                {wp.image && (
+                    <div className="sully-chat-card-media relative w-full h-32 bg-slate-100 overflow-hidden">
+                        <img
+                            src={wp.image}
+                            alt=""
+                            className="w-full h-full object-cover"
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            onError={(e: any) => { const c = e.target?.parentElement; if (c) c.style.display = 'none'; }}
+                        />
+                        {/* 视频分享：封面加播放角标；图集显示张数 */}
+                        {vd && vd.contentType !== 'image' && (
+                            <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                                <span className="w-10 h-10 rounded-full bg-black/40 backdrop-blur-[2px] flex items-center justify-center">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-5 h-5 text-white translate-x-[1px]"><path d="M6.3 2.84A1.5 1.5 0 0 0 4 4.11v11.78a1.5 1.5 0 0 0 2.3 1.27l9.34-5.89a1.5 1.5 0 0 0 0-2.54L6.3 2.84Z" /></svg>
+                                </span>
+                            </span>
+                        )}
+                        {vd && vd.contentType === 'image' && !!vd.imageCount && (
+                            <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/45 text-white text-[9px] font-medium pointer-events-none">
+                                图集 · {vd.imageCount}张
+                            </span>
+                        )}
+                    </div>
+                )}
+                <div className="p-3.5">
+                    {/* 域名 / 平台行 */}
+                    <div className="flex items-center gap-1.5 mb-2">
+                        <span className="w-4 h-4 rounded-full bg-slate-100 flex items-center justify-center shrink-0">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-2.5 h-2.5 text-slate-400">
+                                <path fillRule="evenodd" d="M12.232 4.232a2.5 2.5 0 0 1 3.536 3.536l-1.225 1.224a.75.75 0 0 0 1.061 1.06l1.224-1.224a4 4 0 0 0-5.656-5.656l-3 3a4 4 0 0 0 .225 5.865.75.75 0 0 0 .977-1.138 2.5 2.5 0 0 1-.142-3.667l3-3Z" clipRule="evenodd" />
+                                <path fillRule="evenodd" d="M11.603 7.963a.75.75 0 0 0-.977 1.138 2.5 2.5 0 0 1 .142 3.667l-3 3a2.5 2.5 0 0 1-3.536-3.536l1.225-1.224a.75.75 0 0 0-1.061-1.06l-1.224 1.224a4 4 0 1 0 5.656 5.656l3-3a4 4 0 0 0-.225-5.865Z" clipRule="evenodd" />
+                            </svg>
+                        </span>
+                        <span className="text-[11px] text-slate-400 font-medium truncate">{vd?.platformLabel || host || '网页'}</span>
+                    </div>
+                    {/* 标题 */}
+                    <div className="font-semibold text-[15px] text-slate-800 line-clamp-2 leading-snug">{wp.title || host || '网页'}</div>
+                    {/* 视频分享：作者 + 热度行 */}
+                    {vd ? (
+                        <div className="flex items-center justify-between mt-1.5 gap-2">
+                            <span className="text-[10px] text-slate-500 truncate">{vd.authorName ? `@${vd.authorName}` : ''}</span>
+                            {vdStats.length > 0 && (
+                                <span className="text-[10px] text-slate-400 shrink-0">{vdStats.join(' · ')}</span>
+                            )}
+                        </div>
+                    ) : excerpt ? (
+                        <p className="text-xs text-slate-500 line-clamp-3 leading-relaxed mt-1.5">{excerpt}</p>
+                    ) : (
+                        <p className="text-[11px] text-slate-300 mt-1.5">未能提取到正文预览，点开看原网页</p>
+                    )}
+                </div>
+            </div>
+        );
+    }
+
+    if (m.type === 'mcd_card') {
+        const meta = m.metadata || {};
+        const kind = meta.mcdCardKind;
+        // 来自小程序的卡片 (proposal / cart / candidate) → 主聊天里只渲染一张漂亮的"刷卡"占位
+        // 真实可交互内容只在小程序界面里展示, 主聊天里点小程序按钮回到那个界面看。
+        if (kind === 'proposal' || kind === 'cart' || kind === 'candidate' || meta.fromMcdMiniApp) {
+            const label = kind === 'proposal' ? '推荐了几样'
+                : kind === 'cart' ? '想下单的购物车'
+                : kind === 'candidate' ? '问问意见'
+                : '麦当劳卡片';
+            const summary = kind === 'proposal' && Array.isArray(meta.mcdProposal?.items)
+                ? `${meta.mcdProposal.items.length} 件: ${meta.mcdProposal.items.slice(0, 3).map((i: any) => i.name).join(' / ')}${meta.mcdProposal.items.length > 3 ? '…' : ''}`
+                : kind === 'cart' && Array.isArray(meta.mcdCartItems)
+                ? `${meta.mcdCartItems.length} 件: ${meta.mcdCartItems.slice(0, 3).map((i: any) => i.name).join(' / ')}${meta.mcdCartItems.length > 3 ? '…' : ''}`
+                : kind === 'candidate' && meta.mcdCandidate?.name
+                ? `「${meta.mcdCandidate.name}」`
+                : '';
+            return commonLayout(
+                <div className="sully-chat-card-face w-60 rounded-2xl overflow-hidden border border-yellow-200 shadow-sm bg-gradient-to-br from-yellow-50 to-amber-50 select-none">
+                    <div className="flex items-center gap-2 px-3 py-2 bg-gradient-to-r from-yellow-300 to-amber-300">
+                        <span className="text-lg">🍟</span>
+                        <div className="flex-1 min-w-0">
+                            <div className="text-[10px] text-yellow-900/70 leading-none">麦当劳卡片</div>
+                            <div className="text-[11px] font-bold text-yellow-900 leading-tight">{label}</div>
+                        </div>
+                    </div>
+                    <div className="px-3 py-2 text-[10px] text-slate-500 leading-snug min-h-[28px]">
+                        {summary || '在麦当劳小程序里查看完整内容'}
+                    </div>
+                    <div className="px-3 pb-2 text-[9px] text-yellow-700/60 italic">
+                        💳 已记录在麦记录里
+                    </div>
+                </div>
+            );
+        }
+        // 老的 mcd_card (从旧 LLM 工具调用残留 / 无 kind), 保持原有 McdCard 渲染兼容
+        return commonLayout(
+            <McdCard
+                toolName={meta.mcdToolName || m.content || 'mcd_tool'}
+                args={meta.mcdToolArgs}
+                result={meta.mcdToolResult}
+                error={meta.mcdToolError}
+                rawText={meta.mcdToolRawText}
+                kind={kind || 'generic'}
+                onSendCart={onMcdSendCart}
+                onCandidate={onMcdCandidate}
+                cartItems={meta.mcdCartItems}
+                candidateItem={meta.mcdCandidate}
+            />
+        );
+    }
+
+    if (m.type === 'luckin_card') {
+        const meta = m.metadata || {};
+        const kind = meta.luckinCardKind;
+        // 来自小程序的卡片 (proposal / cart / candidate) → 主聊天里只渲染一张"刷卡"占位
+        if (kind === 'proposal' || kind === 'cart' || kind === 'candidate' || meta.fromLuckinMiniApp) {
+            const label = kind === 'proposal' ? '推荐了几样'
+                : kind === 'cart' ? '想下单的购物车'
+                : kind === 'candidate' ? '问问意见'
+                : '瑞幸卡片';
+            const summary = kind === 'proposal' && Array.isArray(meta.luckinProposal?.items)
+                ? `${meta.luckinProposal.items.length} 件: ${meta.luckinProposal.items.slice(0, 3).map((i: any) => i.name).join(' / ')}${meta.luckinProposal.items.length > 3 ? '…' : ''}`
+                : kind === 'cart' && Array.isArray(meta.luckinCartItems)
+                ? `${meta.luckinCartItems.length} 件: ${meta.luckinCartItems.slice(0, 3).map((i: any) => i.name).join(' / ')}${meta.luckinCartItems.length > 3 ? '…' : ''}`
+                : kind === 'candidate' && meta.luckinCandidate?.name
+                ? `「${meta.luckinCandidate.name}」`
+                : '';
+            return commonLayout(
+                <div className="sully-chat-card-face w-60 rounded-2xl overflow-hidden border border-blue-200 shadow-sm bg-gradient-to-br from-blue-50 to-sky-50 select-none">
+                    <div className="flex items-center gap-2 px-3 py-2 bg-gradient-to-r from-blue-600 to-sky-500">
+                        <span className="text-lg">🦌</span>
+                        <div className="flex-1 min-w-0">
+                            <div className="text-[10px] text-white/70 leading-none">瑞幸卡片</div>
+                            <div className="text-[11px] font-bold text-white leading-tight">{label}</div>
+                        </div>
+                    </div>
+                    <div className="px-3 py-2 text-[10px] text-slate-500 leading-snug min-h-[28px]">
+                        {summary || '在瑞幸小程序里查看完整内容'}
+                    </div>
+                    <div className="px-3 pb-2 text-[9px] text-blue-700/60 italic">
+                        💳 已记录在瑞幸记录里
+                    </div>
+                </div>
+            );
+        }
+        // 结账卡 (聊天点单 previewOrder 的终点): 可改数量 + 直接扫码支付
+        if (kind === 'checkout' && meta.luckinToolResult) {
+            return commonLayout(
+                <LuckinCheckoutCard
+                    deptId={meta.luckinToolArgs?.deptId}
+                    args={meta.luckinToolArgs}
+                    preview={meta.luckinToolResult}
+                    loc={meta.luckinLoc}
+                />
+            );
+        }
+        // 工具结果卡 (门店/商品/订单) 或老的 luckin_card → 走 LuckinCard 渲染
+        return commonLayout(
+            <LuckinCard
+                toolName={meta.luckinToolName || m.content || 'luckin_tool'}
+                args={meta.luckinToolArgs}
+                result={meta.luckinToolResult}
+                error={meta.luckinToolError}
+                rawText={meta.luckinToolRawText}
+                kind={kind || 'generic'}
+                onSendCart={onLuckinSendCart}
+                onCandidate={onLuckinCandidate}
+                cartItems={meta.luckinCartItems}
+                candidateItem={meta.luckinCandidate}
+            />
+        );
+    }
+
     if (m.type === 'vr_card') {
         const md: any = m.metadata || {};
         const roomNameMap: Record<string, string> = {
@@ -2635,7 +2702,7 @@ const MessageItem = React.memo(({
         if (sarNote?.id) {
             const card = (
                 <div className="w-72 max-w-[82vw]">
-                    <div className="relative overflow-hidden border border-stone-400/65 shadow-[4px_6px_0_rgba(86,78,66,.18)]" style={{ background: '#f4eddf', color: '#3f4744' }}>
+                    <div className="sully-chat-card-face relative overflow-hidden border border-stone-400/65 shadow-[4px_6px_0_rgba(86,78,66,.18)]" style={{ background: '#f4eddf', color: '#3f4744' }}>
                         <div className="absolute inset-y-0 left-0 w-1.5 bg-gradient-to-b from-teal-700/80 via-slate-500/60 to-rose-700/70" />
                         <div className="px-4 pl-5 pt-3 pb-2.5 flex items-start gap-2 border-b border-stone-400/45">
                             <span className="mt-0.5 text-[15px] text-teal-700">✦</span>
@@ -2671,7 +2738,7 @@ const MessageItem = React.memo(({
         const card = (
             <div className="w-64">
                 <div
-                    className="rounded-xl overflow-hidden border border-indigo-300/40 shadow-[0_4px_16px_rgba(60,40,120,0.22)]"
+                    className="sully-chat-card-face rounded-xl overflow-hidden border border-indigo-300/40 shadow-[0_4px_16px_rgba(60,40,120,0.22)]"
                     style={{ background: 'linear-gradient(155deg,#2a2350 0%,#1b1838 100%)' }}
                 >
                     {/* 头部：彼方 · 房间 */}
@@ -2733,7 +2800,7 @@ const MessageItem = React.memo(({
         const accent = '#b89bff';
         const card = (
             <div className="w-64">
-                <div className="relative rounded-2xl overflow-hidden border shadow-[0_8px_28px_rgba(40,30,70,0.45)]"
+                <div className="sully-chat-card-face relative rounded-2xl overflow-hidden border shadow-[0_8px_28px_rgba(40,30,70,0.45)]"
                     style={{ borderColor: 'rgba(184,155,255,0.3)', background: 'linear-gradient(160deg,#221c33 0%,#171327 55%,#100d1c 100%)' }}>
                     <div className="absolute -top-7 -right-5 w-24 h-24 rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle,rgba(184,155,255,.4),transparent 70%)' }} />
                     <div className="absolute inset-0 pointer-events-none opacity-50" style={{ backgroundImage: 'radial-gradient(1px 1px at 22% 24%,#c9b8ec,transparent),radial-gradient(1px 1px at 62% 18%,#e7c9f0,transparent),radial-gradient(1px 1px at 42% 36%,#bcd0f0,transparent)' }} />
@@ -2772,7 +2839,7 @@ const MessageItem = React.memo(({
     if (m.type === 'group_topic_card') {
         const box: any = m.metadata?.groupTopicBox || {};
         const card = (
-            <div className="w-72 rounded-2xl overflow-hidden border border-violet-200/70 bg-gradient-to-br from-violet-50 via-white to-indigo-50 shadow-sm">
+            <div className="sully-chat-card-face w-72 rounded-2xl overflow-hidden border border-violet-200/70 bg-gradient-to-br from-violet-50 via-white to-indigo-50 shadow-sm">
                 <div className="px-4 pt-3 pb-2 border-b border-violet-100 flex items-center gap-2">
                     <span className="w-8 h-8 rounded-xl bg-violet-100 text-violet-600 flex items-center justify-center">💬</span>
                     <div className="min-w-0 flex-1">
@@ -2781,6 +2848,7 @@ const MessageItem = React.memo(({
                     </div>
                 </div>
                 <div className="px-4 py-3">
+                    <GroupTopicDate box={box} />
                     <p className="text-[12px] leading-6 text-slate-600 whitespace-pre-wrap max-h-48 overflow-y-auto no-scrollbar">{box.summary || m.content}</p>
                 </div>
                 <div className="px-4 py-2 border-t border-violet-100 text-[9px] text-violet-400 flex justify-between">
@@ -2821,7 +2889,7 @@ const MessageItem = React.memo(({
             const card = (
                 <div className="w-64">
                     {/* 用原生 <details> 折叠：默认收起，点头部展开（无需 React state，避免在分支里用 hook） */}
-                    <details className="group relative rounded-2xl overflow-hidden border shadow-[0_8px_24px_rgba(10,12,20,0.5)] [&_summary]:list-none [&::-webkit-details-marker]:hidden"
+                    <details className="sully-chat-card-face group relative rounded-2xl overflow-hidden border shadow-[0_8px_24px_rgba(10,12,20,0.5)] [&_summary]:list-none [&::-webkit-details-marker]:hidden"
                         style={{ borderColor: `${mm.accent}44`, background: mm.bg }}>
                         <div className="absolute -top-8 -right-6 w-28 h-28 rounded-full blur-2xl pointer-events-none" style={{ background: `radial-gradient(circle, ${mm.accent}55, transparent 70%)` }} />
                         <summary className="relative px-3 pt-2.5 pb-2 flex items-center gap-2 border-b cursor-pointer select-none" style={{ borderColor: `${mm.accent}22` }}>
@@ -2851,7 +2919,7 @@ const MessageItem = React.memo(({
             const rAccent = isBlock ? '#fca5a5' : '#fb7185';
             const card = (
                 <div className="w-64">
-                    <div className="relative rounded-2xl overflow-hidden border shadow-[0_8px_24px_rgba(45,20,30,0.45)]"
+                    <div className="sully-chat-card-face relative rounded-2xl overflow-hidden border shadow-[0_8px_24px_rgba(45,20,30,0.45)]"
                         style={{ borderColor: 'rgba(251,113,133,0.3)', background: 'linear-gradient(160deg,#2a1620 0%,#1d1018 55%,#130a0f 100%)' }}>
                         <div className="absolute -top-7 -right-5 w-24 h-24 rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle,rgba(251,113,133,.3),transparent 70%)' }} />
                         <div className="relative px-3 pt-2.5 pb-2 flex items-center gap-2 border-b" style={{ borderColor: 'rgba(251,113,133,0.18)' }}>
@@ -2879,107 +2947,11 @@ const MessageItem = React.memo(({
             return commonLayout(card);
         }
 
-        // 偷看手机总结卡片：可展开（<details>），点开看完整查看明细
-        if (pc.kind === 'reverse_summary') {
-            const rAccent = '#fb7185';
-            const items: any[] = Array.isArray(pc.items) ? pc.items : [];
-            const moodStr = pc.mood || '';
-            const card = (
-                <div className="w-64">
-                    <details className="group relative rounded-2xl overflow-hidden border shadow-[0_8px_24px_rgba(45,20,30,0.45)] [&_summary]:list-none [&::-webkit-details-marker]:hidden"
-                        style={{ borderColor: 'rgba(251,113,133,0.3)', background: 'linear-gradient(160deg,#2a1620 0%,#1d1018 55%,#130a0f 100%)' }}>
-                        <div className="absolute -top-8 -right-6 w-28 h-28 rounded-full blur-2xl pointer-events-none" style={{ background: 'radial-gradient(circle, rgba(251,113,133,0.3), transparent 70%)' }} />
-                        <summary className="relative px-3 pt-2.5 pb-2 flex items-center gap-2 border-b cursor-pointer select-none" style={{ borderColor: 'rgba(251,113,133,0.18)' }}>
-                            <span className="text-sm leading-none">👁️</span>
-                            <div className="flex-1 min-w-0">
-                                <div className="text-[9px] tracking-[0.25em] font-bold uppercase" style={{ color: rAccent }}>偷看手机</div>
-                                <div className="text-[12px] text-white/90 font-semibold truncate">{pc.title || '偷看手机'}</div>
-                            </div>
-                            {moodStr && (
-                                <span className="shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded-full" style={{ color: rAccent, background: 'rgba(251,113,133,0.14)' }}>{moodStr}</span>
-                            )}
-                            <span className="shrink-0 text-[12px] font-bold leading-none transition-transform group-open:rotate-90" style={{ color: rAccent }}>›</span>
-                        </summary>
-                        <div className="relative px-3 py-2.5 max-h-[400px] overflow-y-auto sully-card-scroll">
-                            {/* 角色感想：标签 + 左侧竖线引区块，与明细分开 */}
-                            {pc.detail ? (
-                                <div className="pl-2.5 border-l" style={{ borderColor: 'rgba(251,113,133,0.35)' }}>
-                                    <span className="inline-block text-[9px] font-bold tracking-wide px-1.5 py-0.5 rounded-full mb-1"
-                                        style={{ color: rAccent, background: 'rgba(251,113,133,0.14)' }}>角色感想</span>
-                                    <p className="text-[12px] leading-[1.6] text-white/80 whitespace-pre-wrap break-words">{pc.detail}</p>
-                                </div>
-                            ) : null}
-                            {items.length > 0 && (
-                                <div className="mt-3 border-t pt-2.5" style={{ borderColor: 'rgba(251,113,133,0.16)' }}>
-                                    {items.map((it, i) => (
-                                        <div key={i} className={i > 0 ? 'pt-2.5 mt-2.5 border-t' : ''} style={i > 0 ? { borderColor: 'rgba(251,113,133,0.12)' } : undefined}>
-                                            <div className="flex items-center gap-1.5">
-                                                <span className="text-[10px] font-bold" style={{ color: rAccent }}>▸ {it.appName || '应用'}</span>
-                                            </div>
-                                            {it.detail && (
-                                                <div className="mt-1 flex items-start gap-1.5">
-                                                    <span className="shrink-0 mt-0.5 text-[8px] font-bold px-1 py-px rounded"
-                                                        style={{ color: '#94a3b8', background: 'rgba(148,163,184,0.16)' }}>看到</span>
-                                                    <p className="text-[11px] leading-[1.6] text-white/55 break-words">{it.detail}</p>
-                                                </div>
-                                            )}
-                                            {it.learned && (
-                                                <div className="mt-1 flex items-start gap-1.5">
-                                                    <span className="shrink-0 mt-0.5 text-[8px] font-bold px-1 py-px rounded"
-                                                        style={{ color: rAccent, background: 'rgba(251,113,133,0.14)' }}>角色想法</span>
-                                                    <p className="text-[11px] leading-[1.6] break-words" style={{ color: 'rgba(251,113,133,0.88)' }}>{it.learned}</p>
-                                                </div>
-                                            )}
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                        <div className="relative px-3 py-1.5 border-t flex items-center justify-between" style={{ borderColor: 'rgba(251,113,133,0.16)' }}>
-                            <span className="text-[9px] italic text-white/40">TA 悄悄翻了你手机 · {timeStr}</span>
-                            <span className="text-[9px] font-bold tracking-wide" style={{ color: rAccent }}>来自查手机</span>
-                        </div>
-                    </details>
-                </div>
-            );
-            return commonLayout(card);
-        }
-
-        // 偷看手机 · 被拒卡片：角色想查手机被拒绝（每次被拒都生成一张），可展开看被拒次数 + 角色反应
-        if (pc.kind === 'reverse_reject') {
-            const rAccent = '#f472b6';
-            const rcCount = (pc as any).rejectCount || 1;
-            const card = (
-                <div className="w-64">
-                    <details className="group relative rounded-2xl overflow-hidden border shadow-[0_8px_24px_rgba(50,20,35,0.45)] [&_summary]:list-none [&::-webkit-details-marker]:hidden"
-                        style={{ borderColor: 'rgba(244,114,182,0.28)', background: 'linear-gradient(160deg,#2a1420 0%,#1e0e18 55%,#140a10 100%)' }}>
-                        <div className="absolute -top-8 -right-6 w-28 h-28 rounded-full blur-2xl pointer-events-none" style={{ background: 'radial-gradient(circle, rgba(244,114,182,0.28), transparent 70%)' }} />
-                        <summary className="relative px-3 pt-2.5 pb-2 flex items-center gap-2 border-b cursor-pointer select-none" style={{ borderColor: 'rgba(244,114,182,0.16)' }}>
-                            <span className="text-sm leading-none">🚫</span>
-                            <div className="flex-1 min-w-0">
-                                <div className="text-[9px] tracking-[0.25em] font-bold uppercase" style={{ color: rAccent }}>偷看手机 · 被拒</div>
-                                <div className="text-[12px] text-white/90 font-semibold truncate">被拒绝了 {rcCount} 次</div>
-                            </div>
-                            <span className="shrink-0 text-[12px] font-bold leading-none transition-transform group-open:rotate-90" style={{ color: rAccent }}>›</span>
-                        </summary>
-                        <div className="relative px-3 py-2.5">
-                            <p className="text-[12px] leading-[1.6] text-white/75 whitespace-pre-wrap">{pc.detail || ''}</p>
-                        </div>
-                        <div className="relative px-3 py-1.5 border-t flex items-center justify-between" style={{ borderColor: 'rgba(244,114,182,0.16)' }}>
-                            <span className="text-[9px] italic text-white/40">TA 想查看你的手机 · {timeStr}</span>
-                            <span className="text-[9px] font-bold tracking-wide" style={{ color: rAccent }}>来自查手机</span>
-                        </div>
-                    </details>
-                </div>
-            );
-            return commonLayout(card);
-        }
-
         const accent = '#7dd3fc';
         const isChat = pc.kind === 'chat';
         const card = (
             <div className="w-64">
-                <div className="relative rounded-2xl overflow-hidden border shadow-[0_8px_24px_rgba(20,30,45,0.4)]"
+                <div className="sully-chat-card-face relative rounded-2xl overflow-hidden border shadow-[0_8px_24px_rgba(20,30,45,0.4)]"
                     style={{ borderColor: 'rgba(125,211,252,0.28)', background: 'linear-gradient(160deg,#10202b 0%,#0d1822 55%,#0a1019 100%)' }}>
                     <div className="absolute -top-7 -right-5 w-24 h-24 rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle,rgba(125,211,252,.3),transparent 70%)' }} />
                     {/* 头部 */}
@@ -3028,7 +3000,7 @@ const MessageItem = React.memo(({
         };
         const card = (
             <div className="w-64">
-                <div className="relative rounded-2xl overflow-hidden border shadow-[0_8px_28px_rgba(30,18,48,0.5)]"
+                <div className="sully-chat-card-face relative rounded-2xl overflow-hidden border shadow-[0_8px_28px_rgba(30,18,48,0.5)]"
                     style={{ borderColor: `hsla(${HUE},55%,55%,0.32)`, background: `linear-gradient(160deg,hsl(${HUE},38%,20%) 0%,hsl(${HUE},42%,13%) 58%,#0f0a18 100%)` }}>
                     <div className="absolute -top-7 -right-5 w-24 h-24 rounded-full pointer-events-none" style={{ background: `radial-gradient(circle,hsla(${HUE},70%,60%,.35),transparent 70%)` }} />
                     <div className="absolute inset-0 pointer-events-none opacity-50" style={{ backgroundImage: 'radial-gradient(1px 1px at 22% 30%,rgba(200,180,255,.4),transparent),radial-gradient(1px 1px at 78% 18%,rgba(220,200,255,.35),transparent)' }} />
@@ -3056,7 +3028,7 @@ const MessageItem = React.memo(({
                                     {l?.emotion || '·'}
                                 </span>
                                 <p
-                                    className={`flex-1 min-w-0 text-[12.5px] leading-[1.55] whitespace-pre-wrap break-words ${/[「」"""]/.test(l?.text || '') ? 'text-white font-medium' : 'text-white/90'}`}
+                                    className={`flex-1 min-w-0 text-[12.5px] leading-[1.55] whitespace-pre-wrap break-words ${/[「」“”"]/.test(l?.text || '') ? 'text-white font-medium' : 'text-white/90'}`}
                                 >{l?.text || ''}</p>
                             </div>
                         )) : (
@@ -3083,7 +3055,7 @@ const MessageItem = React.memo(({
         const card = (
             <div className="w-56">
                 <div
-                    className="relative rounded-2xl overflow-hidden border border-amber-200/70 shadow-[0_4px_14px_rgba(200,160,90,0.18)]"
+                    className="sully-chat-card-face relative rounded-2xl overflow-hidden border border-amber-200/70 shadow-[0_4px_14px_rgba(200,160,90,0.18)]"
                     style={{ background: 'linear-gradient(160deg,#fffcf5 0%,#fdf6e8 60%,#faf0dc 100%)' }}
                 >
                     <div className="relative px-3 pt-2 pb-1.5 flex items-center gap-2 border-b border-amber-200/50">
@@ -3112,7 +3084,7 @@ const MessageItem = React.memo(({
         const card = (
             <div className="w-64">
                 <div
-                    className="relative rounded-2xl overflow-hidden border border-violet-200/70 shadow-[0_6px_20px_rgba(150,130,200,0.22)]"
+                    className="sully-chat-card-face relative rounded-2xl overflow-hidden border border-violet-200/70 shadow-[0_6px_20px_rgba(150,130,200,0.22)]"
                     style={{ background: 'linear-gradient(160deg,#fbf7ff 0%,#f1ebfa 55%,#eae3f6 100%)' }}
                 >
                     {/* 顶部淡紫光晕 + 月亮 + 星点（浅色系，和彼方的深色拉开差异） */}
@@ -3179,7 +3151,7 @@ const MessageItem = React.memo(({
         const card = (
             <div className="w-72">
                 <div
-                    className="rounded-2xl overflow-hidden border border-purple-300/30 shadow-[0_6px_20px_rgba(70,40,110,0.28)]"
+                    className="sully-chat-card-face rounded-2xl overflow-hidden border border-purple-300/30 shadow-[0_6px_20px_rgba(70,40,110,0.28)]"
                     style={{ background: 'linear-gradient(155deg,#2c1c44 0%,#1a1230 100%)' }}
                 >
                     {/* 头部 */}
@@ -3227,7 +3199,7 @@ const MessageItem = React.memo(({
         const card = (
             <div className="w-72">
                 <div
-                    className="rounded-2xl overflow-hidden border border-amber-300/40 shadow-[0_6px_20px_rgba(120,80,20,0.22)]"
+                    className="sully-chat-card-face rounded-2xl overflow-hidden border border-amber-300/40 shadow-[0_6px_20px_rgba(120,80,20,0.22)]"
                     style={{ background: 'linear-gradient(155deg,#fdf6e3 0%,#f5e9cf 100%)' }}
                 >
                     {/* 头部 */}
@@ -3276,7 +3248,7 @@ const MessageItem = React.memo(({
                 style={{ fontFamily: `'Noto Serif','Songti SC','Georgia',serif` }}
             >
                 <div
-                    className="rounded-lg overflow-hidden border border-stone-400/70 shadow-[0_3px_12px_rgba(60,50,30,0.18)]"
+                    className="sully-chat-card-face rounded-lg overflow-hidden border border-stone-400/70 shadow-[0_3px_12px_rgba(60,50,30,0.18)]"
                     style={{ background: 'linear-gradient(170deg,#faf6ec 0%,#f3ecdb 100%)' }}
                 >
                     {/* 报头 */}
@@ -3322,60 +3294,6 @@ const MessageItem = React.memo(({
         return commonLayout(card);
     }
 
-    if (m.type === 'location_card') {
-        const md: any = m.metadata || {};
-        const name: string = md.name || (md.lat && md.lng ? `${md.lat.toFixed(4)}, ${md.lng.toFixed(4)}` : '未知位置');
-        const desc: string | undefined = md.desc;
-        const lat: number | undefined = md.lat;
-        const lng: number | undefined = md.lng;
-        const isReal = md.source === 'real' && lat != null && lng != null;
-        const card = (
-            <div className="w-56 rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-[0_2px_10px_rgba(0,0,0,0.06)]">
-                {/* 顶栏：定位图标 + 来源 */}
-                <div className="flex items-center justify-between px-3 pt-2.5">
-                    <span className="flex items-center gap-1 text-[10px] font-bold text-amber-600">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 256 256" className="w-3.5 h-3.5"><path d="M128 24a88.1 88.1 0 0 0-88 88c0 58 74 112 80 119.2a12 12 0 0 0 16 0c6-7.2 80-61.2 80-119.2a88.1 88.1 0 0 0-88-88Zm0 56a32 32 0 1 1-32 32 32 32 0 0 1 32-32Z"/></svg>
-                        位置
-                    </span>
-                    <span className="flex items-center gap-1 text-[9px] text-slate-400">
-                        {isReal ? (
-                            <>
-                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3"><path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /><path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 0 1 15 0Z" /></svg>
-                                真实定位
-                            </>
-                        ) : (
-                            <>
-                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3"><path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125" /></svg>
-                                手动填写
-                            </>
-                        )}
-                    </span>
-                </div>
-                {/* 真实定位：迷你地图缩略图（微信发位置样式，失败自动回落纯文字） */}
-                {isReal && (
-                    <div className="px-3 pt-2">
-                        <LocationMapThumb lat={lat!} lng={lng!} name={name} />
-                    </div>
-                )}
-                {/* 地点名 */}
-                <div className="px-3 py-2">
-                    <p className="text-[13px] font-bold text-slate-800 leading-snug">{name}</p>
-                    {desc && <p className="text-[11px] text-slate-500 leading-snug mt-0.5">{desc}</p>}
-                    {isReal && (
-                        <p className="text-[9px] text-slate-400 font-mono mt-1">({lat!.toFixed(4)}, {lng!.toFixed(4)})</p>
-                    )}
-                </div>
-            </div>
-        );
-        return commonLayout(card);
-    }
-
-    if (m.type === 'game_replay') {
-        const meta: any = m.metadata || {};
-        const card = <GameReplayCard meta={meta} />;
-        return commonLayout(card);
-    }
-
     if (m.type === 'html_card') {
         const meta: any = m.metadata || {};
         const html: string = (typeof meta.htmlSource === 'string' && meta.htmlSource) ? meta.htmlSource : '';
@@ -3407,8 +3325,8 @@ const MessageItem = React.memo(({
             } catch {}
         }
         return commonLayout(
-            <div className="w-64 bg-white rounded-xl overflow-hidden shadow-sm border border-slate-100 cursor-pointer active:opacity-90 transition-opacity">
-                <div className="h-32 w-full flex items-center justify-center text-6xl relative overflow-hidden" style={{ background: post.bgStyle || '#fce7f3' }}>
+            <div className="sully-chat-card-face w-64 bg-white rounded-xl overflow-hidden shadow-sm border border-slate-100 cursor-pointer active:opacity-90 transition-opacity">
+                <div className="sully-chat-card-media h-32 w-full flex items-center justify-center text-6xl relative overflow-hidden" style={{ background: post.bgStyle || '#fce7f3' }}>
                     {displayImage || <img src="https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f4c4.png" alt="document" className="w-12 h-12" />}
                     <div className="absolute bottom-0 left-0 w-full p-2 bg-gradient-to-t from-black/30 to-transparent">
                         <div className="text-white text-xs font-bold line-clamp-1">{post.title}</div>
@@ -3416,7 +3334,7 @@ const MessageItem = React.memo(({
                 </div>
                 <div className="p-3">
                     <div className="flex items-center gap-2 mb-2">
-                        <TokenImg value={post.authorAvatar} className="w-4 h-4 rounded-full" alt="" />
+                        <TokenImg value={post.authorAvatar} className="w-4 h-4 rounded-full" />
                         <span className="text-[10px] text-slate-500">{post.authorName}</span>
                     </div>
                     <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">{post.content}</p>
@@ -3437,16 +3355,20 @@ const MessageItem = React.memo(({
             return commonLayout(<LifeSimResetCardView card={scoreData} />);
         }
 
+        if (scoreData?.type === 'qixi_event_card') {
+            return commonLayout(<QixiEventCardView card={scoreData} timestamp={m.timestamp} interactionProps={interactionProps} />);
+        }
+
         // Guidebook End Card
         if (scoreData?.type === 'guidebook_card') {
             const diff = scoreData.finalAffinity - scoreData.initialAffinity;
             const isPositive = diff > 0;
             return commonLayout(
-                <div className="w-72 rounded-2xl overflow-hidden shadow-md" style={{ border: '1.5px solid rgba(200,185,190,0.4)', background: 'linear-gradient(180deg, #f0ebe8 0%, #fff 25%, #ece6e9 100%)' }} {...interactionProps}>
+                <div className="sully-chat-card-face w-72 rounded-2xl overflow-hidden shadow-md" style={{ border: '1.5px solid rgba(200,185,190,0.4)', background: 'linear-gradient(180deg, #f0ebe8 0%, #fff 25%, #ece6e9 100%)' }} {...interactionProps}>
                     {/* Header bar */}
                     <div className="px-4 pt-3 pb-2 flex items-center gap-2.5" style={{ borderBottom: '1px solid rgba(200,185,190,0.2)', background: 'linear-gradient(135deg, rgba(200,185,190,0.2), rgba(190,175,195,0.15))' }}>
                         {scoreData.charAvatar ? (
-                            <TokenImg value={scoreData.charAvatar} className="w-9 h-9 rounded-xl object-cover shadow-sm shrink-0" style={{ boxShadow: '0 0 0 2px rgba(180,165,170,0.4)' }} alt="" />
+                            <TokenImg value={scoreData.charAvatar} className="w-9 h-9 rounded-xl object-cover shadow-sm shrink-0" style={{ boxShadow: '0 0 0 2px rgba(180,165,170,0.4)' }} />
                         ) : (
                             <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white text-sm font-bold shrink-0" style={{ background: 'linear-gradient(135deg, #b8909a, #a07880)' }}>{scoreData.charName?.[0] || '?'}</div>
                         )}
@@ -3465,7 +3387,7 @@ const MessageItem = React.memo(({
                         <div className="flex items-center gap-2">
                             <span className="text-[9px] font-bold shrink-0" style={{ color: '#9b8a8e' }}>好感度</span>
                             <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: 'rgba(230,220,225,0.6)' }}>
-                                <div className="h-full rounded-full transition-all" style={{ width: `${Math.min(Math.max((scoreData.finalAffinity + 100) / 200 * 100, 2), 100)}%`, background: isPositive ? 'linear-gradient(90deg, #c9b1bd, #b8909a)' : 'linear-gradient(90deg, #c8a0a8, #b87880)' }} />
+                                <div className="sully-chat-meter-fill h-full rounded-full transition-all" style={{ width: `${Math.min(Math.max((scoreData.finalAffinity + 100) / 200 * 100, 2), 100)}%`, background: isPositive ? 'linear-gradient(90deg, #c9b1bd, #b8909a)' : 'linear-gradient(90deg, #c8a0a8, #b87880)' }} />
                             </div>
                             <span className="text-[9px] font-mono font-bold shrink-0" style={{ color: '#8b7a7e' }}>{scoreData.finalAffinity}</span>
                         </div>
@@ -3503,11 +3425,11 @@ const MessageItem = React.memo(({
         if (scoreData?.type === 'whiteday_card') {
             const passed = scoreData.passed;
             return commonLayout(
-                <div className="w-72 rounded-2xl overflow-hidden shadow-md" style={{ background: 'linear-gradient(180deg, #fff8f0 0%, #fff 30%, #fdf3e8 100%)', border: '1.5px solid rgba(251,191,110,0.4)' }} {...interactionProps}>
+                <div className="sully-chat-card-face w-72 rounded-2xl overflow-hidden shadow-md" style={{ background: 'linear-gradient(180deg, #fff8f0 0%, #fff 30%, #fdf3e8 100%)', border: '1.5px solid rgba(251,191,110,0.4)' }} {...interactionProps}>
                     {/* Header */}
                     <div className="px-4 pt-3 pb-2.5 flex items-center gap-2.5" style={{ background: 'linear-gradient(135deg, rgba(251,191,110,0.25), rgba(249,168,96,0.15))', borderBottom: '1px solid rgba(251,191,110,0.2)' }}>
                         {scoreData.charAvatar ? (
-                            <TokenImg value={scoreData.charAvatar} className="w-9 h-9 rounded-xl object-cover shadow-sm shrink-0" style={{ boxShadow: '0 0 0 2px rgba(251,191,110,0.4)' }} alt="" />
+                            <TokenImg value={scoreData.charAvatar} className="w-9 h-9 rounded-xl object-cover shadow-sm shrink-0" style={{ boxShadow: '0 0 0 2px rgba(251,191,110,0.4)' }} />
                         ) : (
                             <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white text-sm font-bold shrink-0" style={{ background: 'linear-gradient(135deg, #f59e0b, #d97706)' }}>{scoreData.charName?.[0] || '?'}</div>
                         )}
@@ -3566,8 +3488,8 @@ const MessageItem = React.memo(({
             const pct = scoreData.scorePercent || 0;
             const gradientClass = pct === 100 ? 'from-emerald-400 to-teal-500' : pct >= 60 ? 'from-amber-400 to-orange-500' : 'from-red-400 to-rose-500';
             return commonLayout(
-                <div className="w-64 bg-white rounded-xl overflow-hidden shadow-sm border border-slate-100" {...interactionProps}>
-                    <div className={`h-24 w-full bg-gradient-to-br ${gradientClass} flex flex-col items-center justify-center text-white relative`}>
+                <div className="sully-chat-card-face w-64 bg-white rounded-xl overflow-hidden shadow-sm border border-slate-100" {...interactionProps}>
+                    <div className={`sully-chat-card-banner h-24 w-full bg-gradient-to-br ${gradientClass} flex flex-col items-center justify-center text-white relative`}>
                         <div className="text-3xl font-bold">{scoreData.score}<span className="text-lg opacity-70">/{scoreData.total}</span></div>
                         <div className="text-[10px] opacity-80 mt-1">{pct}%</div>
                     </div>
@@ -3587,10 +3509,6 @@ const MessageItem = React.memo(({
             return commonLayout(<Like520ChatCard data={scoreData} />);
         }
 
-        if (scoreData?.type === 'qixi_event_card') {
-            return commonLayout(<QixiEventCardView card={scoreData} timestamp={m.timestamp} interactionProps={interactionProps} />);
-        }
-
         if (scoreData) {
             const coverGradients: Record<string, string> = {
                 sunset: 'from-orange-400 via-pink-500 to-purple-600',
@@ -3604,8 +3522,8 @@ const MessageItem = React.memo(({
             };
             const gradient = coverGradients[scoreData.coverStyle] || coverGradients.sunset;
             return commonLayout(
-                <div className="w-64 bg-white rounded-xl overflow-hidden shadow-sm border border-slate-100 cursor-pointer active:opacity-90 transition-opacity" {...interactionProps}>
-                    <div className={`h-28 w-full bg-gradient-to-br ${gradient} flex flex-col items-center justify-center text-white relative`}>
+                <div className="sully-chat-card-face w-64 bg-white rounded-xl overflow-hidden shadow-sm border border-slate-100 cursor-pointer active:opacity-90 transition-opacity" {...interactionProps}>
+                    <div className={`sully-chat-card-media h-28 w-full bg-gradient-to-br ${gradient} flex flex-col items-center justify-center text-white relative`}>
                         <div className="text-3xl mb-1">{scoreData.genreIcon || <img src="https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f3b5.png" alt="music" className="w-8 h-8" />}</div>
                         <div className="font-bold text-sm">{scoreData.title}</div>
                         {scoreData.subtitle && <div className="text-[10px] opacity-80">{scoreData.subtitle}</div>}
@@ -3638,155 +3556,12 @@ const MessageItem = React.memo(({
         return <TransferCard m={m} isUser={isUser} charName={charName} commonLayout={commonLayout} selectionMode={selectionMode} onResolveTransfer={onResolveTransfer} initiallyOpen={previewTransferOpen} />;
     }
 
+    if (m.type === 'contract_card') return commonLayout(<ContractCardMessage message={m} selecting={selectionMode} />);
+
     if (m.type === 'life_card') {
         return <LifeRecordCard m={m} charName={charName} commonLayout={commonLayout} selectionMode={selectionMode} onResolveLifeRecord={onResolveLifeRecord} />;
     }
 
-    // 表情气泡默认尺寸 160→96（吸收社区美化的共识尺寸）。sully-emoji-msg 是给自定义 CSS 用的
-    // 稳定锚点——旧美化代码锚在 .max-w-\[160px\] 类名上，类名一变就失配（恰好无缝退休：
-    // 新默认就是它们想要的 96px）；以后想改尺寸请选择器写 .sully-emoji-msg，不再锚类名。
-    if (m.type === 'emoji') {
-        return commonLayout(
-            m.content ? (
-                <TokenImg value={m.content} className="sully-emoji-msg max-w-[var(--sully-emoji-size,96px)] max-h-[var(--sully-emoji-size,96px)] w-auto h-auto object-contain hover:scale-105 transition-transform drop-shadow-md active:scale-95" loading="lazy" decoding="async" />
-            ) : (
-                <div className="px-3 py-2 rounded-2xl bg-slate-100 text-slate-400 text-xs italic">[表情已丢失]</div>
-            )
-        );
-    }
-
-    if (m.type === 'video') {
-        const videoMeta = (m as any).metadata || {};
-        return commonLayout(
-            m.content ? (
-                <VideoBubble value={m.content} metadata={videoMeta} />
-            ) : (
-                <div className="px-4 py-6 rounded-2xl bg-slate-100 text-slate-400 text-xs italic text-center min-w-[120px]">[视频已丢失]</div>
-            )
-        );
-    }
-
-    if (m.type === 'image') {
-        const imgMeta = (m as any).metadata || {};
-        const isPlaceholder = !!imgMeta.imageGenPlaceholder;
-        const isPending = !!imgMeta.imageGenPending;
-        const isFailed = !!imgMeta.imageGenFailed;
-        return (
-            <>
-                {commonLayout(
-                    <div className="relative group">
-                {m.content ? (
-                    // 走 ChatImage：内部按 blobref 令牌解析、eager 解码最新图并把最终高度回报给聊天列表
-                    // 用于贴底校正（见 utils/chatImageScrollRuntimeReferences.test.ts 钉住的契约）。
-                    // 外面包一层只为了保留自研的「点图全屏预览」。
-                    <div onClick={() => setPreviewSrc(m.content)} className="cursor-zoom-in transition-opacity hover:opacity-95">
-                        <ChatImage
-                            value={m.content}
-                            selectionMode={selectionMode}
-                            eager={isLatestMessage}
-                            onLoad={() => onMediaLoad?.(m.id)}
-                        />
-                    </div>
-                ) : isPlaceholder ? (
-                    isPending ? (
-                        // 正在生成：9:16 竖版占位卡（与最终照片同比例同尺寸，切换不跳；只留跳点，隐藏文字）
-                        <div className="w-[169px] aspect-[9/16] rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center">
-                            <div className="flex items-center gap-1.5">
-                                <span className="w-2 h-2 rounded-full bg-violet-500 animate-bounce" />
-                                <span className="w-2 h-2 rounded-full bg-violet-500 animate-bounce [animation-delay:120ms]" />
-                                <span className="w-2 h-2 rounded-full bg-violet-500 animate-bounce [animation-delay:240ms]" />
-                            </div>
-                        </div>
-                    ) : isFailed ? (
-                        // 生成失败：失败卡 + 重试
-                        <div className="w-[200px] px-4 py-8 rounded-2xl bg-red-50 border border-red-100 flex flex-col items-center gap-2">
-                            <span className="text-lg">😢</span>
-                            <span className="text-xs text-red-500 text-center" title={imgMeta.imageGenError || ''}>
-                                {imgMeta.imageGenError || '图片生成失败'}
-                            </span>
-                            {imgMeta.imageGenSceneDesc && onRetryImageGen && (
-                                <button
-                                    onClick={() => onRetryImageGen(m.id, imgMeta.imageGenSceneDesc)}
-                                    className="px-3 py-1.5 rounded-full bg-red-500 text-white text-xs font-medium active:scale-95"
-                                >
-                                    重试
-                                </button>
-                            )}
-                        </div>
-                    ) : (
-                        <div className="px-4 py-6 rounded-2xl bg-slate-100 text-slate-400 text-xs italic text-center min-w-[120px]">[图片已丢失]</div>
-                    )
-                ) : (
-                    <div className="px-4 py-6 rounded-2xl bg-slate-100 text-slate-400 text-xs italic text-center min-w-[120px]">[图片已丢失]</div>
-                )}
-                    </div>
-                )}
-
-                {/* 全屏预览弹层：用 createPortal 渲染到 body，脱离父级消息容器的
-                    overflow/transform/contain 限制，确保 fixed inset-0 真正全屏覆盖。
-                    这样图片能按 width: 95vw 撑满整个聊天窗口。 */}
-                {previewSrc && createPortal(
-                    <div
-                        className="fixed inset-0 z-[2147483000] bg-black/85 backdrop-blur-md flex flex-col items-center justify-center py-6 overflow-y-auto"
-                        onClick={() => setPreviewSrc(null)}
-                    >
-                        {/* 关闭按钮（右上角，半透明风格） */}
-                        <button
-                            type="button"
-                            className="fixed top-16 right-4 z-10 w-10 h-10 flex items-center justify-center rounded-full bg-white/15 backdrop-blur-md text-white hover:bg-white/25 active:scale-95 transition-all"
-                            onClick={() => setPreviewSrc(null)}
-                            aria-label="关闭"
-                        >
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5">
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                            </svg>
-                        </button>
-
-                        {/* 大图：固定按宽度撑满视口，高度按 9:16 原比例自动撑高，
-                            允许超出部分被容器滚动查看（这样永远比气泡缩略图大得多）。
-                            用内联 style 是为了避开 Tailwind 的 arbitrary value 在某些构建里被裁剪的问题。 */}
-                        <img
-                            src={previewSrc}
-                            alt="预览大图"
-                            draggable={false}
-                            style={{
-                                width: '95vw',
-                                height: 'auto',
-                                maxWidth: 'none',
-                                maxHeight: 'none',
-                                userSelect: 'none',
-                                display: 'block',
-                            }}
-                            onClick={(e) => e.stopPropagation()}
-                        />
-
-                        {/* 下载按钮（右下角悬浮，半透明风格） */}
-                        <button
-                            type="button"
-                            disabled={previewDownloading}
-                            onClick={(e) => { e.stopPropagation(); handlePreviewDownload(); }}
-                            className="fixed bottom-6 right-6 z-10 w-14 h-14 flex items-center justify-center rounded-full bg-white/15 backdrop-blur-md text-white hover:bg-white/25 active:scale-95 transition-all shadow-lg disabled:opacity-60"
-                            aria-label="下载图片"
-                        >
-                            {previewDownloading ? (
-                                <svg className="animate-spin w-6 h-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                                </svg>
-                            ) : (
-                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-7 h-7">
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
-                                </svg>
-                            )}
-                        </button>
-                    </div>,
-                    document.body
-                )}
-            </>
-        );
-    }
-
-    // --- Collaboration File Card (协同工作 · 文件/可安装作品) ---
     if (m.type === 'collaboration_file') {
         const fileName = String(m.metadata?.fileName || m.content || '未命名文件');
         const mimeType = String(m.metadata?.mimeType || 'application/octet-stream');
@@ -3807,16 +3582,24 @@ const MessageItem = React.memo(({
         const badgeClass = isInstallable ? 'bg-violet-600' : isPdf ? 'bg-rose-600' : isWord ? 'bg-blue-600' : 'bg-slate-600';
         const openFile = async (event: React.MouseEvent<HTMLButtonElement>) => {
             event.stopPropagation();
-            if (selectionMode) { onToggleSelect(m.id); return; }
+            if (selectionMode) {
+                onToggleSelect(m.id);
+                return;
+            }
             if (!onOpenCollaborationFile || openingCollaborationFile) return;
-            await onOpenCollaborationFile(m);
+            setOpeningCollaborationFile(true);
+            try {
+                await onOpenCollaborationFile(m);
+            } finally {
+                setOpeningCollaborationFile(false);
+            }
         };
         return commonLayout(
             <button
                 type="button"
                 onClick={openFile}
                 disabled={openingCollaborationFile && !selectionMode}
-                className="sully-collaboration-file group w-[min(276px,72vw)] overflow-hidden rounded-[18px] border border-slate-200/90 bg-white text-left shadow-[0_8px_24px_rgba(15,23,42,0.08)] transition-[transform,box-shadow,opacity] duration-150 active:scale-[0.985] disabled:opacity-70"
+                className="sully-chat-card-face sully-collaboration-file group w-[min(276px,72vw)] overflow-hidden rounded-[18px] border border-slate-200/90 bg-white text-left shadow-[0_8px_24px_rgba(15,23,42,0.08)] transition-[transform,box-shadow,opacity] duration-150 active:scale-[0.985] disabled:opacity-70"
                 aria-label={`打开文件 ${fileName}`}
             >
                 <span className="flex min-w-0 items-center gap-3.5 px-3.5 py-3.5">
@@ -3843,6 +3626,36 @@ const MessageItem = React.memo(({
                 </span>
                 <span className="block border-t border-slate-100 px-3.5 py-2 text-[9px] font-semibold tracking-[0.12em] text-slate-400">协同工作 · {isInstallable ? '可安装作品' : '原始文件'}</span>
             </button>
+        );
+    }
+
+    // 表情气泡默认尺寸 160→96（吸收社区美化的共识尺寸）。sully-emoji-msg 是给自定义 CSS 用的
+    // 稳定锚点——旧美化代码锚在 .max-w-\[160px\] 类名上，类名一变就失配（恰好无缝退休：
+    // 新默认就是它们想要的 96px）；以后想改尺寸请选择器写 .sully-emoji-msg，不再锚类名。
+    if (m.type === 'emoji') {
+        return commonLayout(
+            m.content ? (
+                <EmojiImage value={m.content} className="sully-emoji-msg max-w-[var(--sully-emoji-size,96px)] max-h-[var(--sully-emoji-size,96px)] w-auto h-auto object-contain hover:scale-105 transition-transform drop-shadow-md active:scale-95" loading="lazy" decoding="async" />
+            ) : (
+                <div className="px-3 py-2 rounded-2xl bg-slate-100 text-slate-400 text-xs italic">[表情已丢失]</div>
+            )
+        );
+    }
+
+    if (m.type === 'image') {
+        return commonLayout(
+            <div className="relative group">
+                {m.content ? (
+                    <ChatImage
+                        value={m.content}
+                        selectionMode={selectionMode}
+                        eager={isLatestMessage}
+                        onLoad={() => onMediaLoad?.(m.id)}
+                    />
+                ) : (
+                    <div className="px-4 py-6 rounded-2xl bg-slate-100 text-slate-400 text-xs italic text-center min-w-[120px]">[图片已丢失]</div>
+                )}
+            </div>
         );
     }
 
@@ -3877,94 +3690,6 @@ const MessageItem = React.memo(({
                   ...(isReducedBlurActive() ? {} : { backdropFilter: 'blur(12px)' }),
               }
             : {}),
-    };
-
-    // --- Inline formatting parser: code → bold → italic → plain ---
-    const renderInline = (text: string): React.ReactNode[] => {
-        // Pre-clean: markdown links [text](url) → just text
-        let cleaned = text.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
-        // Pre-clean: stray backticks
-        cleaned = cleaned.replace(/``+/g, '').replace(/(^|\s)`(\s|$)/g, '$1$2');
-
-        const nodes: React.ReactNode[] = [];
-        let nodeKey = 0;
-
-        // Step 1: Split by inline code (`code`)
-        const codeParts = cleaned.split(/(`[^`]+`)/g);
-        for (const codePart of codeParts) {
-            if (codePart.startsWith('`') && codePart.endsWith('`') && codePart.length > 2) {
-                nodes.push(<code key={nodeKey++} className="bg-black/10 px-1 py-0.5 rounded text-[13px] font-mono">{codePart.slice(1, -1)}</code>);
-                continue;
-            }
-            // Step 2: Split by bold (**text**)
-            const boldParts = codePart.split(/(\*\*[^*]+\*\*)/g);
-            for (const boldPart of boldParts) {
-                if (boldPart.startsWith('**') && boldPart.endsWith('**') && boldPart.length > 4) {
-                    nodes.push(<strong key={nodeKey++} className="font-bold">{boldPart.slice(2, -2)}</strong>);
-                    continue;
-                }
-                // Strip orphaned ** that didn't form a valid bold pair
-                const cleanedBold = boldPart.replace(/\*\*/g, '');
-                // Step 3: Split by italic (*text*) — safe because ** already stripped
-                const italicParts = cleanedBold.split(/(\*[^*]+\*)/g);
-                for (const italicPart of italicParts) {
-                    if (italicPart.startsWith('*') && italicPart.endsWith('*') && italicPart.length > 2) {
-                        nodes.push(<em key={nodeKey++} className="italic opacity-80">{italicPart.slice(1, -1)}</em>);
-                        continue;
-                    }
-                    // Strip orphaned * that didn't form a valid italic pair
-                    const cleanedItalic = italicPart.replace(/\*/g, '');
-                    if (cleanedItalic) nodes.push(cleanedItalic);
-                }
-            }
-        }
-        return nodes;
-    };
-
-    // --- Enhanced Text Rendering (Markdown Lite) ---
-    const renderContent = (text: string) => {
-        // 1. Split by Code Blocks (triple backtick)
-        const parts = text.split(/(```[\s\S]*?```)/g);
-        return parts.map((part, index) => {
-            // Render Code Block
-            if (part.startsWith('```') && part.endsWith('```')) {
-                const codeContent = part.replace(/^```\w*\n?/, '').replace(/```$/, '');
-                return (
-                    <pre key={index} className="bg-black/80 text-gray-100 p-3 rounded-lg text-xs font-mono overflow-x-auto my-2 whitespace-pre shadow-inner border border-white/10">
-                        {codeContent}
-                    </pre>
-                );
-            }
-
-            // Clean stray backtick artifacts from non-code text
-            let cleanedPart = part
-                .replace(/``+/g, '')
-                .replace(/(^|\s)`(\s|$)/gm, '$1$2');
-
-            // Render Regular Text (split by newlines for paragraph spacing)
-            return cleanedPart.split('\n').map((line, lineIdx) => {
-                const key = `${index}-${lineIdx}`;
-
-                // Quote Format "> text"
-                if (line.trim().startsWith('>')) {
-                    const quoteText = line.trim().substring(1).trim();
-                    if (!quoteText) return null;
-                    return (
-                        <div key={key} className="my-1 pl-2.5 border-l-[3px] border-current opacity-70 italic text-[13px]">
-                            {renderInline(quoteText)}
-                        </div>
-                    );
-                }
-
-                // Markdown Header "# text" → render as bold text (strip the #)
-                const headerMatch = line.match(/^#{1,6}\s+(.+)$/);
-                if (headerMatch) {
-                    return <div key={key} className="min-h-[1.2em] font-bold">{renderInline(headerMatch[1])}</div>;
-                }
-
-                return <div key={key} className="min-h-[1.2em]">{renderInline(line)}</div>;
-            });
-        });
     };
 
     // Robust content cleanup: strip legacy markers, separators, bilingual tags, stray formatting
@@ -4010,24 +3735,27 @@ const MessageItem = React.memo(({
     // 旧数据里口播文本可能混着整块字幕（字幕曾写进语音标签里），字幕另有一行显示，这里剥掉。
     const cleanVoiceText = (t?: string | null) => stripFishCuesForDisplay(cleanVoiceMarkupForDisplay((t ?? '').replace(/<字幕>[\s\S]*?<\/字幕>/g, '')));
 
-    // 引用快照原样存着 %%BILINGUAL%% 等原始标记（双语消息），预览前先清洗
-    const replyPreview = m.replyTo ? buildReplySnapshotContent({ content: stripJunk(m.replyTo.content) }) : '';
+    // 引用快照原样存着 %%BILINGUAL%% 等原始标记（双语消息），预览前先清洗。
+    // 历史快照里还可能原样躺着图片令牌 / data: / 图床 URL（用户侧引用图片消息时曾直接落库），
+    // 那种值洗不出正文、截 10 个字就是一串 `blobref:b_`，交给写入端同一个快照函数换成占位符。
+    const replyPreview = m.replyTo
+        ? (isImageValue(m.replyTo.content)
+            ? buildReplySnapshotContent({ content: m.replyTo.content })
+            : stripJunk(m.replyTo.content))
+        : '';
 
     // Parse %%BILINGUAL%% for bilingual display (langA = "选" language, langB = "译" language)
-    const bilingualIdx = rawContent.toLowerCase().indexOf('%%bilingual%%');
+    const userVoice = isUser && m.type === 'text' && (m.metadata?.userVoice === 'recorded' || m.metadata?.userVoice === 'typed');
+    const bilingualIdx = userVoice ? -1 : rawContent.toLowerCase().indexOf('%%bilingual%%');
     const hasBilingual = bilingualIdx !== -1;
     const langAContent = hasBilingual ? stripJunk(rawContent.substring(0, bilingualIdx)) : stripJunk(rawContent);
     const langBContent = hasBilingual ? stripJunk(rawContent.substring(bilingualIdx + '%%BILINGUAL%%'.length)) : '';
 
-    // Display: "选" language by default, "译" language when toggled
-    // 角色文本统一剥离发照片触发段（`图片- xxx`），该段只用于生图触发、不作为台词显示（用户文本不受影响）
-    // Display: 默认点击切换；可选「直接展开」时，上方原文 + 下方译文同时显示。
+    // Display: 默认点击切换；可选“直接展开”时，上方原文 + 下方译文同时显示。
     const showExpandedTranslation = Boolean(translationEnabled && translationExpanded && hasBilingual && langBContent);
-    const rawShown = showExpandedTranslation
+    const displayContent = userVoice ? '' : showExpandedTranslation
         ? langAContent
         : (isShowingTarget && langBContent) ? langBContent : langAContent;
-    // 手机道具的状态标记（[[手机:…]]）是系统指令，任何路径写进来的都不能显示出来
-    const displayContent = stripPhoneHolderMarker(isUser ? rawShown : stripImageGenMarkers(rawShown));
     const showTranslateButton = translationEnabled && !showExpandedTranslation && hasBilingual && langBContent;
 
     // Check if raw content has a <语音> tag (voice-only message that hasn't been TTS'd yet).
@@ -4036,12 +3764,12 @@ const MessageItem = React.memo(({
     const voiceMarkupContent = hasSarSurface && !showSarTruth && /<[语語]音[^>]*>/.test(sarSurfaceText)
         ? sarSurfaceText
         : m.content;
-    const hasVoiceTag = !isUser && /<[语語]音[^>]*>/.test(voiceMarkupContent);
+    const hasVoiceTag = userVoice || (!isUser && /<[语語]音[^>]*>/.test(voiceMarkupContent));
     // Spoken text inside the <语音> tag — lets the placeholder bar offer a 转文字 toggle
     // even when no audio was synthesized (e.g. character has no MiniMax voice configured),
     // so fake voice messages stay readable just like real ones.
     // 配对优先; 配不上 (未闭合) 就取开标签之后的全部内容。
-    const voiceTagText = hasVoiceTag ? cleanVoiceText((
+    const voiceTagText = userVoice ? m.content : hasVoiceTag ? cleanVoiceText((
         voiceMarkupContent.match(/<[语語]音[^>]*>([\s\S]*?)<\/\s*[语語]音\s*>/)?.[1]
         ?? voiceMarkupContent.match(/<[语語]音[^>]*>([\s\S]*)$/)?.[1]
         ?? ''
@@ -4059,166 +3787,8 @@ const MessageItem = React.memo(({
     // Don't render empty bubbles (e.g. messages that were just "---"), unless voice data exists or pending
     if (!displayContent && !hasVoiceContent) return null;
 
-    // ── 已撤回消息：不显示原文，渲染居中的灰色撤回提示（用户撤回；角色「他撤回」已隐藏，统一按灰字不可点） ──
-    if (m.isRevoked || m.metadata?.recallSecret) {
-        const recallText = isUser ? '你撤回了一条消息' : `${charName || '对方'} 撤回了一条消息`;
-        return commonLayout(
-            <div className={`w-full text-center select-none py-0.5 ${suppressEntranceAnimation ? '' : 'animate-fade-in'}`}>
-                <span className="text-[11px] italic text-slate-400/70">{recallText}</span>
-            </div>,
-        );
-    }
-
-    // ── 线下模式 · 进入/退出长分隔线（横跨整宽，不落胶囊条） ──
-    if (m.metadata?.offlineDivider) {
-        const entering = m.metadata.offlineDivider === 'start';
-        return commonLayout(
-            <div className="flex items-center gap-2 py-1 px-1 w-full select-none">
-                <div className="flex-1 h-px" style={{ background: entering ? 'rgba(56,189,248,0.45)' : 'rgba(148,163,184,0.4)' }} />
-                <span
-                    className="text-[10px] font-bold tracking-wider"
-                    style={{ color: entering ? 'rgba(56,189,248,0.85)' : 'rgba(100,116,139,0.8)' }}
-                >
-                    {entering
-                        ? `线下模式 · 进入 · ${describeOfflineClock(m.timestamp ? new Date(m.timestamp) : new Date())}`
-                        : '线下模式 · 结束'}
-                </span>
-                <div className="flex-1 h-px" style={{ background: entering ? 'rgba(56,189,248,0.45)' : 'rgba(148,163,184,0.4)' }} />
-            </div>,
-        );
-    }
-
-    // ── 线下模式消息：行级解析 → 旁白(斜体居中·无头像) / 台词(气泡+头像) 交替 ──
-    // 注意：必须绕过 commonLayout——它硬编码了 char 的头像槽（ml-12 让位）和
-    // max-w-[72%] 内容壳，会让旁白「带头像 + 被挤窄不居中」。这里自写无头像布局：
-    // 旁白横跨整宽居中，台词才带头像气泡。
-    if (m.offline && m.type === 'text' && !hasVoiceContent) {
-        // 线下双语消息：后处理在落库时用 metadata.offlineRole 标记了它是台词还是旁白
-        // （译文切换后引号会丢，不能依赖行首引号判断）。优先读它，整条作为单段。
-        const offlineRole = (m.metadata as any)?.offlineRole as 'dialogue' | 'narration' | undefined;
-        let segs: Array<{ type: 'narration' | 'dialogue'; text: string }> = [];
-        if (offlineRole) {
-            // 双语台词原文可能带引号（后处理未剥），这里剥掉避免显示
-            let txt = displayContent;
-            if (offlineRole === 'dialogue') {
-                txt = txt.replace(/^["「『"]/, '').replace(/["」』"]$/, '').trim();
-            }
-            segs = [{ type: offlineRole, text: txt }];
-        } else {
-            segs = parseOfflineMessage(displayContent);
-            // dev 下给出「台词变旁白」的线索：区分模型没加引号（prompt 问题）与解析错（代码问题）。
-            // 解析器本身刻意保持静默（只错位不炸），所以诊断放在调用方这里、且只在开发期打。
-            if (import.meta.env.DEV && !isUser) {
-                const breakReason = detectOfflineFormatBreak(displayContent, segs);
-                if (breakReason) console.warn(`[offline] 台词没解析出来：${breakReason}`, displayContent.slice(0, 120));
-            }
-        }
-        if (segs.length > 0) {
-            const oCfg = normalizeOfflineConfig(offlineConfig);
-            const nColor = isUser
-                ? (oCfg.userNarrationColor || oCfg.narrationColor)
-                : oCfg.narrationColor;
-            // 线下双语：原文是中文就不需要翻译按钮（自动检测）
-            const offlineShowTranslate = showTranslateButton && !isChineseText(langAContent);
-            // 翻译切换按钮（复用普通气泡样式）：有台词时挂在台词气泡内，纯旁白时放消息底部
-            const renderTranslateToggle = () => (
-                <button
-                    onClick={(e) => { e.stopPropagation(); e.preventDefault(); onTranslateToggle?.(m.id); }}
-                    className="flex items-center gap-1 text-[10px] font-medium transition-opacity active:opacity-80 select-none"
-                    style={{ color: styleConfig.textColor, opacity: 0.45 }}
-                >
-                    {isShowingTarget ? (
-                        <>
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3"><path fillRule="evenodd" d="M7.793 2.232a.75.75 0 0 1-.025 1.06L3.622 7.25h10.003a5.375 5.375 0 0 1 0 10.75H10.75a.75.75 0 0 1 0-1.5h2.875a3.875 3.875 0 0 0 0-7.75H3.622l4.146 3.957a.75.75 0 0 1-1.036 1.085l-5.5-5.25a.75.75 0 0 1 0-1.085l5.5-5.25a.75.75 0 0 1 1.06.025Z" clipRule="evenodd" /></svg>
-                            <span>原文</span>
-                        </>
-                    ) : (
-                        <>
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3"><path d="M7.75 2.75a.75.75 0 0 0-1.5 0v1.258a32.987 32.987 0 0 0-3.599.278.75.75 0 1 0 .198 1.487A31.545 31.545 0 0 1 8.7 5.545 19.381 19.381 0 0 1 7.257 9.04a19.391 19.391 0 0 1-1.727-2.29.75.75 0 1 0-1.29.77 20.9 20.9 0 0 0 2.023 2.684 19.549 19.549 0 0 1-3.158 2.57.75.75 0 1 0 .86 1.229A21.056 21.056 0 0 0 7.5 11.03c1.1.95 2.3 1.79 3.593 2.49a.75.75 0 1 0 .69-1.331A19.545 19.545 0 0 1 8.46 9.89a20.893 20.893 0 0 0 1.91-4.644h2.38a.75.75 0 0 0 0-1.5h-3v-1a.75.75 0 0 0-.75-.75Z" /><path d="M12.75 10a.75.75 0 0 1 .692.462l2.5 6a.75.75 0 1 1-1.384.576l-.532-1.278h-3.052l-.532 1.278a.75.75 0 1 1-1.384-.576l2.5-6A.75.75 0 0 1 12.75 10Zm-1.018 4.26h2.036L12.75 11.6l-1.018 2.66Z" /></svg>
-                            <span>翻译</span>
-                        </>
-                    )}
-                </button>
-            );
-            const lineCls = [
-                'sully-chat-message',
-                isUser ? 'sully-chat-message-user justify-end' : 'sully-chat-message-ai justify-start',
-                isFirstInGroup ? 'sully-chat-message-group-first' : '',
-                isLastInGroup ? 'sully-chat-message-group-last' : '',
-                `flex items-end ${marginBottom} px-3 group relative select-none transition-[padding] duration-300`,
-                selectionMode ? 'pl-12' : '',
-            ].filter(Boolean).join(' ');
-            return (
-                <div
-                    className={lineCls}
-                    style={{
-                        '--sully-chat-message-avatar-size': `${avatarSizePx}px`,
-                        touchAction: 'pan-y',
-                        userSelect: 'none',
-                        WebkitUserSelect: 'none',
-                        WebkitTouchCallout: 'none',
-                    } as React.CSSProperties}
-                    {...interactionProps}
-                >
-                    {selectionMode && (
-                        <div className="absolute left-3 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
-                            <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
-                                {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
-                            </div>
-                        </div>
-                    )}
-                    <div
-                        className={`relative flex flex-col ${suppressEntranceAnimation ? '' : 'animate-fade-in'} ${isUser ? 'items-end' : 'items-start'} min-w-0 w-full`}
-                    >
-                        {segs.map((seg, i) =>
-                            seg.type === 'narration' ? (
-                                <div
-                                    key={i}
-                                    // 旁白不再按 80% 居中收窄（两侧各空 10% 看着太挤），改成占满整行只留
-                                    // px-4 的内边距：16px > 消息行的 px-3(12px)，所以文字边界仍落在
-                                    // 头像列的内侧，不会越过头像、也不会糊到屏幕边。
-                                    className="w-full mx-auto text-center italic select-text px-4"
-                                    style={{ color: nColor, fontSize: oCfg.narrationSize, lineHeight: 1.75 }}
-                                >
-                                    {renderInline(seg.text)}
-                                </div>
-                            ) : (
-                                // 台词：带头像气泡，头像在首条台词前
-                                <div
-                                    key={i}
-                                    className={`relative flex w-full ${isUser ? 'flex-row-reverse' : 'flex-row'} items-end gap-2 mt-1 ${i === 0 ? 'mt-2' : 'mt-1.5'}`}
-                                >
-                                    {renderAvatar(isUser ? resolvedUserAvatar : resolvedCharAvatar, { visible: true, className: isUser ? 'sully-offline-avatar-user' : 'sully-offline-avatar-ai' })}
-                                    <div
-                                        className={`relative z-10 max-w-[72%] px-4 py-2.5 text-[15px] leading-relaxed break-all select-text ${bubbleVariant === 'flat' || bubbleVariant === 'outline' || bubbleVariant === 'wechat' ? '' : 'shadow-sm'} ${isUser ? 'sully-bubble-user' : 'sully-bubble-ai'}`}
-                                        style={containerStyle}
-                                    >
-                                        <span style={{ color: styleConfig.textColor }}>{renderInline(seg.text)}</span>
-                                        {offlineShowTranslate && (
-                                            <div className="mt-1.5 pt-1.5 flex justify-end" style={{ borderTop: '1px solid rgba(127,127,127,0.16)' }}>
-                                                {renderTranslateToggle()}
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            ),
-                        )}
-                        {offlineShowTranslate && !segs.some((s) => s.type === 'dialogue') && (
-                            <div className="mt-1 w-full flex justify-center">
-                                {renderTranslateToggle()}
-                            </div>
-                        )}
-                        {isLastInGroup && showBelowTimestamp && showTimestamp !== 'never' && (
-                            <div className={`absolute top-full ${isUser ? 'right-0' : 'left-0'} mt-0.5 px-1 text-[9px] text-slate-400/80 font-medium whitespace-nowrap pointer-events-none ${showTimestamp === 'hover' ? 'opacity-0 group-hover:opacity-100 transition-opacity' : ''}`}>{formatTime(m.timestamp)}</div>
-                        )}
-                    </div>
-                </div>
-            );
-        }
-    }
-
     // Voice-only messages (no display text, only voice bar): skip bubble styling
-    const isVoiceOnlyMsg = !displayContent && hasVoiceContent && !isUser && m.type === 'text';
+    const isVoiceOnlyMsg = !displayContent && hasVoiceContent && (!isUser || userVoice) && m.type === 'text';
 
     // 外语语音消息：语音条展开区（转文字）本身就完整呈现「口播原文 + 中文翻译」两行，
     // 顶部气泡再渲染一遍 displayContent 就成了重复——翻译模式下顶部是中文、语音条翻译行
@@ -4229,15 +3799,15 @@ const MessageItem = React.memo(({
     return commonLayout(
         <div className={isVoiceOnlyMsg
             ? `relative ${suppressEntranceAnimation ? '' : 'animate-fade-in'}`
-            : `relative ${bubbleVariant === 'flat' || bubbleVariant === 'outline' || bubbleVariant === 'wechat' ? '' : 'shadow-sm '}px-5 py-3 ${suppressEntranceAnimation ? '' : 'animate-fade-in'} ${bubbleVariant === 'outline' ? '' : 'border border-black/5 '}active:scale-[0.98] transition-transform overflow-visible ${isUser ? 'sully-bubble-user' : 'sully-bubble-ai'}`}
+            : `relative ${bubbleVariant === 'flat' || bubbleVariant === 'outline' || bubbleVariant === 'wechat' ? '' : 'shadow-sm '}px-5 py-3 ${suppressEntranceAnimation ? '' : 'animate-fade-in'} ${bubbleVariant === 'outline' ? '' : 'border border-black/5 '}active:scale-[0.98] transition-transform overflow-visible ${isUser ? 'sully-bubble-user' : 'sully-bubble-ai'} ${bubbleGroupClasses}`}
             style={isVoiceOnlyMsg ? undefined : containerStyle}>
 
             {/* Layer 1: Background Image with Independent Opacity */}
-            {styleConfig.backgroundImage && (
+            {bubbleBgUrl && (
                 <div
                     className="absolute inset-0 bg-cover bg-center pointer-events-none z-0"
                     style={{
-                        backgroundImage: `url(${styleConfig.backgroundImage})`,
+                        backgroundImage: `url(${bubbleBgUrl})`,
                         opacity: styleConfig.backgroundImageOpacity ?? 0.5,
                         borderRadius: 'inherit'
                     }}
@@ -4246,8 +3816,8 @@ const MessageItem = React.memo(({
 
             {/* Layer 2: Decoration Sticker (Custom Position) */}
             {styleConfig.decoration && (
-                <img
-                    src={styleConfig.decoration}
+                <TokenImg
+                    value={styleConfig.decoration}
                     className="absolute z-10 w-8 h-8 object-contain drop-shadow-sm pointer-events-none"
                     style={{
                         left: `${styleConfig.decorationX ?? (isUser ? 90 : 10)}%`,
@@ -4269,11 +3839,8 @@ const MessageItem = React.memo(({
             {/* Layer 4: Text Content — shown when there's visible text after stripping voice tags */}
             {/* 外语语音消息把双语文字交给下方语音条渲染，顶部不再重复正文 */}
             {displayContent && !isForeignVoiceMsg && (
-            <ChatTranslationText
-                className="relative z-10 text-[15px] leading-relaxed whitespace-pre-wrap break-normal [overflow-wrap:anywhere] select-text"
-                style={{ color: styleConfig.textColor }}
-                subtitle={showExpandedTranslation && translationStyle === 'subtitle' ? renderContent(langBContent) : undefined}
-            >
+            <ChatTranslationText className="relative z-10 text-[15px] leading-relaxed whitespace-pre-wrap break-normal [overflow-wrap:anywhere] select-text" style={{ color: styleConfig.textColor }}
+                subtitle={showExpandedTranslation && translationStyle === 'subtitle' ? renderContent(langBContent) : undefined}>
                 {renderContent(displayContent)}
                 {showExpandedTranslation && translationStyle !== 'subtitle' && (
                     <div className="mt-2.5 pt-2 border-t border-current/15">
@@ -4318,22 +3885,22 @@ const MessageItem = React.memo(({
             )}
 
             {/* Layer 6: Voice Bar */}
-            {(voiceData?.url || voiceLoading || hasVoiceTag) && !isUser && m.type === 'text' && (() => {
-                const vbBg = styleConfig.voiceBarBg;
-                const vbActiveBg = styleConfig.voiceBarActiveBg;
-                const vbBtn = styleConfig.voiceBarBtnColor;
-                const vbWave = styleConfig.voiceBarWaveColor;
-                const vbText = styleConfig.voiceBarTextColor;
+            {hasVoiceContent && (!isUser || userVoice) && m.type === 'text' && (() => {
+                const vbBg = activeTheme.ai.voiceBarBg;
+                const vbActiveBg = activeTheme.ai.voiceBarActiveBg;
+                const vbBtn = activeTheme.ai.voiceBarBtnColor;
+                const vbWave = activeTheme.ai.voiceBarWaveColor;
+                const vbText = activeTheme.ai.voiceBarTextColor;
                 // Voice-only mode: no visible text, voice bar is primary content.
                 // 外语语音消息顶部正文已隐藏（交给语音条渲染），同样按纯语音处理，去掉多余上间距。
                 const isVoiceOnly = !!voiceData?.url && (!displayContent || isForeignVoiceMsg);
                 return (
-                <div className={`relative z-10 ${isVoiceOnly ? '' : 'mt-2.5'}`}>
+                <div className={`sully-voice-bar-shell relative z-10 ${isVoiceOnly ? '' : 'mt-2.5'}`}>
                     {voiceData?.url ? (
                         <div className="max-w-[260px]">
                             <button
                                 onClick={(e) => { e.stopPropagation(); e.preventDefault(); onPlayVoice?.(m.id); if (!isVoicePlaying) trackEvent('播放语音条'); }}
-                                className="group flex items-center gap-2.5 w-full px-3 py-2 rounded-2xl transition-all duration-300 active:scale-[0.97] select-none"
+                                className="sully-voice-bar group flex items-center gap-2.5 w-full px-3 py-2 rounded-2xl transition-all duration-300 active:scale-[0.97] select-none"
                                 style={{
                                     background: isVoicePlaying
                                         ? (vbActiveBg || 'linear-gradient(135deg, rgba(16,185,129,0.12) 0%, rgba(52,211,153,0.08) 100%)')
@@ -4344,7 +3911,7 @@ const MessageItem = React.memo(({
                                 }}
                             >
                                 {/* Play/Pause circle */}
-                                <div className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center transition-all duration-300"
+                                <div className="sully-voice-bar-button shrink-0 w-7 h-7 rounded-full flex items-center justify-center transition-all duration-300"
                                     style={{
                                         backgroundColor: isVoicePlaying ? (vbBtn || '#10b981') : (vbBg ? 'rgba(255,255,255,0.25)' : 'rgba(148,163,184,0.2)'),
                                         boxShadow: isVoicePlaying ? `0 2px 8px ${vbBtn ? vbBtn + '4D' : 'rgba(16,185,129,0.3)'}` : 'none',
@@ -4357,11 +3924,11 @@ const MessageItem = React.memo(({
                                     )}
                                 </div>
                                 {/* Waveform bars */}
-                                <div className="flex-1 flex items-center gap-[3px] h-5 overflow-hidden">
+                                <div className="sully-voice-bar-wave flex-1 flex items-center gap-[3px] h-5 overflow-hidden">
                                     {[4, 10, 6, 14, 8, 12, 5, 11, 7, 13, 4, 9, 6, 11, 5, 8, 10, 7, 12, 6].map((h, i) => (
                                         <div
                                             key={i}
-                                            className={`w-[2.5px] rounded-full transition-all duration-150 ${isVoicePlaying ? 'animate-pulse' : ''}`}
+                                            className={`sully-voice-bar-wave-segment w-[2.5px] rounded-full transition-all duration-150 ${isVoicePlaying ? 'animate-pulse' : ''}`}
                                             style={{
                                                 height: isVoicePlaying ? `${Math.max(3, h + Math.sin(i * 0.8) * 3)}px` : `${Math.max(2, h * 0.4)}px`,
                                                 backgroundColor: isVoicePlaying
@@ -4375,7 +3942,7 @@ const MessageItem = React.memo(({
                                 </div>
                                 {/* Text toggle button — always available so user can read the text */}
                                 <div
-                                    className={`shrink-0 ml-0.5 px-1.5 py-0.5 rounded-lg text-[9px] font-medium transition-all ${showVoiceText ? 'ring-1 ring-current/20' : ''}`}
+                                    className={`sully-voice-bar-toggle shrink-0 ml-0.5 px-1.5 py-0.5 rounded-lg text-[9px] font-medium transition-all ${showVoiceText ? 'ring-1 ring-current/20' : ''}`}
                                     style={{
                                         color: vbText || 'rgba(100,116,139,0.7)',
                                         backgroundColor: showVoiceText ? 'rgba(0,0,0,0.08)' : 'rgba(0,0,0,0.04)',
@@ -4393,7 +3960,7 @@ const MessageItem = React.memo(({
                             {/* Expandable text area — shows spoken text + Chinese translation */}
                             {showVoiceText && (
                                 <div>
-                                    <div className="mt-1.5 px-3 py-2 rounded-xl text-[11px] leading-relaxed space-y-1"
+                                    <div className="sully-voice-bar-transcript mt-1.5 px-3 py-2 rounded-xl text-[11px] leading-relaxed space-y-1"
                                         style={{
                                             backgroundColor: vbBg || 'rgba(0,0,0,0.02)',
                                             color: vbText || '#475569',
@@ -4401,7 +3968,9 @@ const MessageItem = React.memo(({
                                         }}
                                     >
                                         {/* When foreign lang voice: show spoken text first, then Chinese translation */}
-                                        {voiceData.lang && voiceData.spokenText ? (
+                                        {userVoice ? (
+                                            <div className="whitespace-pre-wrap">{m.content}</div>
+                                        ) : voiceData.lang && voiceData.spokenText ? (
                                             <>
                                                 <div className="whitespace-pre-wrap">{generatedVoiceText}</div>
                                                 {(generatedVoiceSubtitle || displayContent) && (
@@ -4434,7 +4003,7 @@ const MessageItem = React.memo(({
                             )}
                         </div>
                     ) : voiceLoading ? (
-                        <div className="flex items-center gap-2 px-3 py-2 max-w-[200px] rounded-2xl" style={{ background: vbBg || 'linear-gradient(135deg, rgba(0,0,0,0.02) 0%, rgba(0,0,0,0.04) 100%)', border: '1px solid rgba(0,0,0,0.04)' }}>
+                        <div className="sully-voice-bar sully-voice-bar-loading flex items-center gap-2 px-3 py-2 max-w-[200px] rounded-2xl" style={{ background: vbBg || 'linear-gradient(135deg, rgba(0,0,0,0.02) 0%, rgba(0,0,0,0.04) 100%)', border: '1px solid rgba(0,0,0,0.04)' }}>
                             <div className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center" style={{ backgroundColor: vbBg ? 'rgba(255,255,255,0.2)' : '#f1f5f9' }}>
                                 <svg className="animate-spin h-3.5 w-3.5" style={{ color: vbBtn || '#94a3b8' }} xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3.5"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
                             </div>
@@ -4452,24 +4021,25 @@ const MessageItem = React.memo(({
                            aligning fake voice messages with real ones. */
                         <div className="max-w-[260px]">
                             <div
-                                className="flex items-center gap-2 px-3 py-2 rounded-2xl"
+                                className="sully-voice-bar sully-voice-bar-placeholder flex items-center gap-2 px-3 py-2 rounded-2xl"
                                 style={{ background: vbBg || 'linear-gradient(135deg, rgba(0,0,0,0.03) 0%, rgba(0,0,0,0.06) 100%)', border: '1px solid rgba(0,0,0,0.05)' }}
                             >
                                 <button
-                                    onClick={(e) => { e.stopPropagation(); e.preventDefault(); onPlayVoice?.(m.id); }}
-                                    className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center active:scale-[0.92] transition-transform"
+                                    aria-label={userVoice ? '查看语音条文字' : '播放语音条'}
+                                    onClick={(e) => { e.stopPropagation(); e.preventDefault(); if (userVoice) setShowVoiceText(v => !v); else onPlayVoice?.(m.id); }}
+                                    className="sully-voice-bar-button shrink-0 w-7 h-7 rounded-full flex items-center justify-center active:scale-[0.92] transition-transform"
                                     style={{ backgroundColor: vbBg ? 'rgba(255,255,255,0.25)' : 'rgba(148,163,184,0.2)' }}
                                 >
                                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill={vbBtn || '#64748b'} className="w-3 h-3 ml-0.5"><path d="M6.3 2.84A1.5 1.5 0 0 0 4 4.11v11.78a1.5 1.5 0 0 0 2.3 1.27l9.344-5.891a1.5 1.5 0 0 0 0-2.538L6.3 2.841Z" /></svg>
                                 </button>
-                                <div className="flex-1 flex items-center gap-[3px] h-5 overflow-hidden">
+                                <div className="sully-voice-bar-wave flex-1 flex items-center gap-[3px] h-5 overflow-hidden">
                                     {[4, 10, 6, 14, 8, 12, 5, 11, 7, 13, 4, 9, 6, 11, 5, 8, 10, 7, 12, 6].map((h, i) => (
-                                        <div key={i} className="w-[2.5px] rounded-full" style={{ height: `${Math.max(2, h * 0.4)}px`, backgroundColor: vbWave ? vbWave + '60' : `rgba(148, 163, 184, ${0.25 + (h / 14) * 0.35})` }} />
+                                        <div key={i} className="sully-voice-bar-wave-segment w-[2.5px] rounded-full" style={{ height: `${Math.max(2, h * 0.4)}px`, backgroundColor: vbWave ? vbWave + '60' : `rgba(148, 163, 184, ${0.25 + (h / 14) * 0.35})` }} />
                                     ))}
                                 </div>
                                 {(voiceTagText || displayContent) ? (
                                     <div
-                                        className={`shrink-0 ml-0.5 px-1.5 py-0.5 rounded-lg text-[9px] font-medium transition-all ${showVoiceText ? 'ring-1 ring-current/20' : ''}`}
+                                        className={`sully-voice-bar-toggle shrink-0 ml-0.5 px-1.5 py-0.5 rounded-lg text-[9px] font-medium transition-all ${showVoiceText ? 'ring-1 ring-current/20' : ''}`}
                                         style={{
                                             color: vbText || 'rgba(100,116,139,0.7)',
                                             backgroundColor: showVoiceText ? 'rgba(0,0,0,0.08)' : 'rgba(0,0,0,0.04)',
@@ -4483,7 +4053,7 @@ const MessageItem = React.memo(({
                                 )}
                             </div>
                             {showVoiceText && (voiceTagText || displayContent) && (
-                                <div className="mt-1.5 px-3 py-2 rounded-xl text-[11px] leading-relaxed whitespace-pre-wrap"
+                                <div className="sully-voice-bar-transcript mt-1.5 px-3 py-2 rounded-xl text-[11px] leading-relaxed whitespace-pre-wrap"
                                     style={{
                                         backgroundColor: vbBg || 'rgba(0,0,0,0.02)',
                                         color: vbText || '#475569',
@@ -4509,12 +4079,19 @@ const MessageItem = React.memo(({
            prev.msg.metadata?.reviewStatus === next.msg.metadata?.reviewStatus &&
            prev.msg.metadata?.status === next.msg.metadata?.status &&
            prev.msg.metadata?.receipt === next.msg.metadata?.receipt &&
+           prev.msg.metadata?.thinkingChain === next.msg.metadata?.thinkingChain &&
+           prev.msg.metadata?.thinkingChainTranslation?.source === next.msg.metadata?.thinkingChainTranslation?.source &&
+           prev.msg.metadata?.thinkingChainTranslation?.text === next.msg.metadata?.thinkingChainTranslation?.text &&
+           prev.msg.metadata?.thinkingChainTranslation?.segments === next.msg.metadata?.thinkingChainTranslation?.segments &&
+           prev.thinkingChainOptions === next.thinkingChainOptions &&
            prev.msg.metadata?.sarModuleSurface?.surface === next.msg.metadata?.sarModuleSurface?.surface &&
            prev.isFirstInGroup === next.isFirstInGroup &&
            prev.isLastInGroup === next.isLastInGroup &&
            prev.activeTheme === next.activeTheme &&
            prev.charAvatar === next.charAvatar &&
+           prev.onOpenCharacterProfile === next.onOpenCharacterProfile &&
            prev.charName === next.charName &&
+           prev.locationPinCharId === next.locationPinCharId &&
            prev.userAvatar === next.userAvatar &&
            prev.isLatestMessage === next.isLatestMessage &&
            prev.onMediaLoad === next.onMediaLoad &&
@@ -4522,6 +4099,7 @@ const MessageItem = React.memo(({
            prev.isSelected === next.isSelected &&
            prev.translationEnabled === next.translationEnabled &&
            prev.translationExpanded === next.translationExpanded &&
+           prev.translationStyle === next.translationStyle &&
            prev.isShowingTarget === next.isShowingTarget &&
            prev.avatarShape === next.avatarShape &&
            prev.avatarSize === next.avatarSize &&
@@ -4529,20 +4107,24 @@ const MessageItem = React.memo(({
            prev.bubbleVariant === next.bubbleVariant &&
            prev.messageSpacing === next.messageSpacing &&
            prev.showTimestamp === next.showTimestamp &&
+           prev.avatarPlacement === next.avatarPlacement &&
            prev.timestampPosition === next.timestampPosition &&
            prev.startsTimeSegment === next.startsTimeSegment &&
+           prev.startsDay === next.startsDay &&
+           prev.timestampNow?.getTime() === next.timestampNow?.getTime() &&
+           prev.sendPhase === next.sendPhase &&
+           prev.toolTrace === next.toolTrace &&
            prev.moduleAlign === next.moduleAlign &&
            prev.previewExpanded === next.previewExpanded &&
            prev.previewTransferOpen === next.previewTransferOpen &&
            prev.suppressEntranceAnimation === next.suppressEntranceAnimation &&
            prev.voiceData?.url === next.voiceData?.url &&
+           prev.voiceData?.lang === next.voiceData?.lang &&
+           prev.voiceData?.spokenText === next.voiceData?.spokenText &&
+           prev.voiceData?.originalText === next.voiceData?.originalText &&
+           prev.msg.metadata?.userVoice === next.msg.metadata?.userVoice &&
            prev.voiceLoading === next.voiceLoading &&
-           prev.isVoicePlaying === next.isVoicePlaying &&
-           prev.msg.metadata?.thinkingChainTranslation?.source === next.msg.metadata?.thinkingChainTranslation?.source &&
-           prev.msg.metadata?.thinkingChainTranslation?.text === next.msg.metadata?.thinkingChainTranslation?.text &&
-           prev.msg.metadata?.thinkingChainTranslation?.segments === next.msg.metadata?.thinkingChainTranslation?.segments &&
-           prev.thinkingChainOptions?.onTranslate === next.thinkingChainOptions?.onTranslate &&
-           prev.onLetterReply === next.onLetterReply;
+           prev.isVoicePlaying === next.isVoicePlaying;
 });
 
 // System-authored diary/settlement/call cards bypass the normal bubble layout.

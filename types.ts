@@ -40,10 +40,10 @@ export enum AppID {
   VRWorld = 'vrworld', // 彼方 — 角色自主登入的虚拟世界（定时驱动，房间里看小说/听歌/留言，产出活动卡注入聊天+记忆）
   CharCreatorDev = 'char_creator_dev', // 捏脸系统开发模式 — 仅开发模式可见，向捏人器指定类目追加自定义部件
   WorldHome = 'world_home', // 家园 — 同世界观多角色共同生活的大世界（观测驱动演绎，每角色独立 LLM 调用 + NPC 世界引擎）
+  LifeRecord = 'life_record', // 生活记录 — 独立全景日历与日常健康轻打卡（饮食/锻炼跟练/饮水/睡眠/生理期/药盒/待办/记账）
   Fanwai = 'fanwai', // 拾光 — 番外收藏：私聊生成的小说式番外，收藏后可转发给角色（写入记忆+注入私聊）
   GameHub = 'game_hub', // 游戏大厅 — 小游戏合集（首个内置「你说我猜」综艺局）
   Weread = 'weread', // 微信读书 — 真实书架/笔记/正文（个人自用）+ 角色感知开关
-  LifeRecord = 'life_record', // 生活记录 — 独立全景日历与日常健康轻打卡（饮食/锻炼跟练/饮水/睡眠/生理期/药盒/待办/记账）
 }
 
 export interface SystemLogContext {
@@ -207,9 +207,10 @@ export interface OSTheme {
   wallpaper: string;
   /** 独立锁屏壁纸；未设置时跟随桌面 wallpaper。 */
   lockWallpaper?: string;
-  /** Message App 会话列表页背景图（与 wallpaper 同源：CSS gradient / URL / blobref 令牌）。
-   *  未设置时使用默认的半透明白色玻璃。 */
+  /** Message App 会话列表页背景图（与 wallpaper 同源：CSS gradient / URL / blobref 令牌）。 */
   messageWallpaper?: string;
+  /** 右下角方图槽位显示模式：'image' = 图片（launcherWidgets.dsq）；'anniversary' = 相伴纪念日小组件 */
+  launcherDsqMode?: 'image' | 'anniversary';
   darkMode: boolean;
   contentColor?: string;
   /** 冷启动时是否播放整机开机过场。默认开启（undefined 视为 true）。 */
@@ -235,8 +236,6 @@ export interface OSTheme {
   acnhChatSync?: boolean;
   launcherWidgetImage?: string; // DEPRECATED: always stripped on load — never renders.
   launcherWidgets?: Record<string, string>; // slots: 'tl' | 'tr' | 'wide' | 'dsq' (legacy 'bl' / 'br' are banned)
-  /** 右下角方图槽位显示模式：'image' = 图片（launcherWidgets.dsq）；'anniversary' = 相伴纪念日小组件 */
-  launcherDsqMode?: 'image' | 'anniversary';
   /** 默认桌面长按编辑后的 App / Dock / 第二页风车组件顺序。 */
   launcherAppOrder?: string[];
   launcherDockOrder?: string[];
@@ -417,19 +416,6 @@ export interface VisionApiConfig {
   presetFp?: string;
 }
 
-/**
- * 独立的视频理解配置。与识图分开的理由不是「省一个 key」而是契约不同：
- * 识图是 image_url + base64，视频是 video_url + 几十 MB 的二进制；两者的
- * 失败模式、体积策略、开关时机都不一样，混在一起会互相拖累。
- */
-export interface VideoApiConfig {
-  /** 开启后，聊天里的视频先由视觉模型转成文字，再交给主对话模型。 */
-  enabled: boolean;
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-}
-
 /** A complete dialogue endpoint, separate from TTS/vision configuration. */
 export type DialogueApiConfig = Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model' | 'stream' | 'temperature' | 'maxTokens' | 'apiType'> & {
   /** 绑定的预设 ID；存在且指纹匹配时实时解析该预设的最新配置。 */
@@ -451,6 +437,36 @@ export interface APIConfig {
   visionApi?: VisionApiConfig;
   // 可选视频理解：与识图同一家也能是不同家，切主 API 预设不会带走它。
   videoApi?: VideoApiConfig;
+  // 副 API 配置（番外生成 / 你说我猜 / 记忆宫殿水线评估等小模型任务共用）。
+  subBaseUrl?: string;
+  subApiKey?: string;
+  subModel?: string;
+  // 副 API 流式开关（可选）。部分长生成（番外）在手机上非流式易被中间网关按空闲回收；
+  // 开启后番外走 stream:true（仅在接口支持流式时生效，与主 API 的 stream 开关同理）。
+  subStream?: boolean;
+  // 生图 API（角色生图面板）：缺省时用主 API（baseUrl/apiKey/model）。
+  imageGenApiKey?: string;
+  imageGenBaseUrl?: string;
+  imageGenModel?: string;
+  // 生图模式开关（三种独立，互不干扰）
+  imageGenCharEnabled?: boolean;   // 角色生图
+  imageGenUserEnabled?: boolean;   // 用户生图
+  imageGenJointEnabled?: boolean;  // 合照（自动调用上下文的角色+用户锁脸和描述词）
+  // 角色「主动发照片」总开关：开启后会在 system prompt 注入「主动分享照片」倾向，
+  // 让角色像真人一样在合适的时机主动通过"图片-X"触发器自发生图。
+  imageGenProactiveEnabled?: boolean;
+  // （已停用，仅保留以兼容旧存档）曾经的频率档位；新逻辑不再读取。
+  imageGenProactiveRate?: 'conservative' | 'moderate' | 'bold';
+  // 微信读书配置（cookie + 角色感知开关统一走「设置 → 实时感知」，App 内不再填）
+  wereadCookie?: string;
+  wereadNickname?: string;
+  wereadVid?: string;
+  wereadVerified?: boolean;
+  wereadRoleAwareEnabled?: boolean;
+  // 定位配置（位置分享：真实定位走高德 JS API，虚拟定位免配置）
+  locationEnabled?: boolean;
+  amapKey?: string;            // 高德 JS API Key（真实定位选点用）
+  amapSecurityJsCode?: string; // 高德安全密钥 securityJsCode
   companionVideoApi?: CompanionVideoApiConfig;
   companionVideoProfiles?: Partial<Record<NonNullable<CompanionVideoApiConfig['provider']>, CompanionVideoApiConfig>>;
   companionVideoProvider?: CompanionVideoApiConfig['provider'];
@@ -467,7 +483,7 @@ export interface APIConfig {
   companionBargeIn?: boolean;
   /** 情绪 / 意识流评估副 API；全局共用，未配置时回退主对话 API。 */
   emotionApi?: DialogueApiConfig;
-  /** 心象手动翻译专用；全局共用，未配置时不自动调用对话 API。 */
+  /** 心象手动翻译专用；全局共用，未配置时回退主对话 API。 */
   thinkingTranslationApi?: DialogueApiConfig;
   minimaxApiKey?: string;
   minimaxGroupId?: string;
@@ -513,27 +529,6 @@ export interface APIConfig {
   stream?: boolean;
   // Per-API temperature for chat / 约会 main calls. Missing → 0.85.
   temperature?: number;
-  // 副 API 配置（番外生成 / 你说我猜 / 记忆宫殿水线评估等小模型任务共用）。
-  subBaseUrl?: string;
-  subApiKey?: string;
-  subModel?: string;
-  // 副 API 流式开关（可选）。部分长生成（番外）在手机上非流式易被中间网关按空闲回收；
-  // 开启后番外走 stream:true（仅在接口支持流式时生效，与主 API 的 stream 开关同理）。
-  subStream?: boolean;
-  // 生图 API（角色生图面板）：缺省时用主 API（baseUrl/apiKey/model）。
-  imageGenApiKey?: string;
-  imageGenBaseUrl?: string;
-  imageGenModel?: string;
-  // 生图模式开关（三种独立，互不干扰）
-  imageGenCharEnabled?: boolean;   // 角色生图
-  imageGenUserEnabled?: boolean;   // 用户生图
-  imageGenJointEnabled?: boolean;  // 合照（自动调用上下文的角色+用户锁脸和描述词）
-  // 角色「主动发照片」总开关：开启后会在 system prompt 注入「主动分享照片」倾向（见
-  // chatPrompts buildSystemPromptParts），让角色像真人一样在合适的时机主动通过"图片-X"
-  // 触发器自发生图，频率按角色性格与共同记忆自然拿捏，不设固定档位。
-  imageGenProactiveEnabled?: boolean;
-  // （已停用，仅保留以兼容旧存档）曾经的频率档位；新逻辑不再读取。
-  imageGenProactiveRate?: 'conservative' | 'moderate' | 'bold';
 }
 
 export type ActiveMsg2Mode = 'fixed' | 'auto' | 'prompted';
@@ -825,18 +820,6 @@ export interface RealtimeConfig {
   xhsEnabled: boolean;
   xhsMcpConfig?: XhsMcpConfig;
 
-  // 微信读书配置（cookie + 角色感知开关统一走「设置 → 实时感知」，App 内不再填）
-  wereadCookie?: string;
-  wereadNickname?: string;
-  wereadVid?: string;
-  wereadVerified?: boolean;
-  wereadRoleAwareEnabled?: boolean;
-
-  // 定位配置（位置分享：真实定位走高德 JS API，虚拟定位免配置）
-  locationEnabled?: boolean;
-  amapKey?: string;            // 高德 JS API Key（真实定位选点用）
-  amapSecurityJsCode?: string; // 高德安全密钥 securityJsCode
-
   // 缓存配置
   cacheMinutes: number;
 }
@@ -981,41 +964,6 @@ export interface DateExperiencePreset {
   /** 保留旧补充预设格式；没有 experience 时仅应用 content。 */
   content: string;
   experience?: DateExperienceConfig;
-}
-
-/**
- * 私聊「线下模式」配置。按角色记忆（仿 dateStyleConfig），由 Chat「线下」设置弹窗调整，
- * offlinePrompts 构建提示词时读取，改动即时生效于后续生成。
- * - 开关状态同样记在角色上：A 角色在线下，切去 B 聊几句再回来，A 仍在线下。
- * - 缺省值见 offlineMode/offlineSettings.ts 的 DEFAULT_OFFLINE_CONFIG。
- * - 线下模式已下线；此类型仅为渲染历史旁白消息保留。
- */
-export interface OfflineConfig {
-  /** 线下模式总开关 */
-  enabled?: boolean;
-  /** 叙事文风预设 id：cinematic/plain/lyrical/playful/intense，复用 datePrompts 风格预设；缺省 = cinematic */
-  style?: string;
-  /** 自定义文风描述，原样注入 prompt（优先级高于风格预设） */
-  customStyle?: string;
-  /** 回复总字数约束（旁白+台词），默认 150，范围 50-500 */
-  replyLength?: number;
-  /** 叙事人称：first-you=「我」 third-name=第三人称称呼角色名 third-you=第三人称称呼"你"；缺省 = first-you */
-  pov?: 'first-you' | 'third-name' | 'third-you';
-  /** 角色旁白颜色（hex），默认灰 */
-  narrationColor?: string;
-  /** 用户旁白颜色（hex），默认蓝 */
-  userNarrationColor?: string;
-  /** 旁白字号（px），角色与用户共用 */
-  narrationSize?: number;
-  /** 进入时开场旁白（默认开）：开启后进入时角色先来一段场景旁白建立氛围 */
-  openingNarration?: boolean;
-  /**
-   * 出场人物（NPC）开关，默认关（老角色无感）。
-   * 只控制「允不允许别人出现」；出现谁、什么时候出现、说几句，全部由主 API 按场景判断，
-   * 不设人数和句数配额。NPC 的话一律写进旁白（行首不是引号 → 解析器判 narration），
-   * 所以解析器不需要认识 NPC 这个概念。
-   */
-  npcEnabled?: boolean;
 }
 
 export interface RoomItem {
@@ -1511,170 +1459,6 @@ export interface NovelBook {
     segments: NovelSegment[];
     createdAt: number;
     lastActiveAt: number;
-}
-
-/**
- * 私聊「小说共读」书架里的一本书（只读导入的 txt/epub 或 Gutenberg 公版书）。
- * 与 NovelBook（创作 App 的书）完全不同：这里没有角色/分段讨论，只有整本原文按段落切开。
- * v75 起存 IndexedDB 的 novel_reader_books；此前塞 localStorage，几 MB 的 txt 会撞
- * 5MB 配额且写入被静默吞掉，关掉阅读器书就没了。
- */
-export interface NovelReaderBook {
-    id: string;
-    title: string;
-    source: 'local' | 'online';
-    passages: string[];
-    createdAt: number;
-}
-
-// =====================================================================
-// --- 番外（拾光 App）类型 ---
-// 私聊「番外」入口打开全屏生成页，用副 API 生成小说式番外，收藏到「拾光」。
-// 可从「拾光」转发给角色：写入角色记忆 + 注入私聊消息，让角色真正"知道"这个故事。
-// =====================================================================
-
-/** 收藏的一篇番外。 */
-export interface FanwaiStory {
-    id: string;          // `fanwai-${Date.now()}-${rand}`
-    charId: string;      // 生成时的当前角色 id
-    charName: string;    // 角色名（列表/转发展示）
-    style: string;       // 文风
-    wordCount: number;   // 字数档位
-    pov: 'first' | 'second' | 'third'; // 第几人称
-    worldSetting: string; // 用户粘贴的世界设定
-    content: string;     // 生成的全文（文字番外为纯文本；HTML 番外为完整 HTML 字符串）
-    /** 展示标题（可选；缺省用 content 或「未命名番外」兜底）。 */
-    title?: string;
-    /** 展示摘要（可选）。 */
-    summary?: string;
-    createdAt: number;   // 时间戳
-    /** 番外格式：缺省按 'text' 处理（存量零迁移）。'html' 时 content 为 HTML。 */
-    format?: 'text' | 'html';
-    /** HTML 番外的具体模板类型：phone 小手机 / forum 论坛 / statusbar 状态栏 / custom AI自由。 */
-    htmlType?: 'phone' | 'forum' | 'statusbar' | 'custom';
-    /** 最近一次续写的时间戳（可选，续写后记录，展示用）。 */
-    continuedAt?: number;
-}
-
-// =====================================================================
-// --- 来信（重要日子角色主动写信）类型 ---
-// 判定来自 utils/realtimeWorldCore.ts 的 checkSpecialDatesDetailed；
-// 信落库为聊天消息（type: 'letter_card' + metadata.letter），v1 不做拾光收藏馆，
-// 信永久留在聊天记录里，不会丢。见 utils/letter/*。
-// =====================================================================
-
-/** 来信触发来源：由 checkSpecialDatesDetailed 的命中项归一化而来。 */
-export interface LetterOccasion {
-    /** 节日名：七夕 / 情人节 / 520 / 除夕 / 春节 / 用户生日 / 纪念日 title。 */
-    name: string;
-    /** 节日副标题，如「中国传统情人节」。 */
-    label?: string;
-    tier: 'core' | 'normal' | 'light';
-    isUserBirthday?: boolean;
-    isAnniversary?: boolean;
-}
-
-/** 信件调性（决定 prompt 分支与信纸配色），见 utils/letter/tonePresets.ts。 */
-export type LetterToneId = 'love' | 'family' | 'birthday' | 'anniversary' | 'festive' | 'custom';
-
-/** 信纸皮肤 id（按节日整套换肤），见 utils/letter/paperThemes.ts。 */
-export type LetterPaperThemeId =
-    | 'qixi' | 'newyear' | 'birthday' | 'anniversary' | 'christmas' | 'newyearEve' | 'default';
-
-/** 一封信。 */
-export interface LetterRecord {
-    /** `letter-${date}-${charId}`（同角色同一天唯一，天然防重）。 */
-    id: string;
-    charId: string;
-    /** 角色名快照：角色被删后仍能正确显示。 */
-    charName: string;
-    /** 信上标的日期 YYYY-MM-DD。 */
-    date: string;
-    /** 年份（= date 前四位，冗余但列表分组省事）。 */
-    year: number;
-    occasion: LetterOccasion;
-    tone: LetterToneId;
-    /** 信纸皮肤：按 tone/occasion 决定整套配色。 */
-    paperTheme: LetterPaperThemeId;
-    /** 信件名称（列表显示；模型未产出时用 occasion 名兜底）。 */
-    title: string;
-    /** 信正文（纯文本，带空行分段）。 */
-    body: string;
-    /**
-     * 信的要点（2–3 句）：写进角色记忆、后续注入上下文用，不是全文。
-     * 模型没输出时用正文首尾句拼接兜底（见 utils/letter/generator.ts）。
-     */
-    gist: string;
-    /** 落款（称呼 + 署名），可选。 */
-    signature?: string;
-    /** 字数：只作展示，不反向约束生成。 */
-    wordCount: number;
-    createdAt: number;
-    /** 拆信时间；undefined = 未拆。 */
-    readAt?: number;
-    /** 收进收藏的时间（v1 未启用收藏馆，占位为 createdAt）。 */
-    collectedAt: number;
-    /** 迟到的信：本该是哪一天写的（当天没上线，补发）。v1.3 用。 */
-    lateFor?: string;
-    /** 用户回信对应的消息 id（兼作记忆幂等键）。v1.2 用。 */
-    replyMessageId?: string;
-    /** 聊天里那条 letter_card 消息 id，用于「跳回原消息」。 */
-    sourceMessageId?: string;
-    /** 信封弹过一次就不再弹（避免刷新/切页重复弹）。 */
-    envelopeShownAt?: number;
-    /** 正文是否已分块向量化进记忆宫殿（L3 召回的前提）。 */
-    indexedToPalace?: boolean;
-    /**
-     * 信里夹的图（v2）：正文里 `[[图:描述]]` 标记按出现顺序对应生成出的图片。
-     * 生图失败时可能少于标记数，渲染层按缺省跳过那个位置。
-     */
-    letterImages?: Array<{ prompt: string; url: string }>;
-    meta?: {
-        daysTogether?: number;
-        weather?: string;
-        model?: string;
-        recalledFromPalace?: number;
-    };
-}
-
-/** 每个角色的来信配置（挂在 CharacterProfile.letterConfig）。 */
-export interface LetterConfig {
-    /** 让 ta 在重要日子给这个角色写信。 */
-    enabled: boolean;
-    /**
-     * 篇幅：auto = 由角色性格 + 记忆决定（默认，也是唯一推荐的档）。
-     * 特意只留 'auto'：留字段位以便将来扩展，但现在不给用户可选档位。
-     */
-    verbosity?: 'auto';
-    /** auto = 按节日自动分叉（见 tonePresets）；其他值手动指定覆盖。 */
-    tone?: 'auto' | LetterToneId;
-    /**
-     * 信相关上下文注入力度：index = 只注入信档案；gist = 档案 + 要点；full = 近期信全文。
-     * 由 ContextBuilder 消费，见设计稿 §5.5。
-     */
-    letterInjectMode?: 'index' | 'gist' | 'full';
-}
-
-/**
- * 短期「最近的信」上下文（挂在 CharacterProfile 上，会过期）。
- *
- * 光靠长期记忆不够：记忆检索有延迟，而需求是「紧接着的下一轮就体现出来」。
- * 所以写信 / 回信后写一份短时效上下文，24 小时 且 ≤3 轮 AI 回复，先到失效。
- * 见设计稿 §5.4。
- */
-export interface RecentLetterContext {
-    letterId: string;
-    /** 节日名，如「七夕」。 */
-    occasion: string;
-    /** 我写了什么（信的要点）。 */
-    gist: string;
-    /** 你回了什么（原文；回信后才有）。 */
-    replyText?: string;
-    createdAt: number;
-    /** 到期时间（24 小时）。 */
-    expiresAt: number;
-    /** 剩余可注入轮数：每轮 AI 回复后 -1，≤0 即失效。 */
-    turnsLeft: number;
 }
 
 // =====================================================================
@@ -3248,6 +3032,24 @@ export interface CharacterProfile {
   /** 应用内锁：允许这个角色上锁 / 允许主动上锁（docs/app-lock.md）。分享角色时不带。 */
   appLockEnabled?: boolean;
   appLockProactive?: boolean;
+  /** 相伴纪念日（YYYY-MM-DD，可空）：用于桌面槽位与特殊日期「相伴 N 天」计算 */
+  relationshipStartDate?: string;
+  /** 来信配置（开关/调性/注入力度），见 utils/letter/*。 */
+  letterConfig?: LetterConfig;
+  /** 短期「最近的信」上下文（24h / ≤3 轮，先到失效），让角色下一轮就知道。 */
+  recentLetterContext?: RecentLetterContext;
+  /**
+   * 消息撤回「抓包」概率（0..1）。用户撤回消息时，角色有一定概率「碰巧看到」被撤回的原文，
+   * 从而在后续对话里戳破/调侃/装没看见。默认 0.4（40%）。每个角色独立。
+   */
+  recallCaughtChance?: number;
+  /**
+   * 角色「他撤回」预设开关（默认关）。开启后，角色可在回复里输出
+   * `<recallmsg text="真实心声" reason="内心独白">表面话</recallmsg>`，用户点开灰字可看真实心声。
+   */
+  recallOutputEnabled?: boolean;
+  /** 线下模式配置（已下线，仅为渲染历史旁白消息保留）。 */
+  offlineConfig?: OfflineConfig;
   id: string;
   name: string;
   avatar: string;
@@ -3485,14 +3287,8 @@ export interface CharacterProfile {
   dateExtraPresets?: DateExperiencePreset[]; // 私有体验预设；兼容旧的纯补充文本
   /** 观测协议 OBSERVE：开启后每条回复注入「时间/地点/状态/细节」结构化观测，渲染成全息 HUD（样式/字段可自定义） */
   dateObserve?: DateObserveConfig;
-  /** 相伴纪念日（YYYY-MM-DD，可空）：用于桌面槽位与特殊日期「相伴 N 天」计算 */
-  relationshipStartDate?: string;
   /** 陪伴回复附带可编辑行动建议；默认关闭，不随文风预设切换。 */
   dateActionChoicesEnabled?: boolean;
-  /** 来信配置（开关/调性/注入力度），见 utils/letter/*。 */
-  letterConfig?: LetterConfig;
-  /** 短期「最近的信」上下文（24h / ≤3 轮，先到失效），让角色下一轮就知道。 */
-  recentLetterContext?: RecentLetterContext;
 
   savedDateState?: DateState;
   specialMomentRecords?: Record<string, SpecialMomentRecord>;
@@ -3624,16 +3420,6 @@ export interface CharacterProfile {
   dateLeaveReminder?: { enabled: boolean; delayMinutes?: number };
   activeBuffs?: CharacterBuff[];
   buffInjection?: string;   // 注入到systemPrompt的叙事型情绪底色描述
-  /**
-   * 消息撤回「抓包」概率（0..1）。用户撤回消息时，角色有一定概率「碰巧看到」被撤回的原文，
-   * 从而在后续对话里戳破/调侃/装没看见。默认 0.4（40%）。每个角色独立。
-   */
-  recallCaughtChance?: number;
-  /**
-   * 角色「他撤回」预设开关（默认关）。开启后，角色可在回复里输出
-   * `<recallmsg text="真实心声" reason="内心独白">表面话</recallmsg>`，用户点开灰字可看真实心声。
-   */
-  recallOutputEnabled?: boolean;
   emotionConfig?: {
     enabled: boolean;
     api?: {
@@ -4603,11 +4389,11 @@ export interface Message {
     type: MessageType;
     content: string;
     timestamp: number;
+    metadata?: any; 
     /** 线下模式消息：渲染时按行级解析器拆「旁白/台词」，退出线下后历史消息不误解析 */
     offline?: boolean;
     /** 已撤回：撤回不是物理删除，content 已被替换为撤回提示、此标记为 true；AI 上下文会过滤掉 */
     isRevoked?: boolean;
-    metadata?: any; 
     replyTo?: {
         id: number;
         content: string;
@@ -4649,6 +4435,11 @@ export interface FullBackupData {
     releaseChannel?: 'stable' | 'canary';
     /** canary 包含正式版无法安全读取的破坏性数据改动时置为 true，正式版写库前直接拦截。 */
     canaryOnly?: boolean;
+    /** 三改：私聊「小说共读」书架 / 番外收藏 / 来信收藏，以及需要随备份迁移的 localStorage 原值。 */
+    novelReaderBooks?: NovelReaderBook[];
+    fanwaiStories?: FanwaiStory[];
+    collectedLetters?: LetterRecord[];
+    localState?: Record<string, string>;
     theme?: OSTheme;
     apiConfig?: APIConfig;
     /** 查手机 App 独立 API；null/缺省时跟随聊天默认。 */
@@ -4694,16 +4485,6 @@ export interface FullBackupData {
     roomCustomAssets?: { id?: string; name: string; image: string; defaultScale: number; description?: string; visibility?: 'public' | 'character'; assignedCharIds?: string[] }[]; 
     
     novels?: NovelBook[];
-    novelReaderBooks?: NovelReaderBook[]; // 私聊「小说共读」书架（IDB 表 novel_reader_books）
-    fanwaiStories?: FanwaiStory[];      // 番外收藏（拾光 App）
-    collectedLetters?: LetterRecord[];  // 来信收藏（拾光 App）
-    /**
-     * 需要随备份迁移的 localStorage 原始键值对（字符串原样搬运，无损往返）。
-     * 登记范围见 utils/backupLocalState.ts 的 LOCAL_STATE_ENTRIES：
-     * 私聊小说共读(nrcache_*) / 现实桥 / 微信桥设备身份 / 副 API 预设 /
-     * 小游戏 / 番外表单记忆 / 来信节奏。旧备份缺此字段时导入端整体跳过。
-     */
-    localState?: Record<string, string>;
     vrNovels?: VRWorldNovel[];          // 虚拟世界「彼方」全局小说库
     vrAnnotations?: VRNovelAnnotation[]; // 虚拟世界小说批注
     customCreatorParts?: CustomCreatorPart[]; // 捏脸系统自定义部件
@@ -5254,6 +5035,228 @@ export interface LifeSimState {
     worldInventory?: Record<string, number>;
     worldGold?: number;
 }
+
+
+// ==================== 三改新增类型 ====================
+
+
+/**
+ * 独立的视频理解配置。与识图分开的理由不是「省一个 key」而是契约不同：
+ * 识图是 image_url + base64，视频是 video_url + 几十 MB 的二进制；两者的
+ * 失败模式、体积策略、开关时机都不一样，混在一起会互相拖累。
+ */
+export interface VideoApiConfig {
+  /** 开启后，聊天里的视频先由视觉模型转成文字，再交给主对话模型。 */
+  enabled: boolean;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+
+
+/**
+ * 私聊「线下模式」配置。按角色记忆（仿 dateStyleConfig），由 Chat「线下」设置弹窗调整，
+ * offlinePrompts 构建提示词时读取，改动即时生效于后续生成。
+ * - 开关状态同样记在角色上：A 角色在线下，切去 B 聊几句再回来，A 仍在线下。
+ * - 缺省值见 offlineMode/offlineSettings.ts 的 DEFAULT_OFFLINE_CONFIG。
+ * - 线下模式已下线；此类型仅为渲染历史旁白消息保留。
+ */
+export interface OfflineConfig {
+  /** 线下模式总开关 */
+  enabled?: boolean;
+  /** 叙事文风预设 id：cinematic/plain/lyrical/playful/intense，复用 datePrompts 风格预设；缺省 = cinematic */
+  style?: string;
+  /** 自定义文风描述，原样注入 prompt（优先级高于风格预设） */
+  customStyle?: string;
+  /** 回复总字数约束（旁白+台词），默认 150，范围 50-500 */
+  replyLength?: number;
+  /** 叙事人称：first-you=「我」 third-name=第三人称称呼角色名 third-you=第三人称称呼"你"；缺省 = first-you */
+  pov?: 'first-you' | 'third-name' | 'third-you';
+  /** 角色旁白颜色（hex），默认灰 */
+  narrationColor?: string;
+  /** 用户旁白颜色（hex），默认蓝 */
+  userNarrationColor?: string;
+  /** 旁白字号（px），角色与用户共用 */
+  narrationSize?: number;
+  /** 进入时开场旁白（默认开）：开启后进入时角色先来一段场景旁白建立氛围 */
+  openingNarration?: boolean;
+  /**
+   * 出场人物（NPC）开关，默认关（老角色无感）。
+   * 只控制「允不允许别人出现」；出现谁、什么时候出现、说几句，全部由主 API 按场景判断，
+   * 不设人数和句数配额。NPC 的话一律写进旁白（行首不是引号 → 解析器判 narration），
+   * 所以解析器不需要认识 NPC 这个概念。
+   */
+  npcEnabled?: boolean;
+}
+
+/**
+ * 私聊「小说共读」书架里的一本书（只读导入的 txt/epub 或 Gutenberg 公版书）。
+ * 与 NovelBook（创作 App 的书）完全不同：这里没有角色/分段讨论，只有整本原文按段落切开。
+ * v75 起存 IndexedDB 的 novel_reader_books；此前塞 localStorage，几 MB 的 txt 会撞
+ * 5MB 配额且写入被静默吞掉，关掉阅读器书就没了。
+ */
+export interface NovelReaderBook {
+    id: string;
+    title: string;
+    source: 'local' | 'online';
+    passages: string[];
+    createdAt: number;
+}
+
+
+// --- 番外（拾光 App）类型 ---
+// 私聊「番外」入口打开全屏生成页，用副 API 生成小说式番外，收藏到「拾光」。
+// 可从「拾光」转发给角色：写入角色记忆 + 注入私聊消息，让角色真正"知道"这个故事。
+// =====================================================================
+
+/** 收藏的一篇番外。 */
+export interface FanwaiStory {
+    id: string;          // `fanwai-${Date.now()}-${rand}`
+    charId: string;      // 生成时的当前角色 id
+    charName: string;    // 角色名（列表/转发展示）
+    style: string;       // 文风
+    wordCount: number;   // 字数档位
+    pov: 'first' | 'second' | 'third'; // 第几人称
+    worldSetting: string; // 用户粘贴的世界设定
+    content: string;     // 生成的全文（文字番外为纯文本；HTML 番外为完整 HTML 字符串）
+    /** 展示标题（可选；缺省用 content 或「未命名番外」兜底）。 */
+    title?: string;
+    /** 展示摘要（可选）。 */
+    summary?: string;
+    createdAt: number;   // 时间戳
+    /** 番外格式：缺省按 'text' 处理（存量零迁移）。'html' 时 content 为 HTML。 */
+    format?: 'text' | 'html';
+    /** HTML 番外的具体模板类型：phone 小手机 / forum 论坛 / statusbar 状态栏 / custom AI自由。 */
+    htmlType?: 'phone' | 'forum' | 'statusbar' | 'custom';
+    /** 最近一次续写的时间戳（可选，续写后记录，展示用）。 */
+    continuedAt?: number;
+}
+
+// =====================================================================
+// --- 来信（重要日子角色主动写信）类型 ---
+// 判定来自 utils/realtimeWorldCore.ts 的 checkSpecialDatesDetailed；
+// 信落库为聊天消息（type: 'letter_card' + metadata.letter），v1 不做拾光收藏馆，
+// 信永久留在聊天记录里，不会丢。见 utils/letter/*。
+// =====================================================================
+
+/** 来信触发来源：由 checkSpecialDatesDetailed 的命中项归一化而来。 */
+export interface LetterOccasion {
+    /** 节日名：七夕 / 情人节 / 520 / 除夕 / 春节 / 用户生日 / 纪念日 title。 */
+    name: string;
+    /** 节日副标题，如「中国传统情人节」。 */
+    label?: string;
+    tier: 'core' | 'normal' | 'light';
+    isUserBirthday?: boolean;
+    isAnniversary?: boolean;
+}
+
+/** 信件调性（决定 prompt 分支与信纸配色），见 utils/letter/tonePresets.ts。 */
+export type LetterToneId = 'love' | 'family' | 'birthday' | 'anniversary' | 'festive' | 'custom';
+
+/** 信纸皮肤 id（按节日整套换肤），见 utils/letter/paperThemes.ts。 */
+export type LetterPaperThemeId =
+    | 'qixi' | 'newyear' | 'birthday' | 'anniversary' | 'christmas' | 'newyearEve' | 'default';
+
+/** 一封信。 */
+export interface LetterRecord {
+    /** `letter-${date}-${charId}`（同角色同一天唯一，天然防重）。 */
+    id: string;
+    charId: string;
+    /** 角色名快照：角色被删后仍能正确显示。 */
+    charName: string;
+    /** 信上标的日期 YYYY-MM-DD。 */
+    date: string;
+    /** 年份（= date 前四位，冗余但列表分组省事）。 */
+    year: number;
+    occasion: LetterOccasion;
+    tone: LetterToneId;
+    /** 信纸皮肤：按 tone/occasion 决定整套配色。 */
+    paperTheme: LetterPaperThemeId;
+    /** 信件名称（列表显示；模型未产出时用 occasion 名兜底）。 */
+    title: string;
+    /** 信正文（纯文本，带空行分段）。 */
+    body: string;
+    /**
+     * 信的要点（2–3 句）：写进角色记忆、后续注入上下文用，不是全文。
+     * 模型没输出时用正文首尾句拼接兜底（见 utils/letter/generator.ts）。
+     */
+    gist: string;
+    /** 落款（称呼 + 署名），可选。 */
+    signature?: string;
+    /** 字数：只作展示，不反向约束生成。 */
+    wordCount: number;
+    createdAt: number;
+    /** 拆信时间；undefined = 未拆。 */
+    readAt?: number;
+    /** 收进收藏的时间（v1 未启用收藏馆，占位为 createdAt）。 */
+    collectedAt: number;
+    /** 迟到的信：本该是哪一天写的（当天没上线，补发）。v1.3 用。 */
+    lateFor?: string;
+    /** 用户回信对应的消息 id（兼作记忆幂等键）。v1.2 用。 */
+    replyMessageId?: string;
+    /** 聊天里那条 letter_card 消息 id，用于「跳回原消息」。 */
+    sourceMessageId?: string;
+    /** 信封弹过一次就不再弹（避免刷新/切页重复弹）。 */
+    envelopeShownAt?: number;
+    /** 正文是否已分块向量化进记忆宫殿（L3 召回的前提）。 */
+    indexedToPalace?: boolean;
+    /**
+     * 信里夹的图（v2）：正文里 `[[图:描述]]` 标记按出现顺序对应生成出的图片。
+     * 生图失败时可能少于标记数，渲染层按缺省跳过那个位置。
+     */
+    letterImages?: Array<{ prompt: string; url: string }>;
+    meta?: {
+        daysTogether?: number;
+        weather?: string;
+        model?: string;
+        recalledFromPalace?: number;
+    };
+}
+
+/** 每个角色的来信配置（挂在 CharacterProfile.letterConfig）。 */
+export interface LetterConfig {
+    /** 让 ta 在重要日子给这个角色写信。 */
+    enabled: boolean;
+    /**
+     * 篇幅：auto = 由角色性格 + 记忆决定（默认，也是唯一推荐的档）。
+     * 特意只留 'auto'：留字段位以便将来扩展，但现在不给用户可选档位。
+     */
+    verbosity?: 'auto';
+    /** auto = 按节日自动分叉（见 tonePresets）；其他值手动指定覆盖。 */
+    tone?: 'auto' | LetterToneId;
+    /**
+     * 信相关上下文注入力度：index = 只注入信档案；gist = 档案 + 要点；full = 近期信全文。
+     * 由 ContextBuilder 消费，见设计稿 §5.5。
+     */
+    letterInjectMode?: 'index' | 'gist' | 'full';
+}
+
+/**
+ * 短期「最近的信」上下文（挂在 CharacterProfile 上，会过期）。
+ *
+ * 光靠长期记忆不够：记忆检索有延迟，而需求是「紧接着的下一轮就体现出来」。
+ * 所以写信 / 回信后写一份短时效上下文，24 小时 且 ≤3 轮 AI 回复，先到失效。
+ * 见设计稿 §5.4。
+ */
+export interface RecentLetterContext {
+    letterId: string;
+    /** 节日名，如「七夕」。 */
+    occasion: string;
+    /** 我写了什么（信的要点）。 */
+    gist: string;
+    /** 你回了什么（原文；回信后才有）。 */
+    replyText?: string;
+    createdAt: number;
+    /** 到期时间（24 小时）。 */
+    expiresAt: number;
+    /** 剩余可注入轮数：每轮 AI 回复后 -1，≤0 即失效。 */
+    turnsLeft: number;
+}
+
+// =====================================================================
+// --- VR WORLD ("彼方") TYPES ---
+// 角色自主登入的虚拟世界。定时器驱动每个角色独立调用一次 LLM，在某个房间
 
 // ===== 反查手机（Reverse Check Phone）TYPES =====
 // 「查手机」的反向：角色接管并查看用户的真实 SullyOS（真实界面自动操作）。

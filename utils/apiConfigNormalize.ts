@@ -111,18 +111,18 @@ export function normalizeApiConfig(config: APIConfig): APIConfig {
     emotionApi,
     thinkingTranslationApi,
     ...(visionApi ? { visionApi: normalizeVisionSlot(visionApi) } : {}),
-    ...(config.minimaxApiKey !== undefined ? { minimaxApiKey: normalizeApiCredential(config.minimaxApiKey) } : {}),
-    ...(config.minimaxGroupId !== undefined ? { minimaxGroupId: normalizeApiCredential(config.minimaxGroupId) } : {}),
-    ...(config.fishAudioApiKey !== undefined ? { fishAudioApiKey: normalizeApiCredential(config.fishAudioApiKey) } : {}),
-    ...(config.elevenLabsApiKey !== undefined ? { elevenLabsApiKey: normalizeApiCredential(config.elevenLabsApiKey) } : {}),
-    ...(config.aceStepApiKey !== undefined ? { aceStepApiKey: normalizeApiCredential(config.aceStepApiKey) } : {}),
-    // 视频理解（自研槽位：与同行视频理解分开存，切主 API 预设不带走）
+    // 视频理解（自研槽位：与同行视频理解分开存，切主 API 预设不带走）。
     ...(videoUnderstandApi ? { videoApi: {
       enabled: videoUnderstandApi.enabled === true,
       baseUrl: normalizeApiBaseUrl(videoUnderstandApi.baseUrl),
       apiKey: normalizeApiCredential(videoUnderstandApi.apiKey),
       model: normalizeApiModel(videoUnderstandApi.model),
     } } : {}),
+    ...(config.minimaxApiKey !== undefined ? { minimaxApiKey: normalizeApiCredential(config.minimaxApiKey) } : {}),
+    ...(config.minimaxGroupId !== undefined ? { minimaxGroupId: normalizeApiCredential(config.minimaxGroupId) } : {}),
+    ...(config.fishAudioApiKey !== undefined ? { fishAudioApiKey: normalizeApiCredential(config.fishAudioApiKey) } : {}),
+    ...(config.elevenLabsApiKey !== undefined ? { elevenLabsApiKey: normalizeApiCredential(config.elevenLabsApiKey) } : {}),
+    ...(config.aceStepApiKey !== undefined ? { aceStepApiKey: normalizeApiCredential(config.aceStepApiKey) } : {}),
   };
   if (!next.presetId) delete next.presetId;
   if (!next.presetFp) delete next.presetFp;

@@ -35,16 +35,9 @@ export const CHAT_TYPE_SAMPLES = {
  contract_card:msg(231,'contract_card','一起读三天诗',{contractCard:{entryId:'preview-habit',title:'一起读三天诗',entryKind:'habit',action:'created',author:'user',targetCount:3}},'user'),
  life_card:msg(27,'life_card','今天走了很远',{module:'exercise',summary:'散步 30 分钟',dateStr:'2026-09-26',reviewStatus:'active'}),
  group_topic_card:msg(28,'group_topic_card','群聊回忆',{groupTopicBox:{title:'周末野餐',summary:'大家约好了带上各自拿手的食物。',groupName:'朋友们',messageCount:12}}),
- // 以下 6 类为本地自研卡片的预览样例（与上游样例保持同一份 Record 契约）
- fanwai_card:msg(35,'fanwai_card','《海边的旧信》',{fanwai:{title:'海边的旧信',styleName:'日常甜宠',excerpt:'潮水退下去的时候，她终于把那封信读完了。'}}),
- location_card:msg(36,'location_card','我们在这里',{location:{name:'河畔花市',address:'示例市示例区河畔路 1 号',lat:31.2304,lng:121.4737}}),
- game_replay:msg(37,'game_replay','上一局谁赢了',{gameReplay:{gameTitle:'默契问答',result:'平局',rounds:6}}),
- letter_card:msg(38,'letter_card','一封来信',{letter:{title:'写给你的信',occasion:{name:'日常'},from:'示例角色',excerpt:'展信佳。这几天风很软。'}}),
- letter_reply_card:msg(39,'letter_reply_card','我的回信',{letterReply:{title:'写给你的回信',occasion:{name:'日常'},excerpt:'收到你的信了，我也有话想跟你说。'}}),
- secret_note:msg(40,'secret_note','（悄悄话）',{secretNote:{text:'其实我今天一直在想你。'},tone:'害羞'}),
  friend_feed_card:msg(29,'friend_feed_card','[好友圈记录] 你评论：那我带杯子过来。',{source:'friend_feed',friendFeedComment:{postId:'preview-coffee',commentId:'preview-comment',postAuthor:'小雨',postExcerpt:'今天终于把咖啡机研究明白了。先声明：上次的焦味不算。',comment:'那我带杯子过来。焦味的那杯先留给你。'}},'system'),
-video:msg(41,'video','[视频] 周末的海边',{video:{duration:12,width:1280,height:720,mime:'video/mp4',bytes:4200000}}),
-} satisfies Record<MessageType, Message>;
+// 秘密小纸条不在气泡里渲染，Sully-11 卡片只给内置客服角色用，装扮预览都用不到。
+} satisfies Record<Exclude<MessageType, 'secret_note' | 'sully_help_card'>, Message>;
 
 export interface ChatPreviewScene {id:string;label:string;messages:Message[];expanded?:boolean;voiceLoading?:boolean;voicePlaying?:boolean}
 const scene=(id:string,label:string,messages:Message[],extra:Partial<ChatPreviewScene>={}):ChatPreviewScene=>({id,label,messages,...extra});

@@ -23,8 +23,8 @@ export const DEFAULT_MEMORY_PALACE_FEATURE_FLAGS: MemoryPalaceFeatureFlags = Obj
 export type RecallEntryPoint =
     | 'chat_app'
     | 'home_3d'
-    | 'garden'
     | 'companion'
+    | 'garden'
     | 'collaboration'
     | 'emotion_eval'
     | 'proactive_chat'
@@ -35,7 +35,7 @@ export type RecallEntryPoint =
 
 /** Direct conversation surfaces share recall and conversational guidance. */
 export const isChatConversationEntry = (entry?: RecallEntryPoint): boolean =>
-    entry === 'chat_app' || entry === 'home_3d' || entry === 'garden' || entry === 'companion';
+    entry === 'chat_app' || entry === 'home_3d' || entry === 'companion' || entry === 'garden';
 
 export type RecallOutcome =
     | 'success'

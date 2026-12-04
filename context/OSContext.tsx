@@ -6,7 +6,6 @@ import { mergePersonaSimLogs, PERSONA_SIM_LOG_LANDED, type PersonaSimLogLandedDe
 import { applyPhoneEvidenceChatLink, PHONE_EVIDENCE_SYNCED, type PhoneEvidenceChatLink } from '../utils/phoneEvidence';
 import { SESSION_SPACE_ID, DEFAULT_SPACE_ID, listUserSpaces, selectUserSpace } from '../utils/userSpaces';
 import { handleLocalBack } from '../utils/localBackHandlers';
-import { exportShelfBooks } from '../utils/novelReader';
 import { updateVirtualTimeIfChanged } from '../utils/blurPolicy';
 import {isHomeAssetDisposal} from '../utils/homeAssetCancellation';
 import { processHomeMemoryAfterSave } from '../utils/homeMemoryPostHook';
@@ -42,9 +41,9 @@ import { buildRescueImportAnalytics, isAmsgRescueExport, rescueExportToBackup } 
 import type { VRSARActivity } from '../types';
 import { VR_BOOKMARKS_UPDATED, type VRBookmarkSyncItem } from '../utils/vrWorld/libraryAnnotations';
 import { APIConfig, AppID, OSTheme, VirtualTime, CharacterProfile, CharacterGroup, ChatTheme, Toast, FullBackupData, UserProfile, ApiPreset, GroupProfile, SystemLog, Worldbook, NovelBook, SongSheet, Message, RealtimeConfig, AppearancePreset, CloudBackupConfig, CloudBackupFile, MemoryPalaceFeatureFlags, SuspendedDate, FanwaiStory, LetterRecord } from '../types';
+import { setLetterContextSource } from '../utils/letter/letterMemory';
 import { DB, openDB } from '../utils/db';
 import { memoryGraphStores, openBackupReadSnapshot } from '../utils/backupReadSnapshot';
-import { setLetterContextSource } from '../utils/letter/letterMemory';
 import { reportDatabaseFailure } from '../utils/databaseHealth';
 import type { AvatarTouchRecord } from '../utils/avatarTouch';
 import { clampClaudeTemperature, modelRejectsSamplingParams, stripSamplingParams } from '../utils/samplingParamCompat';
@@ -62,10 +61,9 @@ import { stripCompanionChatStyleResidue } from '../utils/companionThemeIsolation
 import { SULLY_DEFAULT_AVATAR_URL, shouldMigrateSullyAvatar } from '../utils/sullyAvatar';
 import { BUILTIN_SULLY_ID, SULLY_PERSONALITY } from '../utils/sullyIdentity';
 import { exportStoryTheaterAppearanceSetting, restoreStoryTheaterAppearanceSetting } from '../utils/storyTheaterBackup';
-import { createV2ArrayFieldWriter, writeV2Backup, openLegacyBackup, pendingBackupField, readBackupField, loadAllBackupFields, createDamagedPictureGuard, detectBackupFileKind, isMediaOnlyBackup, isZipFile, type BackupManifest, type ZipFileWriter, type ZipFileReader } from '../utils/backupFormat';
-import { inspectCsyBackup, prepareCsyMigration, type CsyMigrationReport } from '../utils/csyMigration';
+import { writeV2Backup, openLegacyBackup, pendingBackupField, readBackupField, loadAllBackupFields, createDamagedPictureGuard, detectBackupFileKind, isMediaOnlyBackup, isZipFile, type BackupManifest, type ZipFileWriter, type ZipFileReader } from '../utils/backupFormat';
 import type { BackupZipReader } from '../utils/backupZipReader';
-import { externalizeVoiceMessageBlob, externalizeVoiceMessageBlobs, restoreVoiceMessageBlobs, shouldIncludeVoiceRelatedAssetInBackup } from '../utils/voiceMessageBackup';
+import { externalizeVoiceMessageBlob, restoreVoiceMessageBlobs, shouldIncludeVoiceRelatedAssetInBackup } from '../utils/voiceMessageBackup';
 import { ensureCompanionVoiceAssetIdsForBackup, isCompanionVoiceAssetId } from '../utils/companionVoiceAssets';
 import { collectCharacterCompanionVoiceAssetIds } from '../utils/companionPresets';
 import { invalidateVectorCompactScan } from '../utils/memoryPalace/db';
@@ -116,7 +114,6 @@ import { parseSparkRetention, readSparkRetention, saveSparkRetention, SPARK_RETE
 import { mergeApiConfigUpdate, normalizeApiBaseUrl, normalizeApiConfig, normalizeApiCredential, normalizeApiModel, normalizeApiPreset, normalizeDialogueSlot } from '../utils/apiConfigNormalize';
 import { autoBindUniquePreset, bumpApiConfigVersion, slotFromPreset } from '../utils/apiSlots';
 import { autoBindLegacyStorageSlotsOnce, isSlotActivelyBoundToPreset, pickMigratedGlobalEmotionApi, refreshPresetSnapshotsEverywhere } from '../utils/apiSlotSync';
-import { collectLocalStateBackup, restoreLocalStateBackup } from '../utils/backupLocalState';
 import { fetchLlm } from '../utils/anthropicApi';
 import { androidModelHttp, useAndroidModelHttp } from '../utils/androidModelHttp';
 import { demoModelFetch, isDemoModelUrl } from '../utils/demoModel';
@@ -390,8 +387,6 @@ export interface ImportSystemOptions {
    * 能判断的只有拿着文件的人，所以这里只负责把话问出去，不猜。
    */
   confirmBackendRestore?: (workerUrl: string) => boolean | Promise<boolean>;
-  /** 自研：CSY-OS 迁移管线走同一个 importSystem，用这个标记区分来源。 */
-  source?: 'csy';
   /** 正式版遇到 canary 导出的备份包时，在写第一行数据库前请求用户二次确认。 */
   confirmCanaryRestore?: () => boolean | Promise<boolean>;
 }
@@ -427,13 +422,6 @@ interface OSContextType {
   setActiveCharacterId: (id: string) => void;
 
   // 角色分组（神经链接"文件夹"，与群聊 groups 无关）
-  // 外部唤起 Message 直达某个角色的标志（一次性）：通知点击 / 主动消息打开时置为对应角色 id，
-  // Chat 组件 mount 时消费后立即清空，用于区分「普通打开先进列表」和「外部指定角色直达对话框」。
-  chatDeepLinkCharId: string | null;
-  consumeChatDeepLink: () => void;
-  /** 直接设置「外部唤起 Message 直达某角色」标志（反查手机接管等场景用，切到 Chat 前调用） */
-  setChatDeepLinkCharId: (charId: string) => void;
-
   characterGroups: CharacterGroup[];
   createCharacterGroup: (name: string) => Promise<CharacterGroup | null>;
   renameCharacterGroup: (id: string, name: string) => Promise<void>;
@@ -452,16 +440,6 @@ interface OSContextType {
   addNovel: (novel: NovelBook) => void;
   updateNovel: (id: string, updates: Partial<NovelBook>) => Promise<void>;
   deleteNovel: (id: string) => void;
-
-  // 番外收藏（拾光 App）
-  fanwaiStories: FanwaiStory[];
-  addFanwaiStory: (story: FanwaiStory) => void;
-  deleteFanwaiStory: (id: string) => void;
-  updateFanwaiStory: (id: string, story: FanwaiStory) => void;
-  // 来信收藏（拾光 App）：信生成后自动收进来，拾光内可删（不影响聊天里的原消息）
-  collectedLetters: LetterRecord[];
-  addCollectedLetter: (letter: LetterRecord) => void;
-  deleteCollectedLetter: (id: string) => void;
 
   // Songs (Songwriting)
   songs: SongSheet[];
@@ -522,6 +500,20 @@ interface OSContextType {
 
   toasts: Toast[];
   addToast: (message: string, type?: Toast['type'], action?: { label: string; onClick: () => void }) => void;
+  // 番外收藏（拾光 App）
+  fanwaiStories: FanwaiStory[];
+  addFanwaiStory: (story: FanwaiStory) => void;
+  deleteFanwaiStory: (id: string) => void;
+  updateFanwaiStory: (id: string, story: FanwaiStory) => void;
+  // 来信收藏（拾光 App）
+  collectedLetters: LetterRecord[];
+  addCollectedLetter: (letter: LetterRecord) => void;
+  deleteCollectedLetter: (id: string) => void;
+  /** 外部唤起 Message 直达某个角色（通知点击 / 主动消息 / 反查接管）。 */
+  chatDeepLinkCharId: string | null;
+  consumeChatDeepLink: () => void;
+  setChatDeepLinkCharId: (charId: string) => void;
+
 
   // 长报错弹窗：toast 一行装不下 / 手机没法开 console 时, 用 showError 弹一个
   // 多行预览框 + 复制按钮, 方便用户把原文反馈过来。
@@ -551,9 +543,6 @@ interface OSContextType {
   // System
   exportSystem: (mode: 'text_only' | 'media_only' | 'full', options?: BackupExportOptions) => Promise<Blob>;
   importSystem: (fileOrJson: File | string, options?: ImportSystemOptions) => Promise<void>; // Accept File or String
-  // CSY-OS 备份迁移
-  previewCsySystem: (fileOrJson: File | string) => Promise<CsyMigrationReport>;
-  importCsySystem: (fileOrJson: File | string) => Promise<void>;
   resetSystem: (options?: { force?: boolean }) => Promise<ResetSystemResult>;
   sysOperation: { status: 'idle' | 'processing', message: string, progress: number }; // Progress state
 
@@ -1023,8 +1012,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
   const [characters, setCharacters] = useState<CharacterProfile[]>([]);
   const [activeCharacterId, setActiveCharacterId] = useState<string>('');
-  const [chatDeepLinkCharId, setChatDeepLinkCharId] = useState<string | null>(null);
-  const consumeChatDeepLink = useCallback(() => setChatDeepLinkCharId(null), []);
 
   // 刷新后能恢复"上一次聊的角色"：所有调用方（聊天切换/通知 onclick/记忆宫殿 handleSwitchChar）
   // 都走裸 setActiveCharacterId，集中在这里同步到 localStorage，避免每个调用点各写一遍
@@ -1039,9 +1026,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const [worldbooks, setWorldbooks] = useState<Worldbook[]>([]); 
   const [novels, setNovels] = useState<NovelBook[]>([]); // New
   const [fanwaiStories, setFanwaiStories] = useState<FanwaiStory[]>([]); // 番外收藏（拾光 App）
-  const pendingFanwaiDeleteRef = useRef<Record<string, number>>({}); // 软删除撤销窗口的定时器 id，撤销时取消真正删除
+  const pendingFanwaiDeleteRef = useRef<Record<string, number>>({});
   const [collectedLetters, setCollectedLetters] = useState<LetterRecord[]>([]); // 来信收藏（拾光 App）
-  const pendingLetterDeleteRef = useRef<Record<string, number>>({}); // 来信软删除撤销窗口的定时器 id
+  const pendingLetterDeleteRef = useRef<Record<string, number>>({});
+  const [chatDeepLinkCharId, setChatDeepLinkCharId] = useState<string | null>(null);
+  const consumeChatDeepLink = useCallback(() => setChatDeepLinkCharId(null), []);
   const [songs, setSongs] = useState<SongSheet[]>([]);
 
   const [userProfile, setUserProfile] = useState<UserProfile>(defaultUserProfile);
@@ -2166,7 +2155,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
             }
         };
 
-        // 自研：dbFanwaiStories / dbCollectedLetters（番外与来信）；上游：initializeFeedbackInvitation / initializeFirstUseGuide —— 全都要保留
         let charactersReadSucceeded = false;
         const [dbChars, dbThemes, dbUser, dbGroups, dbWorldbooks, dbNovels, dbFanwaiStories, dbCollectedLetters, dbSongs, dbCharGroups] = await Promise.all([
             settle(DB.getAllCharacters().then(chars => {
@@ -2503,7 +2491,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                                   });
                                   notif.onclick = () => {
                                       window.focus();
-                                      setChatDeepLinkCharId(char.id);
                                       setActiveApp(AppID.Chat);
                                       setActiveCharacterId(char.id);
                                   };
@@ -2570,7 +2557,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if (!charId || openingNotification) return;
           openingNotification = true;
           try {
-              setChatDeepLinkCharId(charId);
               const { routeCharacterNotification } = await import('../utils/userSpaceNavigation');
               const result = await routeCharacterNotification(charId);
               if (result === 'current') {
@@ -3839,33 +3825,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     VRScheduler.stop?.(id);
     setCharacters(prev => { const remaining = prev.filter(c => c.id !== id); if (remaining.length > 0 && activeCharacterId === id) { setActiveCharacterId(remaining[0].id); } return remaining; });
     await DB.deleteCharacter(id);
-    // 拾光级联：番外 / 来信都挂在角色名下，角色删了就不该继续躺在收藏馆里。
-    // 这里直接删库 + 清内存，不走 deleteFanwaiStory / deleteCollectedLetter 的 5 秒撤销窗口
-    // （角色都没了，撤销回来只会变成没有归属的幽灵数据）。
-    const doomedStoryIds = fanwaiStories.filter(s => s.charId === id).map(s => s.id);
-    const doomedLetterIds = collectedLetters.filter(l => l.charId === id).map(l => l.id);
-    if (doomedStoryIds.length > 0) {
-        for (const sid of doomedStoryIds) {
-            const timer = pendingFanwaiDeleteRef.current[sid];
-            if (timer) { window.clearTimeout(timer); delete pendingFanwaiDeleteRef.current[sid]; }
-        }
-        setFanwaiStories(prev => prev.filter(s => s.charId !== id));
-        for (const sid of doomedStoryIds) DB.deleteFanwaiStory(sid).catch(() => {});
-    }
-    if (doomedLetterIds.length > 0) {
-        for (const lid of doomedLetterIds) {
-            const timer = pendingLetterDeleteRef.current[lid];
-            if (timer) { window.clearTimeout(timer); delete pendingLetterDeleteRef.current[lid]; }
-        }
-        setCollectedLetters(prev => prev.filter(l => l.charId !== id));
-        for (const lid of doomedLetterIds) DB.deleteCollectedLetter(lid).catch(() => {});
-    }
-    if (doomedStoryIds.length > 0 || doomedLetterIds.length > 0) {
-        const parts: string[] = [];
-        if (doomedStoryIds.length > 0) parts.push(`${doomedStoryIds.length} 篇番外`);
-        if (doomedLetterIds.length > 0) parts.push(`${doomedLetterIds.length} 封信`);
-        addToast(`已一并清理 ta 在拾光里的${parts.join(' · ')}`, 'info');
-    }
     // 表情分类不随角色级联删除会留下「幽灵专属包」：单聊面板被可见性过滤掉（删不掉），
     // 群聊面板/提示词却还能看到。删完角色顺手按剩余角色清一次残留（详见 DB.cleanupEmojiResidue）。
     try {
@@ -3932,8 +3891,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           name,
           members,
           avatar: generateAvatar(name),
-          // 新建默认轮询：每位成员各自调用自己的模型，按顺序回应
-          replyMode: 'roundRobin',
           createdAt: Date.now()
       };
       await DB.saveGroup(newGroup);
@@ -4012,6 +3969,64 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const deleteNovel = async (id: string) => {
       setNovels(prev => prev.filter(n => n.id !== id));
       await DB.deleteNovel(id);
+  };
+
+  // Song Methods
+  const addSong = async (song: SongSheet) => {
+      setSongs(prev => [song, ...prev]);
+      await DB.saveSong(song);
+  };
+
+  const updateSong = async (id: string, updates: Partial<SongSheet>) => {
+      setSongs(prev => {
+          const next = prev.map(s => s.id === id ? { ...s, ...updates, lastActiveAt: Date.now() } : s);
+          const target = next.find(s => s.id === id);
+          if (target) DB.saveSong(target);
+          return next;
+      });
+  };
+
+  const deleteSong = async (id: string) => {
+      setSongs(prev => prev.filter(s => s.id !== id));
+      await DB.deleteSong(id);
+  };
+
+  const updateUserProfile = async (updates: Partial<UserProfile> | ((prev: UserProfile) => Partial<UserProfile>)) => {
+       setUserProfile(prev => {
+           const patch = typeof updates === 'function' ? updates(prev) : updates;
+           const merged = { ...prev, ...patch };
+           // 改名时自动生成的字母头像跟着新名字变，用户上传的头像不动
+           const next = { ...merged, avatar: avatarAfterRename(prev, merged) };
+          // 用户资料是所有角色共享的素材（名字、人设直接烤进 fire_pack 模板），改完不打脏的话
+          // 角色到点还按旧名字叫你。仿表情库：逐个打脏，没开 2.0 的角色被 markDirty 的门筛掉。
+          DB.saveUserProfile(next).then(() => {
+              markAmsgStateDirtyForAll({ characters, userProfile: next, groups, realtimeConfig });
+          });
+          return next;
+      });
+  };
+  const addCustomTheme = async (theme: ChatTheme) => { setCustomThemes(prev => { const exists = prev.find(t => t.id === theme.id); if (exists) return prev.map(t => t.id === theme.id ? theme : t); return [...prev, theme]; }); await DB.saveTheme(theme); };
+  const removeCustomTheme = async (id: string) => { setCustomThemes(prev => prev.filter(t => t.id !== id)); await DB.deleteTheme(id); };
+  const setCustomIcon = async (appId: string, iconUrl: string | undefined) => {
+      stopBeautyUsage('appearance');
+      // Explicit edits (including removing the icon) opt out of this one-time backfill.
+      if (appId === AppID.FriendFeed) await DB.saveAsset(SULLY_BIBI_UPGRADE_KEY, '1');
+      const stored = iconUrl?.startsWith('data:') ? await migrateDataUrlToRef(iconUrl) : iconUrl;
+      setCustomIcons(prev => {
+          const next = { ...prev };
+          if (stored) next[appId] = stored;
+          else delete next[appId];
+          return next;
+      });
+      if (stored) await DB.saveAsset(`icon_${appId}`, stored);
+      else await DB.deleteAsset(`icon_${appId}`);
+  };
+  const addToast = (message: string, type: Toast['type'] = 'info', action?: { label: string; onClick: () => void }) => {
+      const id = Date.now().toString();
+      // 带操作按钮的 toast（如「撤销」）停留久一点，给用户留足点按时间
+      const duration = action ? 6000 : 3000;
+      setToasts(prev => [...prev, { id, message, type, action }]);
+      setTimeout(() => { setToasts(prev => prev.filter(t => t.id !== id)); }, duration);
   };
 
   // 番外收藏（拾光 App）Methods
@@ -4095,64 +4110,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       if (doomed) {
           addToast('已从拾光移除，可撤销', 'info', { label: '撤销', onClick: undo });
       }
-  };
-
-  // Song Methods
-  const addSong = async (song: SongSheet) => {
-      setSongs(prev => [song, ...prev]);
-      await DB.saveSong(song);
-  };
-
-  const updateSong = async (id: string, updates: Partial<SongSheet>) => {
-      setSongs(prev => {
-          const next = prev.map(s => s.id === id ? { ...s, ...updates, lastActiveAt: Date.now() } : s);
-          const target = next.find(s => s.id === id);
-          if (target) DB.saveSong(target);
-          return next;
-      });
-  };
-
-  const deleteSong = async (id: string) => {
-      setSongs(prev => prev.filter(s => s.id !== id));
-      await DB.deleteSong(id);
-  };
-
-  const updateUserProfile = async (updates: Partial<UserProfile> | ((prev: UserProfile) => Partial<UserProfile>)) => {
-       setUserProfile(prev => {
-           const patch = typeof updates === 'function' ? updates(prev) : updates;
-           const merged = { ...prev, ...patch };
-           // 改名时自动生成的字母头像跟着新名字变，用户上传的头像不动
-           const next = { ...merged, avatar: avatarAfterRename(prev, merged) };
-          // 用户资料是所有角色共享的素材（名字、人设直接烤进 fire_pack 模板），改完不打脏的话
-          // 角色到点还按旧名字叫你。仿表情库：逐个打脏，没开 2.0 的角色被 markDirty 的门筛掉。
-          DB.saveUserProfile(next).then(() => {
-              markAmsgStateDirtyForAll({ characters, userProfile: next, groups, realtimeConfig });
-          });
-          return next;
-      });
-  };
-  const addCustomTheme = async (theme: ChatTheme) => { setCustomThemes(prev => { const exists = prev.find(t => t.id === theme.id); if (exists) return prev.map(t => t.id === theme.id ? theme : t); return [...prev, theme]; }); await DB.saveTheme(theme); };
-  const removeCustomTheme = async (id: string) => { setCustomThemes(prev => prev.filter(t => t.id !== id)); await DB.deleteTheme(id); };
-  const setCustomIcon = async (appId: string, iconUrl: string | undefined) => {
-      stopBeautyUsage('appearance');
-      // Explicit edits (including removing the icon) opt out of this one-time backfill.
-      if (appId === AppID.FriendFeed) await DB.saveAsset(SULLY_BIBI_UPGRADE_KEY, '1');
-      const stored = iconUrl?.startsWith('data:') ? await migrateDataUrlToRef(iconUrl) : iconUrl;
-      setCustomIcons(prev => {
-          const next = { ...prev };
-          if (stored) next[appId] = stored;
-          else delete next[appId];
-          return next;
-      });
-      if (stored) await DB.saveAsset(`icon_${appId}`, stored);
-      else await DB.deleteAsset(`icon_${appId}`);
-  };
-  const addToast = (message: string, type: Toast['type'] = 'info', action?: { label: string; onClick: () => void }) => {
-      const id = Date.now().toString();
-      // 带操作按钮的 toast（如「撤销」）停留久一点，给用户留足点按时间
-      const duration = action ? 6000 : 3000;
-      setToasts(prev => [...prev, { id, message, type, action }]);
-      setTimeout(() => { setToasts(prev => prev.filter(t => t.id !== id)); }, duration);
   };
   const showError = (title: string, details: string, endpoint?: {baseUrl:string; model:string}) => {
       const explicitStatus = Number(details.match(/(?:API Error|HTTP)\s+(\d{3})/i)?.[1]);
@@ -4690,12 +4647,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               'worlds', 'world_episodes',
               // 生活记录（生活记录独立 App：饮食/饮水/睡眠/生理期/药盒/锻炼/跟练动作本 + 设置；记账走 bank_transactions）
               // 导入端 importFullData 已支持恢复，这里必须同步登记，否则备份不含生活记录。
-              'life_records', 'med_plans', 'life_record_settings', 'workout_routines',
-              // 自研：拾光（番外收藏 / 来信收藏）与角色小红书主页帖子。
-              // 导入端 importFullData 早已支持恢复（utils/db.ts 的 availableStores 与
-              // runSection 都有），但导出清单长期漏登记 —— 循环遍历不到，导致
-              // 备份文件里根本没有这些数据，换设备导入后书架全空。
-              'fanwai_stories', 'collected_letters', 'xhs_owned_posts'
+              'life_records', 'med_plans', 'life_record_settings', 'workout_routines'
           ];
 
           if (mode === 'full') {
@@ -4761,13 +4713,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               // 云端配置
               cloudBackupConfig: (mode === 'text_only' || mode === 'full') ? (() => { try { const s = localStorage.getItem('os_cloud_backup_config'); return s ? JSON.parse(s) : undefined; } catch { return undefined; } })() : undefined,
               remoteVectorConfig: (mode === 'text_only' || mode === 'full') ? (() => { try { const s = localStorage.getItem('os_remote_vector_config'); return s ? JSON.parse(s) : undefined; } catch { return undefined; } })() : undefined,
-
-              // 自研功能的 localStorage 数据：私聊小说共读(nrcache_*) / 现实桥 /
-              // 微信桥设备身份 / 副 API 预设 / 小游戏 / 番外表单记忆 / 来信节奏。
-              // 登记范围集中在 utils/backupLocalState.ts —— 以后新增自研功能往那儿
-              // 加一行即可，不必再改导出主流程（此前正因为漏改这里，番外/来信/小说/
-              // 副 API 预设等数据从未进过备份）。值原样搬运，无图片，不需抽图。
-              localState: (mode === 'text_only' || mode === 'full') ? collectLocalStateBackup() : undefined,
 
               // SAR 活动室：公告/初见、双卡池及人格推演记录必须跟用户历史一起迁移。
               chatInputPreferences: (mode === 'text_only' || mode === 'full') ? loadChatInputPreferences() : undefined,
@@ -4929,11 +4874,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if(mode==='full'){backupData.beautyAuthorLocal=exportBeautyAuthorBackup();backupData.beautyPreferences=exportBeautyPreferences();}
           backupData.desktopSkinLocal = await exportDesktopSkinLocal(mode !== 'text_only');
 
-          // 小说共读书架存在独立小库 SullyOS_NovelShelf，不在上面那份主库 store 清单里，
-          // 必须显式取一次。纯文本，text_only / full 都带走（导入端由 DB.importFullData
-          // 交给 importShelfBooks 整架覆盖）。
-          if (mode !== 'media_only') backupData.novelReaderBooks = await exportShelfBooks();
-
           // 协同工作是可拆卸的独立 IndexedDB，不在主 DB store 清单里，必须单独打包。
           // text_only 带窗口/消息/分类/API 设置但不带文件字节；media_only 只带文件字节；
           // full 两者都带。文件原始 Blob 直写 ZIP，避免 base64 放大和重复保存。
@@ -5079,8 +5019,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               story_theater_presets: 'storyTheaterPresets',
               story_theater_masks: 'storyTheaterMasks',
               novels: 'novels',
-              fanwai_stories: 'fanwaiStories',
-              collected_letters: 'collectedLetters',
               songs: 'songs',
               bank_transactions: 'bankTransactions',
               xhs_activities: 'xhsActivities',
@@ -5249,26 +5187,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   ? stripTextOnlyMedia(rawData) : processObject(rawData, storeName);
               switch (storeName) {
                   case 'user_profile': if (processedData[0]) backupData.userProfile = processedData[0]; break;
-                  case 'diaries': backupData.diaries = processedData; break;
-                  case 'tasks': backupData.tasks = processedData; break;
-                  case 'anniversaries': backupData.anniversaries = processedData; break;
-                  case 'room_todos': backupData.roomTodos = processedData; break;
-                  case 'room_notes': backupData.roomNotes = processedData; break;
-                  case 'groups': backupData.groups = processedData; break;
-                  case 'journal_stickers': backupData.savedJournalStickers = processedData; break;
-                  case 'social_posts': backupData.socialPosts = processedData; break;
-                  case 'courses': backupData.courses = processedData; break;
-                  case 'games': backupData.games = processedData; break;
-                  case 'worldbooks': backupData.worldbooks = processedData; break;
-                  case 'story_theaters': backupData.storyTheaters = processedData; break;
-                  case 'story_theater_presets': backupData.storyTheaterPresets = processedData; break;
-                  case 'story_theater_masks': backupData.storyTheaterMasks = processedData; break;
-                  case 'novels': backupData.novels = processedData; break;
-                  case 'fanwai_stories': backupData.fanwaiStories = processedData; break;
-                  // 键名须与 importFullData 读取的字段（data.collectedLetters）对齐
-                  case 'collected_letters': backupData.collectedLetters = processedData; break;
-                  case 'songs': backupData.songs = processedData; break;
-                  case 'bank_transactions': backupData.bankTransactions = processedData; break;
                   case 'bank_data': {
                       if (Array.isArray(processedData)) {
                           const mainState = processedData.find((item: any) => item.id === 'main_state');
@@ -5278,14 +5196,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                       }
                       break;
                   }
-                  case 'xhs_activities': backupData.xhsActivities = processedData; break;
-                  case 'xhs_stock': backupData.xhsStockImages = processedData; break;
-                  // 角色小红书主页帖子 —— 键名须与 importFullData 读取的
-                  // 字段（data.xhsOwnedPosts）对齐
-                  case 'xhs_owned_posts': backupData.xhsOwnedPosts = processedData; break;
-                  case 'quizzes': backupData.quizSessions = processedData; break;
-                  case 'guidebook': backupData.guidebookSessions = processedData; break;
-                  case 'scheduled_messages': backupData.scheduledMessages = processedData; break;
                   case 'life_sim': backupData.lifeSimState = Array.isArray(processedData) ? (processedData[0] || null) : (processedData || null); break;
                   case 'vr_music': backupData.vrMusicRoom = Array.isArray(processedData) ? (processedData[0] || undefined) : (processedData || undefined); break;
                   case 'vr_guestbook': backupData.vrGuestbook = Array.isArray(processedData) ? (processedData[0] || undefined) : (processedData || undefined); break;
@@ -5450,7 +5360,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           return lines.join('\n');
       };
 
-      let csyReport: CsyMigrationReport | undefined;
       const showImportProgress = (
           phase: string,
           headline: string,
@@ -5576,18 +5485,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   }) as FullBackupData;
               }
           }
-
-          // CSY-OS 迁移：先把 CSY-OS 的 data.json 转换成 SullyOS 结构再走主导入流程
-          if (importOptions?.source === 'csy') {
-              if (zip?.file('manifest.json')) {
-                  throw new Error('选择的文件是 SullyOS 备份，不需要走 CSY-OS 迁移入口。');
-              }
-              showImportProgress('converting', '正在转换 CSY-OS 数据...', 32, { current: '转换向量记忆与角色配置' });
-              const prepared = prepareCsyMigration(data);
-              data = prepared.data;
-              csyReport = prepared.report;
-          }
-
 
           // 救援页导出的云端碎片（docs/amsg2-rescue.md）：先转成备份，再一律迁入为新用户。
           // 不管点的是哪个导入按钮都不走覆盖恢复，救回来的东西比本机少，不能拿它盖掉现有数据。
@@ -5798,20 +5695,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if (data.realtimeConfig) updateRealtimeConfig(data.realtimeConfig); // 恢复实时感知配置
           if (data.memoryPalaceConfig) updateMemoryPalaceConfig(data.memoryPalaceConfig); // 恢复记忆宫殿全局配置
 
-          // 自研功能的 localStorage 数据：私聊小说共读(nrcache_*) / 现实桥 / 微信桥
-          // 设备身份 / 副 API 预设 / 小游戏 / 番外表单记忆 / 来信节奏。
-          // 放在 IndexedDB 恢复完成之后写回，逐键容错（单键失败只告警，不回滚已恢复的
-          // IDB 数据）；未出现在备份中的键保持本地原值，因此旧备份不会清空本地数据。
-          if (data.localState) {
-              const localStateResult = restoreLocalStateBackup(data.localState);
-              if (localStateResult.restored > 0) {
-                  console.log(`[Backup] 已恢复 ${localStateResult.restored} 项本地状态（小说共读/现实桥/微信桥/副 API 预设等）`);
-              }
-              if (localStateResult.failed > 0 || localStateResult.skipped > 0) {
-                  console.warn('[Backup] 本地状态恢复存在跳过或失败项', localStateResult);
-              }
-          }
-
           if (data.customIcons !== undefined || data.appearancePresets !== undefined) {
               await restoreAssetsInPlace(data.customIcons, '应用图标');
               await restoreAssetsInPlace(data.appearancePresets, '外观预设');
@@ -5969,7 +5852,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           const refreshedMounts = await DB.repairMountedWorldbookSwitches(restoredChars, books);
           const chars = restoredChars.map(char => refreshedMounts.get(char.id) ?? char);
           const novelList = await DB.getAllNovels();
-          const fanwaiList = await DB.getAllFanwaiStories();
           const songList = await DB.getAllSongs();
           
           if (hadAssetStoreBackup || hadCustomIconsBackup || hadAppearancePresetsBackup) {
@@ -6024,7 +5906,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if (user) setUserProfile(user);
           if (books.length > 0) setWorldbooks(books);
           if (novelList.length > 0) setNovels(novelList);
-          if (fanwaiList.length > 0) setFanwaiStories(fanwaiList);
           if (songList.length > 0) setSongs(songList);
 
           // ─── 主动消息 2.0：导入后跟云端对一次账 ───
@@ -6115,30 +5996,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           await zip?.close().catch(() => {});
       }
   });
-
-  // 预览 CSY-OS 备份：读取并检查是否合法，返回迁移报告摘要（角色数/记忆数等）。
-  const previewCsySystem = async (fileOrJson: File | string): Promise<CsyMigrationReport> => {
-      let raw: unknown;
-      if (typeof fileOrJson === 'string') {
-          raw = JSON.parse(fileOrJson);
-      } else if (!fileOrJson.name.toLowerCase().endsWith('.zip')) {
-          raw = JSON.parse(await fileOrJson.text());
-      } else {
-          const JSZip = await loadJSZip();
-          const zip = await JSZip.loadAsync(fileOrJson);
-          if (zip.file('manifest.json')) {
-              throw new Error('这是一份 SullyOS 分片备份，不是 CSY-OS 的 data.json 备份。');
-          }
-          const dataFile = zip.file('data.json');
-          if (!dataFile) throw new Error('CSY-OS 备份损坏：缺少 data.json。');
-          raw = JSON.parse(await dataFile.async('string'));
-      }
-      return inspectCsyBackup(raw);
-  };
-
-  // 导入 CSY-OS 备份（走 CSY 迁移管线）。
-  const importCsySystem = (fileOrJson: File | string): Promise<void> =>
-      importSystem(fileOrJson, { source: 'csy' });
 
   /**
    * 把这台设备和它名下的云端数据一起归零。
@@ -6254,9 +6111,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     updateCharacter,
     deleteCharacter,
     setActiveCharacterId,
-    chatDeepLinkCharId,
-    consumeChatDeepLink,
-    setChatDeepLinkCharId,
     characterGroups,
     createCharacterGroup,
     renameCharacterGroup,
@@ -6268,9 +6122,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     updateWorldbooks,
     deleteWorldbooks,
     novels,
-    addNovel,
-    updateNovel,
-    deleteNovel,
     fanwaiStories,
     addFanwaiStory,
     deleteFanwaiStory,
@@ -6278,6 +6129,12 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     collectedLetters,
     addCollectedLetter,
     deleteCollectedLetter,
+    chatDeepLinkCharId,
+    consumeChatDeepLink,
+    setChatDeepLinkCharId,
+    addNovel,
+    updateNovel,
+    deleteNovel,
     songs,
     addSong,
     updateSong,
@@ -6331,8 +6188,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     listCloudBackups,
     exportSystem,
     importSystem,
-    previewCsySystem,
-    importCsySystem,
     resetSystem,
     sysOperation,
     systemLogs,

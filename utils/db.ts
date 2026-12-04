@@ -95,6 +95,50 @@ const DB_NAME = spaceDatabaseName('AetherOS_Data');
 // v78：生活记录独立 App 新增 workout_routines（跟练动作本）。
 const DB_VERSION = 78;
 
+// —— 番外收藏 localStorage 镜像（模块级函数，避免依赖 DB 对象上的 this）——
+const FANWAI_MIRROR_KEY = 'os_fanwai_stories_v1';
+
+/**
+ * 镜像里的脏数据（null / 非对象 / 缺 id）在读写前统一由 sanitizeMirrorList 丢弃：
+ * 镜像的增删都是 `mirror.filter(s => s.id !== ...)`，碰到 null 会抛
+ * "null is not an object (evaluating 's.id')"，镜像就再也写不回去。
+ */
+function readFanwaiMirror(): FanwaiStory[] {
+    try {
+        const raw = localStorage.getItem(FANWAI_MIRROR_KEY);
+        if (!raw) return [];
+        return sanitizeMirrorList<FanwaiStory>(JSON.parse(raw));
+    } catch {
+        return [];
+    }
+}
+function writeFanwaiMirror(stories: FanwaiStory[]): void {
+    try {
+        localStorage.setItem(FANWAI_MIRROR_KEY, JSON.stringify(sanitizeMirrorList<FanwaiStory>(stories)));
+    } catch {
+        /* 隐私模式/配额满等场景静默忽略，IndexedDB 仍是主存储 */
+    }
+}
+
+// —— 来信收藏 localStorage 镜像（与番外同一套兜底思路；信是礼物，不能丢）——
+const LETTER_MIRROR_KEY = 'os_collected_letters_v1';
+function readLetterMirror(): LetterRecord[] {
+    try {
+        const raw = localStorage.getItem(LETTER_MIRROR_KEY);
+        if (!raw) return [];
+        return sanitizeMirrorList<LetterRecord>(JSON.parse(raw));
+    } catch {
+        return [];
+    }
+}
+function writeLetterMirror(letters: LetterRecord[]): void {
+    try {
+        localStorage.setItem(LETTER_MIRROR_KEY, JSON.stringify(sanitizeMirrorList<LetterRecord>(letters)));
+    } catch {
+        /* 隐私模式/配额满等场景静默忽略，IndexedDB 仍是主存储 */
+    }
+}
+
 const STORE_CHARACTERS = 'characters';
 const STORE_CHAR_GROUPS = 'character_groups'; // 角色分组定义（角色通过 groupId 指向；与群聊 groups 无关）
 const STORE_MESSAGES = 'messages';
@@ -252,50 +296,6 @@ const withoutRuntimeRecall = <T extends CharacterProfile | undefined>(character:
     const { memoryPalaceInjection: _recall, roomPlatesInjection: _plates, ...rest } = character;
     return rest as T;
 };
-
-// —— 番外收藏 localStorage 镜像（模块级函数，避免依赖 DB 对象上的 this）——
-const FANWAI_MIRROR_KEY = 'os_fanwai_stories_v1';
-
-/**
- * 镜像里的脏数据（null / 非对象 / 缺 id）在读写前统一由 sanitizeMirrorList 丢弃：
- * 镜像的增删都是 `mirror.filter(s => s.id !== ...)`，碰到 null 会抛
- * "null is not an object (evaluating 's.id')"，镜像就再也写不回去。
- */
-function readFanwaiMirror(): FanwaiStory[] {
-    try {
-        const raw = localStorage.getItem(FANWAI_MIRROR_KEY);
-        if (!raw) return [];
-        return sanitizeMirrorList<FanwaiStory>(JSON.parse(raw));
-    } catch {
-        return [];
-    }
-}
-function writeFanwaiMirror(stories: FanwaiStory[]): void {
-    try {
-        localStorage.setItem(FANWAI_MIRROR_KEY, JSON.stringify(sanitizeMirrorList<FanwaiStory>(stories)));
-    } catch {
-        /* 隐私模式/配额满等场景静默忽略，IndexedDB 仍是主存储 */
-    }
-}
-
-// —— 来信收藏 localStorage 镜像（与番外同一套兜底思路；信是礼物，不能丢）——
-const LETTER_MIRROR_KEY = 'os_collected_letters_v1';
-function readLetterMirror(): LetterRecord[] {
-    try {
-        const raw = localStorage.getItem(LETTER_MIRROR_KEY);
-        if (!raw) return [];
-        return sanitizeMirrorList<LetterRecord>(JSON.parse(raw));
-    } catch {
-        return [];
-    }
-}
-function writeLetterMirror(letters: LetterRecord[]): void {
-    try {
-        localStorage.setItem(LETTER_MIRROR_KEY, JSON.stringify(sanitizeMirrorList<LetterRecord>(letters)));
-    } catch {
-        /* 隐私模式/配额满等场景静默忽略，IndexedDB 仍是主存储 */
-    }
-}
 
 /** 和新消息同事务失效镜像，防止后台把刚清掉的旧水位重新恢复。 */
 function clearStaleMemoryMirror(transaction: IDBTransaction, charId: string, newId: number): void {
@@ -4768,6 +4768,7 @@ export const DB = {
           STORE_HOTNEWS,
           STORE_VR_NOVELS, STORE_VR_ANNOTATIONS, STORE_CC_PARTS, STORE_VR_MUSIC, STORE_VR_GUESTBOOK, STORE_VR_SCRIPTS, STORE_VR_PLAYS, STORE_VR_PRESETS, STORE_VR_LETTERS, STORE_VR_SETTINGS,
           STORE_WORLDS, STORE_WORLD_EPISODES,
+          STORE_FANWAI_STORIES, STORE_COLLECTED_LETTERS,
           'memory_nodes', 'memory_vectors', 'memory_links', 'topic_boxes', 'anticipations', 'event_boxes',
           'room_plates', 'digest_reports',
           'memory_batches', 'pixel_home_assets', 'pixel_home_layouts'
