@@ -7,7 +7,6 @@ import { extractModelIds } from '../../utils/modelList';
 import { extractContent, safeResponseJson } from '../../utils/safeApi';
 import { fetchLlm } from '../../utils/anthropicApi';
 import DialogueApiFields from '../settings/DialogueApiFields';
-import ModelPicker from '../settings/ModelPicker';
 import ApiPresetGroups from '../settings/ApiPresetGroups';
 import { CharAvatar } from '../games/CharAvatar';
 
@@ -26,8 +25,6 @@ export default function MemberModelList({ members }: { members: CharacterProfile
     const [openId, setOpenId] = useState<string | null>(null);
     const [draft, setDraft] = useState<DialogueApiConfig | null>(null);
     const [models, setModels] = useState<string[]>([]);
-    const [picker, setPicker] = useState(false);
-    const [pickerModel, setPickerModel] = useState('');
     const [loading, setLoading] = useState(false);
     const [testing, setTesting] = useState(false);
     const [status, setStatus] = useState('');
@@ -39,7 +36,6 @@ export default function MemberModelList({ members }: { members: CharacterProfile
         setOpenId(null);
         setDraft(null);
         setModels([]);
-        setPicker(false);
         setLoading(false);
         setTesting(false);
         setStatus('');
@@ -52,7 +48,6 @@ export default function MemberModelList({ members }: { members: CharacterProfile
         setOpenId(char.id);
         setDraft(pickDialogueApi(source));
         setModels(source.baseUrl === apiConfig.baseUrl && source.apiKey === apiConfig.apiKey ? availableModels : []);
-        setPicker(false);
         setLoading(false);
         setTesting(false);
         setStatus('');
@@ -67,10 +62,10 @@ export default function MemberModelList({ members }: { members: CharacterProfile
         setDraft(prev => prev ? { ...prev, ...patch } : prev);
     };
 
-    const fetchModels = async () => {
-        if (!draft) return;
+    const fetchModels = async (): Promise<boolean> => {
+        if (!draft) return false;
         const api = pickDialogueApi(draft);
-        if (!api.baseUrl) { setStatus('请先填写 API URL'); return; }
+        if (!api.baseUrl) { setStatus('请先填写 API URL'); return false; }
         const version = ++requestVersion.current;
         setLoading(true);
         setStatus('');
@@ -78,13 +73,13 @@ export default function MemberModelList({ members }: { members: CharacterProfile
             const response = await fetchLlm(`${api.baseUrl}/models`, { headers: { Authorization: `Bearer ${api.apiKey || 'sk-none'}` } });
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const next = extractModelIds(await response.json());
-            if (version !== requestVersion.current) return;
+            if (version !== requestVersion.current) return false;
             setModels(next);
             setStatus(next.length ? `获取到 ${next.length} 个模型` : '模型列表为空，可手动输入');
-            setPickerModel(api.model || next[0] || '');
-            setPicker(true);
+            return next.length > 0;
         } catch (error) {
             if (version === requestVersion.current) setStatus(`获取失败：${error instanceof Error ? error.message : '请检查配置'}`);
+            return false;
         } finally {
             if (version === requestVersion.current) setLoading(false);
         }
@@ -178,17 +173,9 @@ export default function MemberModelList({ members }: { members: CharacterProfile
                         onChange={changeDraft}
                         fetchModels={fetchModels}
                         isLoadingModels={loading}
-                        openModelPicker={() => { setPickerModel(draft.model); setPicker(true); }}
+                        models={models}
+                        onSelectModel={model => changeDraft({ model })}
                     />
-
-                    {picker && <div className="rounded-xl border border-slate-200 bg-white p-3">
-                        <ModelPicker
-                            availableModels={models}
-                            localModel={pickerModel}
-                            setLocalModel={setPickerModel}
-                            confirmModelPicker={model => { changeDraft({ model }); setPicker(false); }}
-                        />
-                    </div>}
 
                     <button type="button" onClick={testConnection} disabled={testing || !draft.baseUrl.trim() || !draft.model.trim()}
                         className="w-full py-2 rounded-xl border border-violet-200 text-violet-600 text-xs font-bold disabled:opacity-40">

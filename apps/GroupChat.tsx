@@ -20,6 +20,7 @@ import { saveGroupGameRecap } from '../utils/groupChat/gameRecap';
 import { getLocalDateKey } from '../utils/localDate';
 import { safeResponseJson } from '../utils/safeApi';
 import Modal from '../components/os/Modal';
+import MemberModelList from '../components/group/MemberModelList';
 import DialogueVoicePanel from '../components/voice/DialogueVoicePanel';
 import type { DialogueLine } from '../utils/elevenLabsStream';
 import { ContextBuilder } from '../utils/context';
@@ -2251,6 +2252,16 @@ ${memberTimeline || '(暂无互动记录)'}
                                 <p className="text-[9px] text-slate-400 mt-1 leading-tight">每位成员单独调用一次 API，按顺序逐个发言（每人必发言）。更真实、彻底防串号，但更慢，token 消耗约为导演模式 × 成员数。</p>
                             </div>
                         </div>
+                    </div>
+
+                    {/* Member Models：轮询模式下每位成员各用各的模型 */}
+                    <div className="pt-2 border-t border-slate-100">
+                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">成员模型</label>
+                        <MemberModelList
+                            members={activeGroup
+                                ? activeGroup.members.map(id => characters.find(c => c.id === id)).filter((c): c is CharacterProfile => !!c)
+                                : []}
+                        />
                     </div>
 
                     {/* Bubble Appearance */}
