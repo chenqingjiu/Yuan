@@ -23,6 +23,32 @@ import { legalDocFromSearch, needsLegalConsent } from './utils/legalConsent';
 import LegalConsentGate from './components/legal/LegalConsentGate';
 import LegalDocumentPage from './components/legal/LegalDocumentPage';
 
+// —— 版本切换自愈 ——
+// 推新版本后，旧构建的 chunk 会被删掉。页面若还停在上一版，点开装扮库/预览这类懒加载模块
+// 就会报 "Failed to fetch dynamically imported module"，一整块功能（含美化列表）跟着失效。
+// 这里接住这类错误自动刷新一次，拿回新版本；60 秒内只自动刷一次，避免坏缓存导致死循环。
+if (typeof window !== 'undefined') {
+  const RELOAD_STAMP = 'sully.chunk-reload-at';
+  const reloadOnce = (): boolean => {
+    let last = 0;
+    try { last = Number(window.sessionStorage.getItem(RELOAD_STAMP) || 0); } catch { /* 隐私模式忽略 */ }
+    if (Date.now() - last < 60_000) return false;
+    try { window.sessionStorage.setItem(RELOAD_STAMP, String(Date.now())); } catch { /* 隐私模式忽略 */ }
+    window.location.reload();
+    return true;
+  };
+  window.addEventListener('vite:preloadError' as any, (event: Event) => {
+    if (reloadOnce()) event.preventDefault();
+  });
+  window.addEventListener('unhandledrejection', (event: PromiseRejectionEvent) => {
+    const reason = event.reason;
+    const message = String(reason?.message || reason || '');
+    if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(message)) {
+      reloadOnce();
+    }
+  });
+}
+
 // 首次启动确认页：在其余启动代码之前同步判定，老设备直接放行（docs/legal-consent.md）。
 // 网址直达协议正文（?legal=privacy / ?legal=terms）时只显示正文，不启动应用的后台服务。
 const legalDocFromUrl = legalDocFromSearch(window.location.search);
