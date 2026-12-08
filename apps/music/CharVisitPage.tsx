@@ -15,11 +15,12 @@ import { useOS } from '../../context/OSContext';
 import { useMusic, musicApi, toHttps, Song } from '../../context/MusicContext';
 import { CharacterProfile, CharPlaylist, CharPlaylistSong } from '../../types';
 import { CharMusicPersona } from '../../utils/charMusicPersona';
+import MusicPersonaEditor from './MusicPersonaEditor';
 import { computeCurrentListening } from '../../utils/charMusicSchedule';
 import { removeSongsFromPlaylist } from '../../utils/charPlaylistEdit';
 import { DB } from '../../utils/db';
 import { C, Sparkle, MizuHeader, BokehBg, MiniPlayer } from './MusicUI';
-import { ArrowLeft, MusicNote, Heart, Plus, MagnifyingGlass, Trash, Check } from '@phosphor-icons/react';
+import { ArrowLeft, MusicNote, Heart, Plus, MagnifyingGlass, Trash, Check, PencilSimple } from '@phosphor-icons/react';
 import { getDailyScheduleForChar } from '../../utils/dailySchedule';
 import TokenImg from '../../components/os/TokenImg';
 import { isBlobRef } from '../../utils/blobRef';
@@ -83,6 +84,7 @@ const CharVisitPage: React.FC<Props> = ({ charId, onBack, onOpenPlayer }) => {
   const [initializing, setInitializing] = useState(false);
   const [expandedPl, setExpandedPl] = useState<string | null>(null);
   const [fillingPl, setFillingPl] = useState<string | null>(null);
+  const [editingPersona, setEditingPersona] = useState(false);
 
   // 选择模式：长按或点「选择」进入，可勾选多首歌一起删
   const [selectingPl, setSelectingPl] = useState<string | null>(null);
@@ -699,7 +701,20 @@ const CharVisitPage: React.FC<Props> = ({ charId, onBack, onOpenPlayer }) => {
               />
               聊天时让 {char.name} 知道你正在听的歌
             </label>
-            <div>
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              <button
+                onClick={() => { setEditingPersona(true); trackEvent('打开音乐档案编辑器'); }}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-full transition-all"
+                style={{
+                  color: C.text,
+                  background: `${C.accent}22`,
+                  border: `1px solid ${C.accent}45`,
+                }}
+                title="手动改签名、曲风、艺人和歌单，也可以粘贴 AI 写好的内容"
+              >
+                <PencilSimple size={11} weight="bold" />
+                编辑音乐档案
+              </button>
               <button
                 onClick={doRegenerate}
                 disabled={initializing}
@@ -728,6 +743,19 @@ const CharVisitPage: React.FC<Props> = ({ charId, onBack, onOpenPlayer }) => {
           onPrev={prevSong}
           onToggle={togglePlay}
           onNext={nextSong}
+        />
+      )}
+      {editingPersona && profile && (
+        <MusicPersonaEditor
+          profile={profile}
+          charName={char.name}
+          onClose={() => setEditingPersona(false)}
+          onSave={next => {
+            updateCharacter(char.id, { musicProfile: next });
+            setEditingPersona(false);
+            addToast(`${char.name} 的音乐档案已更新`, 'success');
+            trackEvent('手动编辑音乐档案');
+          }}
         />
       )}
       {confirmDialog}
