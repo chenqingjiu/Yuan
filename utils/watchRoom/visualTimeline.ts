@@ -23,6 +23,12 @@ export type VisualApi = {
     model: string;
     /** 各家官方接口的额外参数（思考强度、输出上限等），由调用方按 provider 给 */
     extraBody?: Record<string, unknown>;
+    /**
+     * 主通道被内容审核挡住时改走这个。
+     * 官方视觉接口对真人画面审得严（影视剧、美妆、皮肤大面积入镜都可能被判 new_sensitive），
+     * 备用一般填中转站的识图模型，同样是 OpenAI 兼容格式。
+     */
+    fallback?: VisualApi;
 };
 
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
@@ -37,6 +43,10 @@ export class VisualTimeline {
     onLine?: (line: TimelineLine) => void;
     onProgress?: (done: number, total: number) => void;
     onError?: (message: string) => void;
+    /** 画面彻底看不了时通知一次（内容审核），界面据此把状态改成「只听声音」 */
+    onBlocked?: (reason: string) => void;
+    /** 主通道被审核挡下、改走备用通道时通知一次，让用户知道换模型了 */
+    onFallback?: () => void;
 
     private video: HTMLVideoElement | null = null;
     private canvas: HTMLCanvasElement | null = null;
@@ -46,6 +56,16 @@ export class VisualTimeline {
     private total = 0;
     /** 换片时递增，用来丢弃上一部还在路上的描述请求 */
     private gen = 0;
+    /** 主通道已被审核挡住，后续直接走备用，别每帧都白打一次 */
+    private useFallback = false;
+    /** 连续被审核挡住的帧数，攒够就熔断，不然两小时电影要打上千次无效请求 */
+    private sensitiveHits = 0;
+    private visualOff = false;
+
+    /** 这条时间轴是不是已经彻底停工（审核拦截） */
+    get blocked(): boolean {
+        return this.visualOff;
+    }
 
     get ready(): boolean {
         return !!this.video;
@@ -91,12 +111,16 @@ export class VisualTimeline {
     clear() {
         this.lines = [];
         this.gen++;
+        // 换片重置：上一部被审核挡住不代表这一部也不行
+        this.useFallback = false;
+        this.sensitiveHits = 0;
+        this.visualOff = false;
     }
 
     /** 解析 [from, to) 这段。已经有的点会跳过，所以可以分多次调用（先 2 分钟，再补剩下的）。 */
     async run(from: number, to: number, api: VisualApi, step = FRAME_STEP) {
         const v = this.video;
-        if (!v || !api.apiKey || !api.model) return;
+        if (!v || !api.apiKey || !api.model || this.visualOff) return;
 
         const duration = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : to;
         const end = Math.min(to, duration);
@@ -113,7 +137,7 @@ export class VisualTimeline {
         this.onProgress?.(0, this.total);
 
         for (const t of stamps) {
-            if (this.stopped) return;
+            if (this.stopped || this.visualOff) return;
             while (this.inflight >= MAX_INFLIGHT && !this.stopped) await sleep(120);
             if (this.stopped) return;
 
@@ -214,6 +238,57 @@ export class VisualTimeline {
     }
 
     private async describe(api: VisualApi, image: string, at: number, step: number, gen: number) {
+        if (this.visualOff) return;
+
+        // 已经被审核挡过的，直接走备用，不再先失败一次
+        const first = this.useFallback && api.fallback ? api.fallback : api;
+        const queue: VisualApi[] = [first];
+        if (first === api && api.fallback) queue.push(api.fallback);
+
+        for (let i = 0; i < queue.length; i++) {
+            const target = queue[i];
+            const r = await this.ask(target, image, at);
+            if (r.ok) {
+                if (gen !== this.gen) return;
+                const line: TimelineLine = {
+                    start: at,
+                    end: at + step,
+                    text: r.text.replace(/^["「『]|["」』]$/g, '').slice(0, 60),
+                };
+                this.lines.push(line);
+                this.lines.sort((a, b) => a.start - b.start);
+                this.sensitiveHits = 0;
+                this.onLine?.(line);
+                return;
+            }
+            // 网络错误、超时不值得换通道重试，留给下一帧
+            if (!r.sensitive) {
+                this.onError?.(r.message);
+                return;
+            }
+            // 主通道被内容审核挡住：以后固定走备用
+            if (i === 0 && target === api && api.fallback) {
+                this.useFallback = true;
+                this.onFallback?.();
+                continue;
+            }
+            break;
+        }
+
+        // 走到这里说明这一帧确实没看成，且原因是内容审核
+        this.sensitiveHits++;
+        if (this.sensitiveHits >= 2 && !this.visualOff) {
+            this.visualOff = true;
+            this.onBlocked?.('画面被内容审核挡住，这一部只听声音');
+        }
+    }
+
+    /** 单次请求。把「被审核」和「网络出错」分开，两者处理方式不一样。 */
+    private async ask(
+        api: VisualApi,
+        image: string,
+        at: number,
+    ): Promise<{ ok: true; text: string } | { ok: false; sensitive: boolean; message: string }> {
         try {
             const res = await fetch(`${api.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
@@ -233,22 +308,21 @@ export class VisualTimeline {
                     ...(api.extraBody || {}),
                 }),
             });
-            if (!res.ok) throw new Error(`画面理解返回 ${res.status}`);
+            if (!res.ok) {
+                let body = '';
+                try { body = await res.text(); } catch { /* 没正文就按状态码判断 */ }
+                // MiniMax 这类官方接口：422 + "image is sensitive"
+                const sensitive = /sensitive|inappropriate|content[_ ]?policy/i.test(body);
+                return { ok: false, sensitive, message: `画面理解返回 ${res.status}` };
+            }
             const data = await res.json();
             const text = String(data?.choices?.[0]?.message?.content || '')
                 .replace(/\s+/g, ' ')
                 .trim();
-            if (!text || gen !== this.gen) return;
-            const line: TimelineLine = {
-                start: at,
-                end: at + step,
-                text: text.replace(/^["「『]|["」』]$/g, '').slice(0, 60),
-            };
-            this.lines.push(line);
-            this.lines.sort((a, b) => a.start - b.start);
-            this.onLine?.(line);
+            if (!text) return { ok: false, sensitive: false, message: '这一帧没描述出来' };
+            return { ok: true, text };
         } catch (e: any) {
-            this.onError?.(e?.message ? String(e.message) : '这一帧没看成');
+            return { ok: false, sensitive: false, message: e?.message ? String(e.message) : '这一帧没看成' };
         }
     }
 }

@@ -16,6 +16,7 @@ import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
 import { ContextBuilder } from '../utils/context';
 import { resolveDialogueApi } from '../utils/characterApi';
+import { resolveVisionApiEndpoint } from '../utils/visionApi';
 import {
     resolveCompanionVideoApi, selectedVideoProvider, videoProfile, videoRequestParameters,
     domesticMiniMaxVideoKey,
@@ -23,11 +24,26 @@ import {
 import { LiveTranscript } from '../utils/watchRoom/liveTranscript';
 import { VisualTimeline, FRAME_STEP, type VisualApi } from '../utils/watchRoom/visualTimeline';
 import { filmFingerprint, type WatchRecord } from '../utils/watchRoom/types';
-import type { Message } from '../types';
-import { CaretLeft, FilmSlate, UploadSimple, Trash, Play, CheckCircle } from '@phosphor-icons/react';
+import { isBlobRef } from '../utils/blobRef';
+import TokenImg from '../components/os/TokenImg';
+import type { CharacterProfile, Message } from '../types';
+import { CaretLeft, FilmSlate, UploadSimple, Trash, Play, CheckCircle, Check } from '@phosphor-icons/react';
 
 /** 开播前先解析这么多秒，剩下的在后台慢慢补。 */
 const PRIME_SECONDS = 120;
+
+/** 上次在观影室里选的是谁。绑定当时的主角色：主界面换了人，这里跟着换。 */
+const WATCHER_KEY = 'sully.watchroom.watcher.v1';
+const readWatcher = (base: string): string => {
+    try {
+        const raw = localStorage.getItem(WATCHER_KEY);
+        if (!raw) return base;
+        const memo = JSON.parse(raw) as { id?: string; base?: string };
+        return memo?.id && memo.base === base ? memo.id : base;
+    } catch {
+        return base;
+    }
+};
 
 const fmtTime = (s: number): string => {
     if (!Number.isFinite(s) || s < 0) return '00:00';
@@ -36,6 +52,28 @@ const fmtTime = (s: number): string => {
     const sec = Math.floor(s % 60);
     const pad = (n: number) => String(n).padStart(2, '0');
     return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
+};
+
+/** 头像是 emoji / 图片 / blob 令牌都有可能，统一在这里兜住。 */
+const CharAvatar: React.FC<{ char: CharacterProfile | null; size: number }> = ({ char, size }) => {
+    const v = (char?.avatar || '').trim();
+    const asImage = !!v && (/^(https?:|data:|blob:)/i.test(v) || isBlobRef(v));
+    const box: React.CSSProperties = {
+        width: size, height: size, borderRadius: 999, flex: '0 0 auto', overflow: 'hidden',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        background: 'rgba(255,255,255,.1)', color: '#cfcdc6',
+        fontSize: Math.round(size * 0.42), fontWeight: 700, lineHeight: 1,
+    };
+    if (asImage) {
+        return (
+            <div style={box}>
+                <TokenImg value={v} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            </div>
+        );
+    }
+    // 名字首字要按码点取，直接 slice(0,1) 会把 emoji 切成半个
+    const initial = Array.from(char?.name || '?')[0] || '?';
+    return <div style={box}>{v || initial}</div>;
 };
 
 /** 读片长和宽高，用来算指纹、决定要不要转横屏。 */
@@ -59,7 +97,13 @@ const readMeta = (url: string): Promise<{ duration: number; width: number; heigh
 
 const WatchRoomApp: React.FC = () => {
     const { characters, activeCharacterId, apiConfig, userProfile, closeApp } = useOS();
-    const char = characters.find(c => c.id === activeCharacterId) || null;
+
+    /** 观影室里的「谁陪你」独立于主界面：可以临时换人，不动全局当前角色。 */
+    const [watcherId, setWatcherId] = useState(() => readWatcher(activeCharacterId));
+    const char = characters.find(c => c.id === watcherId)
+        || characters.find(c => c.id === activeCharacterId)
+        || characters[0]
+        || null;
 
     const [videoUrl, setVideoUrl] = useState('');
     const [title, setTitle] = useState('');
@@ -75,6 +119,9 @@ const WatchRoomApp: React.FC = () => {
     const [exitAsk, setExitAsk] = useState(false);
     const [parsing, setParsing] = useState<{ done: number; total: number } | null>(null);
     const [mismatch, setMismatch] = useState('');
+    /** 画面这类「少了也能聊」的提示，只挂状态行，不进聊天区 */
+    const [visNote, setVisNote] = useState('');
+    const [watcherOpen, setWatcherOpen] = useState(false);
     /** 片源本身是竖屏（手机录屏），就不用转横屏，否则人都得歪着看 */
     const [portraitSource, setPortraitSource] = useState(false);
 
@@ -109,12 +156,27 @@ const WatchRoomApp: React.FC = () => {
             cfg.minimaxRegion === 'overseas' ? cfg.minimaxApiKey : '',
         );
         if (!resolved?.apiKey || !resolved.model) return null;
+
+        // 官方视觉接口（尤其 MiniMax）对真人画面审核很严，影视剧、美妆、大面积皮肤
+        // 都可能直接 422 image is sensitive。备用通道用「识图」那份配置，一般是中转站。
+        const vision = resolveVisionApiEndpoint(cfg.visionApi);
+        const norm = (u: string) => u.replace(/\/+$/, '').toLowerCase();
+        const useFallback = vision
+            && (vision.apiType ?? 'openai') === 'openai'
+            && !(norm(vision.baseUrl) === norm(resolved.baseUrl) && vision.model === resolved.model);
+
         return {
             baseUrl: resolved.baseUrl,
             apiKey: resolved.apiKey,
             model: resolved.model,
             // 每帧只要一句话，把思考开到最低、输出压到 200 token 以内
             extraBody: { ...videoRequestParameters(resolved), max_completion_tokens: 200 },
+            fallback: useFallback ? {
+                baseUrl: vision.baseUrl,
+                apiKey: vision.apiKey,
+                model: vision.model,
+                extraBody: { temperature: 0, max_tokens: 200 },
+            } : undefined,
         };
     }, [apiConfig]);
 
@@ -125,8 +187,19 @@ const WatchRoomApp: React.FC = () => {
         const vis = visRef.current!;
         vis.onLine = () => setSeen(vis.parsedUntil);
         vis.onProgress = (done, total) => setParsing(total > 0 ? { done, total } : null);
+        // 画面这层是「有更好、没有也能聊」，出错只在状态行提一句，不往聊天区塞红字
+        vis.onError = m => setVisNote(m);
+        vis.onBlocked = reason => { setVisNote(reason); setParsing(null); };
+        vis.onFallback = () => setVisNote('画面描述改用识图模型了');
         return () => { tr.stop(); vis.dispose(); };
     }, []);
+
+    // 画面提示自己消失，别一直挂着
+    useEffect(() => {
+        if (!visNote) return;
+        const timer = window.setTimeout(() => setVisNote(''), 8000);
+        return () => window.clearTimeout(timer);
+    }, [visNote]);
 
     // 全屏观看时藏掉状态栏。React 那条状态栏只认 theme 里的开关，靠层级压不住，
     // 所以直接按 class 找节点隐藏，退出时按原值还原，不动用户的外观设置。
@@ -179,6 +252,15 @@ const WatchRoomApp: React.FC = () => {
     }, []);
 
     useEffect(() => { reloadRecords(); }, [reloadRecords]);
+
+    /** 换个人陪看：只影响观影室，不动主界面的当前角色，也不动已经聊过的记录。 */
+    const switchWatcher = (id: string) => {
+        setWatcherOpen(false);
+        if (!id || id === char?.id) return;
+        setWatcherId(id);
+        setErr('');
+        try { localStorage.setItem(WATCHER_KEY, JSON.stringify({ id, base: activeCharacterId })); } catch { /* 存不下就只在本次生效 */ }
+    };
 
     useEffect(() => {
         if (!mismatch) return;
@@ -515,10 +597,25 @@ const WatchRoomApp: React.FC = () => {
                             <FilmSlate size={40} weight="light" color="#6b6a66" />
                             <div style={{ marginTop: 12, fontSize: 15, fontWeight: 600, letterSpacing: 1 }}>观影室</div>
                             <div style={{ marginTop: 6, fontSize: 12, color: '#8a8880', lineHeight: 1.7, textAlign: 'center' }}>
-                                选一部手机里的影片或录屏，和{char?.name || '它'}一起看。
+                                选一部手机里的影片或录屏，视频只留在本机，
                                 <br />
-                                视频只留在本机，看完只记进度和剧情。
+                                看完只记进度和剧情。
                             </div>
+
+                            <button
+                                onClick={() => setWatcherOpen(true)}
+                                aria-label="切换观影人"
+                                style={{
+                                    marginTop: 12, display: 'inline-flex', alignItems: 'center', gap: 8,
+                                    padding: '5px 12px 5px 5px', borderRadius: 999, cursor: 'pointer',
+                                    background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.12)',
+                                    color: '#d6d3cc', fontSize: 12, fontWeight: 600, fontFamily: 'inherit',
+                                }}
+                            >
+                                <CharAvatar char={char} size={22} />
+                                和 {char?.name || '它'} 一起看
+                                <span style={{ fontSize: 10.5, color: '#6f6d67', fontWeight: 500 }}>切换</span>
+                            </button>
                             <label
                                 style={{
                                     marginTop: 16, display: 'inline-flex', alignItems: 'center', gap: 7,
@@ -677,19 +774,43 @@ const WatchRoomApp: React.FC = () => {
 
                 {/* 右：聊天 */}
                 <div style={{ flex: '0 0 28%', minWidth: 190, maxWidth: 340, display: 'flex', flexDirection: 'column', background: '#0d0d11', borderLeft: '1px solid rgba(255,255,255,.07)' }}>
-                    <div style={{ padding: '12px 12px 10px', borderBottom: '1px solid rgba(255,255,255,.06)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <div style={{ width: 26, height: 26, borderRadius: 999, background: 'rgba(255,255,255,.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: '#cfcdc6' }}>
-                            {(char?.name || '?').slice(0, 1)}
-                        </div>
+                    <div style={{ padding: '12px 12px 10px', borderBottom: '1px solid rgba(255,255,255,.06)', display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                        <button
+                            onClick={() => setWatcherOpen(true)}
+                            aria-label="切换观影人"
+                            style={{ padding: 0, border: 'none', background: 'none', cursor: 'pointer', display: 'flex', flex: '0 0 auto' }}
+                        >
+                            <CharAvatar char={char} size={26} />
+                        </button>
                         <div style={{ minWidth: 0, flex: 1 }}>
-                            <div style={{ fontSize: 12.5, fontWeight: 700 }}>{char?.name || '角色'}</div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                                <div style={{ fontSize: 12.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    {char?.name || '角色'}
+                                </div>
+                                <button
+                                    onClick={() => setWatcherOpen(true)}
+                                    aria-label="更换观影人"
+                                    style={{
+                                        flex: '0 0 auto', padding: '1px 6px', borderRadius: 999, cursor: 'pointer',
+                                        background: 'rgba(255,255,255,.07)', border: '1px solid rgba(255,255,255,.1)',
+                                        color: '#8a8880', fontSize: 9, fontFamily: 'inherit', lineHeight: 1.5,
+                                    }}
+                                >
+                                    换人
+                                </button>
+                            </div>
                             <div style={{ fontSize: 10, color: asrKey ? '#7a7872' : '#a97676', lineHeight: 1.5 }}>
-                                {asrKey ? `已听 ${fmtTime(heard)}` : '只看得见画面'}
+                                {asrKey ? `已听 ${fmtTime(heard)}` : '没接语音'}
                                 {seen > 0 ? ` · 已看 ${fmtTime(seen)}` : ''}
                             </div>
+                            {visNote && (
+                                <div style={{ fontSize: 9.5, color: '#c9a06a', lineHeight: 1.45, marginTop: 2 }}>
+                                    {visNote}
+                                </div>
+                            )}
                         </div>
                         {parsing && (
-                            <div style={{ fontSize: 9.5, color: '#6f6d67', textAlign: 'right', lineHeight: 1.4 }}>
+                            <div style={{ fontSize: 9.5, color: '#6f6d67', textAlign: 'right', lineHeight: 1.4, flex: '0 0 auto' }}>
                                 看画面
                                 <br />
                                 {Math.round((parsing.done / Math.max(1, parsing.total)) * 100)}%
@@ -755,6 +876,52 @@ const WatchRoomApp: React.FC = () => {
                         </button>
                     </div>
                 </div>
+
+                {/* 换个人陪看 */}
+                {watcherOpen && (
+                    <div style={dialogStyle} onClick={() => setWatcherOpen(false)}>
+                        <div
+                            style={{ ...cardStyle, width: 'min(380px, 92%)', maxHeight: '86%' }}
+                            onClick={e => e.stopPropagation()}
+                        >
+                            <div style={{ fontSize: 13.5, fontWeight: 700 }}>和谁一起看</div>
+                            <div style={{ fontSize: 11, color: '#8a8880', marginTop: 5, lineHeight: 1.6 }}>
+                                换个人陪你看这一部。聊的话会记在各自和你的对话里。
+                            </div>
+                            <div style={{ marginTop: 12, maxHeight: '46vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                {characters.map(c => {
+                                    const active = c.id === char?.id;
+                                    return (
+                                        <button
+                                            key={c.id}
+                                            onClick={() => switchWatcher(c.id)}
+                                            aria-label={`和 ${c.name} 一起看`}
+                                            style={{
+                                                display: 'flex', alignItems: 'center', gap: 9, padding: '7px 9px',
+                                                borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left',
+                                                background: active ? 'rgba(43,107,82,.22)' : 'rgba(255,255,255,.045)',
+                                                border: `1px solid ${active ? 'rgba(79,154,118,.45)' : 'rgba(255,255,255,.06)'}`,
+                                                color: '#e8e6e1',
+                                            }}
+                                        >
+                                            <CharAvatar char={c} size={30} />
+                                            <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                {c.name}
+                                            </span>
+                                            {active && <Check size={14} weight="bold" color="#6fbf95" />}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <button
+                                style={{ ...btnGhost, flex: 'none', width: '100%', marginTop: 12 }}
+                                onClick={() => setWatcherOpen(false)}
+                            >
+                                取消
+                            </button>
+                        </div>
+                    </div>
+                )}
             </div>
         </div>,
         document.body,
