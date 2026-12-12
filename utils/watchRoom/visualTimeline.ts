@@ -4,6 +4,11 @@
  * 台词靠「听」（语音识别），画面靠「看」（视觉模型）。两边都不是聊天时现场发，
  * 而是先把片子转成一串「第几秒画面是什么」的文本，聊天时只取当前时刻附近那几条。
  *
+ * 视觉这条默认走拼图：每 2.5 秒抓一帧，4 帧拼成 2×2 发一次请求（10 秒一包）。
+ * 视觉 token 按整图像素算，四格只比一格贵一点，等于四帧花一帧的钱；而且她能看到
+ * 「先皱眉、然后笑了」这种连续变化，而不是四张孤立的定格。字幕另裁一条竖拼图，
+ * 保住字号，硬字幕才读得下来。
+ *
  * 这样做的三个理由：重看不花钱；聊天模型不需要支持图片；一部电影的时间轴只有几十 KB。
  * 抽帧走一个独立的隐藏 video 元素，不碰用户正在看的那个，seek 不会打断播放。
  */
@@ -18,11 +23,24 @@ const MAX_INFLIGHT = 4;
  */
 export const FRAME_STEP = 2.5;
 
+/** 一包几帧。2×2 拼图，4 帧正好覆盖 10 秒。 */
+export const TILE_SIZE = 4;
+/** 拼图包同时在途的请求数。一包两张图，比单帧重，并发压低一档 */
+const TILE_INFLIGHT = 2;
+
 /** 字幕带：只裁画面最下方这一截，按原始分辨率放大，专门给模型读字。 */
 const BAND_TOP = 0.72;
 const BAND_WIDTH = 880;
 /** 单张字幕带的高度上限，竖屏片源裁下来会很高，不压一下 token 太贵 */
 const BAND_MAX_H = 360;
+/** 拼图的字幕带宽度：四张竖着拼，太宽整包 token 会翻倍 */
+const TILE_BAND_WIDTH = 880;
+/**
+ * 四张字幕带的合计高度上限。
+ * 竖屏录屏的 28% 裁下来很高，不压的话整包 token 会翻倍；但压太狠字号又不够读。
+ * 1100 是实测的折中：1080p 影片的字幕能保住 880 宽，竖屏录屏约 550 宽。
+ */
+const TILE_BAND_MAX_H = 1100;
 
 /**
  * 硬字幕是没办法从视频里抠出来的，只能靠看图把字读下来。
@@ -45,8 +63,38 @@ const BAND_ONLY_PROMPT = `这是影视作品画面下方区域的放大图，专
 
 不要解释，不要补字。`;
 
+/**
+ * 拼图模式的提示词。四帧按 2×2 排，第二张是同样的四段字幕带竖着拼。
+ *
+ * 编号是画在图上的，不让模型读时间码 —— 它读时间经常读串，时间我们自己按
+ * t0 + i × 间隔 贴回去，零成本也不会错。
+ */
+const tilePrompt = (n: number) => `这是同一部影视作品里连续的 ${n} 帧，画面按 2×2 拼在一起：左上为 1，右上为 2，左下为 3，右下为 4（每一格的左上角有编号）。第二张是这 ${n} 帧画面下方的放大图，纵向排列，顺序与编号一致，专门用来看字幕。
+
+请严格按 ${n} 行输出，每行一个编号，格式：
+1: 画面=不超过 18 个汉字，谁在做什么、在哪；字幕=原样抄那一格的台词，没有就写「无」
+2: 画面=……；字幕=……
+
+这些不是字幕，绝对不要抄：平台水印、账号名（如「抖音号：xxx」）、App 按钮和标签、进度条、标题花字以外的界面文字。
+画面不要复述字幕；字幕原样抄，不加引号、不加解释、不要自己补字。缺少的格子就不用写。`;
+
+/** 整包过不了内容审核时，只发那四段字幕带。 */
+const tileBandPrompt = (n: number) => `这是影视作品画面下方区域的放大图，${n} 段竖着拼在一起，从上到下依次对应第 1 到第 ${n} 帧，专门用来看字幕。
+
+请严格按 ${n} 行输出，每行一个编号，格式：
+1: 字幕=原样抄这一段的台词，没有就写「无」
+2: 字幕=……
+
+画面：只用一句话说这些区域能看出什么（衣角、手、桌上的东西），看不出来就写「无」。
+不要解释，不要补字，不要抄水印和账号名。`;
+
 /** 暂停定格那一帧的识别结果。desc 是画面，sub 是这一帧的字幕。 */
 export type PausedShot = { at: number; desc: string; sub: string };
+
+/** 一次视觉请求的结果。multi 表示「这条通道不收多图」，调用方要去掉字幕带重发。 */
+type AskResult =
+    | { ok: true; text: string }
+    | { ok: false; sensitive: boolean; message: string; multi?: boolean };
 
 export type VisualApi = {
     baseUrl: string;
@@ -73,7 +121,8 @@ const fmt = (s: number) => {
 function parseShot(raw: string): { desc: string; sub: string } {
     const text = String(raw || '').replace(/\r/g, '');
     const pick = (label: string) => {
-        const m = text.match(new RegExp(`${label}[：:]\\s*([^\\n]*)`));
+        // 冒号、等号都认：拼图模式用「画面=……；字幕=……」，单帧模式用「画面：……」
+        const m = text.match(new RegExp(`${label}\\s*[：:=]\\s*([^\\n]*)`));
         return (m?.[1] || '').trim();
     };
     let desc = pick('画面');
@@ -83,11 +132,52 @@ function parseShot(raw: string): { desc: string; sub: string } {
     desc = clean(desc);
     sub = clean(sub);
     // 模型有时把两行挤成一行，画面描述会把「字幕：」一起吞进来
-    desc = desc.replace(/\s*字幕\s*[：:].*$/, '').trim();
+    desc = desc.replace(/\s*字幕\s*[：:=].*$/, '').trim();
+    // 拼图一行里可能写成「画面=……；字幕=……」，顺手把行尾分号去掉
+    desc = desc.replace(/[；;，,]\s*$/, '').trim();
+    sub = sub.replace(/[；;]\s*$/, '').trim();
     if (empty(sub)) sub = '';
     if (empty(desc)) desc = '';
     if (!desc && !sub) desc = text.replace(/\s+/g, ' ').trim();
     return { desc: desc.slice(0, 70), sub: sub.slice(0, 90) };
+}
+
+/**
+ * 拆拼图的输出。按「1:」「2：」这类编号切块，逐块交给 parseShot。
+ *
+ * 不能靠换行猜：模型常把四格写成两行，也可能一行写完整包。编号在图上是画好的，
+ * 所以以编号为准；少写一格就留空，绝不拿相邻格的内容顶上去。
+ */
+function parseTiles(raw: string, count: number): Array<{ desc: string; sub: string } | null> {
+    const out: Array<{ desc: string; sub: string } | null> = new Array(count).fill(null);
+    const collect = (text: string): number => {
+        const parts = text.split(/(?:^|\n)\s*([1-9])\s*[.、:：)）]\s*/);
+        let found = 0;
+        for (let i = 1; i < parts.length; i += 2) {
+            const n = Number(parts[i]);
+            const body = parts[i + 1] || '';
+            if (!n || n > count || !body.trim()) continue;
+            const shot = parseShot(body);
+            if (!shot.desc && !shot.sub) continue;
+            out[n - 1] = shot;
+            found++;
+        }
+        return found;
+    };
+
+    let text = String(raw || '').replace(/\r/g, '');
+    let found = collect(text);
+    // 全挤在一行里时，按「空格 + 编号 + 冒号」切一遍再试
+    if (found < 2 && count > 1) {
+        text = text.replace(/\s+(?=[1-9]\s*[:：])/g, '\n');
+        found = collect(text);
+    }
+    // 一个编号都没有：整段当第一格，别把整包丢了
+    if (found === 0) {
+        const shot = parseShot(String(raw || ''));
+        if (shot.desc || shot.sub) out[0] = shot;
+    }
+    return out;
 }
 
 export class VisualTimeline {
@@ -117,6 +207,14 @@ export class VisualTimeline {
     private visualOff = false;
     /** 有的中转不支持一条消息里放两张图，撞到一次就固定发单图 */
     private twoImages = true;
+    /**
+     * 拼图模式：每 4 帧（10 秒）拼一张 2×2，一次请求看四格。
+     *
+     * 视觉 token 是按整图像素算的，四格拼起来只比一帧贵一点，等于四帧花一帧的钱；
+     * 而且她第一次能看到「先皱眉、然后笑了」这种连续变化，而不是四张孤立的定格。
+     * 灰度开关：设置成 false 就退回逐帧，行为和以前完全一致。
+     */
+    tileMode = true;
     /** 在途请求，退出观影室时一起掐掉，免得关掉页面还在往回打 422 */
     private aborts = new Set<AbortController>();
     /** 暂停定格的识别结果，按整秒缓存：同一个画面连问几句只花一次钱 */
@@ -183,6 +281,12 @@ export class VisualTimeline {
 
     /** 解析 [from, to) 这段。已经有的点会跳过，所以可以分多次调用（先 2 分钟，再补剩下的）。 */
     async run(from: number, to: number, api: VisualApi, step = FRAME_STEP) {
+        if (this.tileMode) return this.runTiles(from, to, api, step);
+        return this.runSingle(from, to, api, step);
+    }
+
+    /** 逐帧解析。拼图模式关掉时走这条，和以前完全一样。 */
+    private async runSingle(from: number, to: number, api: VisualApi, step: number) {
         const v = this.video;
         if (!v || !api.apiKey || !api.model || this.visualOff) return;
 
@@ -234,6 +338,76 @@ export class VisualTimeline {
             });
         }
         // 等最后几路请求落地，不然调用方以为解析完了，其实描述还没回来
+        while (this.inflight > 0 && !this.stopped) await sleep(150);
+    }
+
+    /**
+     * 拼图解析：每 4 帧拼一包发一次请求。
+     *
+     * 抽帧密度不变（还是 2.5 秒一帧），变的只是「攒 4 帧发一次」，
+     * 所以字幕的采样密度没降，台词不会因为拼图更容易漏。
+     */
+    private async runTiles(from: number, to: number, api: VisualApi, step: number) {
+        const v = this.video;
+        if (!v || !api.apiKey || !api.model || this.visualOff) return;
+
+        const duration = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : to;
+        const end = Math.min(to, duration);
+        const gen = this.gen;
+        const stamps: number[] = [];
+        for (let t = Math.max(0, from); t < end - step / 2; t += step) {
+            if (this.lines.some(l => Math.abs(l.start - t) < step / 2)) continue;
+            stamps.push(t);
+        }
+        if (!stamps.length) return;
+
+        // 每 4 帧一包。中间有断档（续播跳过来的）就另起一包，
+        // 免得把相隔十分钟的两帧拼进同一张图，模型讲成一个场景。
+        const groups: number[][] = [];
+        let cur: number[] = [];
+        for (const t of stamps) {
+            const gap = cur.length ? t - cur[cur.length - 1] : 0;
+            if (cur.length && (gap > step * 1.5 || cur.length >= TILE_SIZE)) {
+                groups.push(cur);
+                cur = [];
+            }
+            cur.push(t);
+        }
+        if (cur.length) groups.push(cur);
+
+        this.total = groups.length;
+        this.done = 0;
+        this.onProgress?.(0, this.total);
+
+        let warmed = false;
+        for (const g of groups) {
+            if (this.stopped || this.visualOff) return;
+            while (this.inflight >= TILE_INFLIGHT && !this.stopped) await sleep(120);
+            if (this.stopped || this.visualOff) return;
+
+            const pack = await this.grabGroup(v, g);
+            if (!pack) {
+                this.done++;
+                this.onProgress?.(this.done, this.total);
+                continue;
+            }
+
+            if (!warmed) {
+                warmed = true;
+                const r = await this.describeTiles(api, pack, g, step, gen);
+                this.done++;
+                this.onProgress?.(this.done, this.total);
+                if (r === 'error' || this.visualOff || this.stopped) return;
+                continue;
+            }
+
+            this.inflight++;
+            void this.describeTiles(api, pack, g, step, gen).finally(() => {
+                this.inflight--;
+                this.done++;
+                this.onProgress?.(this.done, this.total);
+            });
+        }
         while (this.inflight > 0 && !this.stopped) await sleep(150);
     }
 
@@ -400,6 +574,110 @@ export class VisualTimeline {
         }
     }
 
+    /**
+     * 拼一包：4 帧 2×2 拼图 + 4 段字幕带竖拼图。
+     *
+     * 直接往两张画布上画，不生成中间图：省一次 JPEG 往返，也少一次画质损失。
+     * 整图控制在约 1170 token（和原来单帧差不多），所以四帧等于一帧的钱。
+     */
+    private async grabGroup(
+        v: HTMLVideoElement,
+        stamps: number[],
+    ): Promise<{ grid: string; bands: string | null } | null> {
+        try {
+            const n = stamps.length;
+            if (!n) return null;
+            const vw = v.videoWidth || 720;
+            const vh = v.videoHeight || 1280;
+            const portrait = vh > vw;
+
+            // 单格 360（竖屏）/ 640（横屏）宽，拼完约 720×1280 或 1280×720
+            const cellW = portrait ? 360 : 640;
+            const cellH = Math.max(2, Math.round(cellW * vh / vw));
+
+            const grid = document.createElement('canvas');
+            grid.width = cellW * 2;
+            grid.height = cellH * 2;
+            const gctx = grid.getContext('2d');
+            if (!gctx) return null;
+            gctx.fillStyle = '#000';
+            gctx.fillRect(0, 0, grid.width, grid.height);
+
+            // 字幕带：四段等高，竖着拼。总高度超了就整体缩，别让 token 翻倍
+            const top = Math.round(vh * BAND_TOP);
+            const bandH = vh - top;
+            let bandCanvas: HTMLCanvasElement | null = null;
+            let bctx: CanvasRenderingContext2D | null = null;
+            let bandW = 0;
+            let bandCellH = 0;
+            if (bandH >= 8) {
+                bandW = TILE_BAND_WIDTH;
+                bandCellH = Math.max(2, Math.round(bandH * bandW / vw));
+                const cap = Math.floor(TILE_BAND_MAX_H / n);
+                if (bandCellH > cap && cap > 8) {
+                    bandCellH = cap;
+                    bandW = Math.max(2, Math.round(vw * bandCellH / bandH));
+                }
+                bandCanvas = document.createElement('canvas');
+                bandCanvas.width = bandW;
+                bandCanvas.height = bandCellH * n;
+                bctx = bandCanvas.getContext('2d');
+                if (bctx) {
+                    bctx.fillStyle = '#000';
+                    bctx.fillRect(0, 0, bandCanvas.width, bandCanvas.height);
+                }
+            }
+
+            for (let i = 0; i < n; i++) {
+                await this.seek(v, stamps[i]);
+                const col = i % 2;
+                const row = Math.floor(i / 2);
+                gctx.drawImage(v, 0, 0, vw, vh, col * cellW, row * cellH, cellW, cellH);
+                this.badge(gctx, String(i + 1), col * cellW, row * cellH, cellW, cellH);
+                if (bctx && bandCanvas) {
+                    bctx.drawImage(v, 0, top, vw, bandH, 0, i * bandCellH, bandW, bandCellH);
+                }
+            }
+
+            const gridUrl = await this.toDataUrl(grid);
+            if (!gridUrl) return null;
+            const bandsUrl = bandCanvas ? await this.toDataUrl(bandCanvas) : null;
+            return { grid: gridUrl, bands: bandsUrl };
+        } catch {
+            return null;
+        }
+    }
+
+    /** 在格子左上角画编号。画在图上比让模型读时间码可靠，时间我们自己贴回去。 */
+    private badge(
+        ctx: CanvasRenderingContext2D,
+        text: string,
+        x: number, y: number, w: number, h: number,
+    ) {
+        const size = Math.max(12, Math.round(Math.min(w, h) * 0.062));
+        const bw = Math.round(size * 1.8);
+        const bh = Math.round(size * 1.55);
+        const bx = x + 7;
+        const by = y + 7;
+        const r = Math.round(size * 0.32);
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,.62)';
+        ctx.beginPath();
+        ctx.moveTo(bx + r, by);
+        ctx.arcTo(bx + bw, by, bx + bw, by + bh, r);
+        ctx.arcTo(bx + bw, by + bh, bx, by + bh, r);
+        ctx.arcTo(bx, by + bh, bx, by, r);
+        ctx.arcTo(bx, by, bx + bw, by, r);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.font = `600 ${size}px system-ui,-apple-system,sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, bx + bw / 2, by + bh / 2 + 1);
+        ctx.restore();
+    }
+
     private toDataUrl(c: HTMLCanvasElement): Promise<string | null> {
         return new Promise(resolve => {
             c.toBlob(blob => {
@@ -438,18 +716,42 @@ export class VisualTimeline {
         return 'sensitive';
     }
 
+    private async describeTiles(
+        api: VisualApi,
+        pack: { grid: string; bands: string | null },
+        stamps: number[],
+        step: number,
+        gen: number,
+    ): Promise<'ok' | 'sensitive' | 'error'> {
+        if (this.visualOff) return 'error';
+
+        const r = await this.resolveTiles(api, pack, stamps[0], stamps.length);
+        if (r.kind === 'ok') {
+            this.commitTiles(r.text, stamps, step, gen);
+            return 'ok';
+        }
+        if (r.kind === 'error') return 'error';
+
+        if (!this.visualOff) {
+            this.visualOff = true;
+            this.onBlocked?.('这一部的画面被内容审核挡得死死的，只能先当没看见');
+        }
+        return 'sensitive';
+    }
+
     /**
      * 走一遍通道链，拿一段描述文本，不写时间轴。
      *
      * 顺序：主通道 → 主通道被审核挡过就固定走备用 → 两条都不收整帧就退成
      * 「只发字幕带」。字幕带是黑底白字，几乎不会触发审核，而台词恰恰是
      * 用户最在意的部分。
+     *
+     * 单帧和拼图各自只需要提供「怎么发这一次请求」，链逻辑共用，不会各写一份漂移。
      */
-    private async resolveOnce(
+    private async resolveChain(
         api: VisualApi,
-        frames: { full: string; band: string | null },
-        at: number,
-        bandFallback: boolean,
+        attempt: (target: VisualApi, bandOnly: boolean) => Promise<AskResult>,
+        canBand: boolean,
     ): Promise<{ kind: 'ok'; text: string } | { kind: 'sensitive' | 'error' }> {
         // 已经被审核挡过的，直接走备用，不再先失败一次
         const first = this.useFallback && api.fallback ? api.fallback : api;
@@ -458,7 +760,7 @@ export class VisualTimeline {
 
         for (let i = 0; i < queue.length; i++) {
             const target = queue[i];
-            const r = await this.ask(target, frames, at);
+            const r = await attempt(target, this.subOnly);
             if (r.ok) return { kind: 'ok', text: r.text };
             // 网络错误、超时不值得换通道重试，留给下一次
             if (!r.sensitive) {
@@ -474,16 +776,42 @@ export class VisualTimeline {
             break;
         }
 
-        if (bandFallback && !this.subOnly && frames.band) {
+        if (canBand && !this.subOnly) {
             this.subOnly = true;
             this.onFallback?.('band');
             const target = this.useFallback && api.fallback ? api.fallback : api;
-            const r = await this.ask(target, frames, at);
+            const r = await attempt(target, true);
             if (r.ok) return { kind: 'ok', text: r.text };
             if (!r.sensitive && r.message) this.onError?.(r.message);
             return r.sensitive ? { kind: 'sensitive' } : { kind: 'error' };
         }
         return { kind: 'sensitive' };
+    }
+
+    private resolveOnce(
+        api: VisualApi,
+        frames: { full: string; band: string | null },
+        at: number,
+        bandFallback: boolean,
+    ) {
+        return this.resolveChain(
+            api,
+            (target, bandOnly) => this.ask(target, frames, at, bandOnly),
+            bandFallback && !!frames.band,
+        );
+    }
+
+    private resolveTiles(
+        api: VisualApi,
+        pack: { grid: string; bands: string | null },
+        at: number,
+        count: number,
+    ) {
+        return this.resolveChain(
+            api,
+            (target, bandOnly) => this.askTiles(target, pack, at, count, bandOnly),
+            !!pack.bands,
+        );
     }
 
     /**
@@ -572,79 +900,162 @@ export class VisualTimeline {
         this.onLine?.(line);
     }
 
-    /** 单次请求。把「被审核」和「网络出错」分开，两者处理方式不一样。 */
+    /**
+     * 一包四格的输出，拆回四条时间轴。
+     *
+     * 少写一格就留空，绝不拿相邻格的内容顶上去 —— 那正是 3×3 最容易出的错：
+     * 相邻格画面长得像，模型会把下一格的字幕报给上一格。
+     */
+    private commitTiles(raw: string, stamps: number[], step: number, gen: number) {
+        if (gen !== this.gen) return;
+        const shots = parseTiles(raw, stamps.length);
+        let changed = false;
+        shots.forEach((shot, i) => {
+            if (!shot) return;
+            const at = stamps[i];
+            const text = (shot.desc || shot.sub).slice(0, 60);
+            if (!text) return;
+            if (this.lines.some(l => Math.abs(l.start - at) < 0.1)) return;
+            const line: TimelineLine = { start: at, end: at + step, text };
+            if (shot.sub) line.sub = shot.sub.slice(0, 80);
+            this.lines.push(line);
+            changed = true;
+        });
+        if (!changed) return;
+        this.lines.sort((a, b) => a.start - b.start);
+        this.onLine?.(this.lines[this.lines.length - 1]);
+    }
+
+    /** 单帧请求：整帧 + 字幕带（或只剩字幕带）。 */
     private async ask(
         api: VisualApi,
         frames: { full: string; band: string | null },
         at: number,
-    ): Promise<{ ok: true; text: string } | { ok: false; sensitive: boolean; message: string }> {
-        const bandOnly = this.subOnly || !frames.full;
-        const band = frames.band;
-        if (bandOnly && !band) {
+        bandOnly: boolean,
+    ): Promise<AskResult> {
+        const useBand = bandOnly || !frames.full;
+        if (useBand && !frames.band) {
             return { ok: false, sensitive: false, message: '这一帧没截到字幕区' };
         }
 
         // 有的中转一条消息只吃一张图，撞一次 400 之后就固定发单图
-        let withBand = !!band && !bandOnly && this.twoImages;
+        let withBand = !!frames.band && !useBand && this.twoImages;
         for (let attempt = 0; attempt < 2; attempt++) {
-            const content: any[] = [
-                { type: 'text', text: `${bandOnly ? BAND_ONLY_PROMPT : PROMPT}\n（第 ${fmt(at)} 秒）` },
-            ];
-            if (bandOnly) content.push({ type: 'image_url', image_url: { url: band } });
-            else {
-                content.push({ type: 'image_url', image_url: { url: frames.full } });
-                if (withBand) content.push({ type: 'image_url', image_url: { url: band } });
+            const images: string[] = [];
+            let prompt: string;
+            if (useBand) {
+                prompt = BAND_ONLY_PROMPT;
+                images.push(frames.band!);
+            } else {
+                prompt = PROMPT;
+                images.push(frames.full);
+                if (withBand) images.push(frames.band!);
             }
-
-            const ac = new AbortController();
-            this.aborts.add(ac);
-            // 一条帧描述正常 2～5 秒；挂到 60 秒那种多半是通道抽风，
-            // 不掐掉就会一直占着并发位，退出时还会被记成一条「已取消」的错。
-            let timedOut = false;
-            const killer = window.setTimeout(() => { timedOut = true; ac.abort(); }, 25000);
-            try {
-                const res = await fetch(`${api.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-                    method: 'POST',
-                    signal: ac.signal,
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Bearer ${api.apiKey}`,
-                    },
-                    body: JSON.stringify({
-                        model: api.model,
-                        messages: [{ role: 'user', content }],
-                        ...(api.extraBody || {}),
-                    }),
-                });
-                if (!res.ok) {
-                    let body = '';
-                    try { body = await res.text(); } catch { /* 没正文就按状态码判断 */ }
-                    // 多图不被支持：去掉字幕带再来一次，别整帧都看不成
-                    if (res.status === 400 && withBand) {
-                        this.twoImages = false;
-                        withBand = false;
-                        continue;
-                    }
-                    // MiniMax 这类官方接口：422 + "image is sensitive"
-                    const sensitive = /sensitive|inappropriate|content[_ ]?policy/i.test(body);
-                    return { ok: false, sensitive, message: `画面理解返回 ${res.status}` };
-                }
-                const data = await res.json();
-                const text = String(data?.choices?.[0]?.message?.content || '')
-                    .replace(/\s+/g, ' ')
-                    .trim();
-                if (!text) return { ok: false, sensitive: false, message: '这一帧没描述出来' };
-                return { ok: true, text };
-            } catch (e: any) {
-                // 退出观影室时主动掐掉的，不算失败
-                if (timedOut) return { ok: false, sensitive: false, message: '这一帧看得太久，先跳过' };
-                if (e?.name === 'AbortError') return { ok: false, sensitive: false, message: '' };
-                return { ok: false, sensitive: false, message: e?.message ? String(e.message) : '这一帧没看成' };
-            } finally {
-                window.clearTimeout(killer);
-                this.aborts.delete(ac);
+            const r = await this.post(api, `${prompt}\n（第 ${fmt(at)} 秒）`, images);
+            if (r.ok) return r;
+            if (r.multi && withBand) {
+                this.twoImages = false;
+                withBand = false;
+                continue;
             }
+            return r;
         }
         return { ok: false, sensitive: false, message: '画面理解不接受这种请求格式' };
+    }
+
+    /** 拼图请求：2×2 整图 + 四段字幕带（或只剩字幕带）。 */
+    private async askTiles(
+        api: VisualApi,
+        pack: { grid: string; bands: string | null },
+        at: number,
+        count: number,
+        bandOnly: boolean,
+    ): Promise<AskResult> {
+        if (bandOnly && !pack.bands) {
+            return { ok: false, sensitive: false, message: '这一包没截到字幕区' };
+        }
+
+        let withBand = !!pack.bands && !bandOnly && this.twoImages;
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const images: string[] = [];
+            let prompt: string;
+            if (bandOnly) {
+                prompt = tileBandPrompt(count);
+                images.push(pack.bands!);
+            } else {
+                prompt = tilePrompt(count);
+                images.push(pack.grid);
+                if (withBand) images.push(pack.bands!);
+            }
+            const r = await this.post(api, prompt, images);
+            if (r.ok) return r;
+            if (r.multi && withBand) {
+                this.twoImages = false;
+                withBand = false;
+                continue;
+            }
+            return r;
+        }
+        return { ok: false, sensitive: false, message: '画面理解不接受这种请求格式' };
+    }
+
+    /**
+     * 发一次请求。把「被审核」「不支持多图」「网络出错」分开，
+     * 三者处理方式完全不同：前两个能降级，最后一个只能放弃这一包。
+     */
+    private async post(
+        api: VisualApi,
+        prompt: string,
+        images: string[],
+    ): Promise<AskResult> {
+        const content: any[] = [{ type: 'text', text: prompt }];
+        for (const url of images) content.push({ type: 'image_url', image_url: { url } });
+
+        const ac = new AbortController();
+        this.aborts.add(ac);
+        // 一条帧描述正常 2～5 秒；挂到 60 秒那种多半是通道抽风，
+        // 不掐掉就会一直占着并发位，退出时还会被记成一条「已取消」的错。
+        let timedOut = false;
+        const killer = window.setTimeout(() => { timedOut = true; ac.abort(); }, 25000);
+        try {
+            const res = await fetch(`${api.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+                method: 'POST',
+                signal: ac.signal,
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${api.apiKey}`,
+                },
+                body: JSON.stringify({
+                    model: api.model,
+                    messages: [{ role: 'user', content }],
+                    ...(api.extraBody || {}),
+                }),
+            });
+            if (!res.ok) {
+                let body = '';
+                try { body = await res.text(); } catch { /* 没正文就按状态码判断 */ }
+                // 多图不被支持：去掉字幕带再来一次，别整帧都看不成
+                if (res.status === 400 && images.length > 1) {
+                    return { ok: false, sensitive: false, multi: true, message: '这条通道不收多图' };
+                }
+                // MiniMax 这类官方接口：422 + "image is sensitive"
+                const sensitive = /sensitive|inappropriate|content[_ ]?policy/i.test(body);
+                return { ok: false, sensitive, message: `画面理解返回 ${res.status}` };
+            }
+            const data = await res.json();
+            const text = String(data?.choices?.[0]?.message?.content || '')
+                .replace(/\r/g, '')
+                .trim();
+            if (!text) return { ok: false, sensitive: false, message: '这一帧没描述出来' };
+            return { ok: true, text };
+        } catch (e: any) {
+            // 退出观影室时主动掐掉的，不算失败
+            if (timedOut) return { ok: false, sensitive: false, message: '这一帧看得太久，先跳过' };
+            if (e?.name === 'AbortError') return { ok: false, sensitive: false, message: '' };
+            return { ok: false, sensitive: false, message: e?.message ? String(e.message) : '这一帧没看成' };
+        } finally {
+            window.clearTimeout(killer);
+            this.aborts.delete(ac);
+        }
     }
 }

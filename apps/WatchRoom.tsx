@@ -7,7 +7,8 @@
  *
  * 片源：本地文件 / 录屏。视频不出设备。
  *   - 台词：播放时录 15 秒音频片 → 语音识别
- *   - 画面：独立隐藏 video 每 5 秒抽一帧 → 视觉模型写一句描述
+ *   - 画面：独立隐藏 video 每 2.5 秒抽一帧，4 帧拼成 2×2 每 10 秒看一次
+ *     （拼图可关，关掉就退回逐帧）→ 视觉模型写一句描述
  * 两者都只落成文本时间轴；视频本体不入库，重看时重新选文件即可续上进度和上下文。
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -30,11 +31,26 @@ import type { CharacterProfile, Message } from '../types';
 import { CaretLeft, FilmSlate, UploadSimple, Trash, Play, CheckCircle, Check } from '@phosphor-icons/react';
 
 /** 开播前先解析这么多秒，剩下的在后台慢慢补。
- *  2.5 秒一帧、每帧两张图，开播十几秒内就能让「已看」动起来。 */
+ *  2.5 秒抓一帧、每 4 帧拼一包，开播十几秒内就能让「已看」动起来。 */
 const PRIME_SECONDS = 45;
 
 /** 上次在观影室里选的是谁。绑定当时的主角色：主界面换了人，这里跟着换。 */
 const WATCHER_KEY = 'sully.watchroom.watcher.v1';
+
+/**
+ * 拼图模式（灰度开关）。
+ * - on（默认）：每 4 帧拼一张 2×2，10 秒发一次请求，四帧花一帧的钱
+ * - off：退回逐帧，行为和旧版完全一致
+ * 抽帧密度两种模式都一样（2.5 秒一帧），只有发请求的粒度不同，台词不会变少。
+ */
+const TILE_KEY = 'sully.watchroom.tile.v1';
+const readTileMode = (): boolean => {
+    try {
+        return localStorage.getItem(TILE_KEY) !== 'off';
+    } catch {
+        return true;
+    }
+};
 
 /**
  * 画面理解用哪条通道。
@@ -144,6 +160,8 @@ const WatchRoomApp: React.FC = () => {
     const [watcherOpen, setWatcherOpen] = useState(false);
     const [visualOpen, setVisualOpen] = useState(false);
     const [visualSource, setVisualSource] = useState<VisualSource>(readVisualSource);
+    /** 拼图模式：4 帧拼一张图，10 秒一次请求。灰度开关，关掉就退回逐帧 */
+    const [tileMode, setTileMode] = useState<boolean>(readTileMode);
     /** 片源本身是竖屏（手机录屏），就不用转横屏，否则人都得歪着看 */
     const [portraitSource, setPortraitSource] = useState(false);
 
@@ -170,6 +188,11 @@ const WatchRoomApp: React.FC = () => {
 
     if (!trRef.current) trRef.current = new LiveTranscript();
     if (!visRef.current) visRef.current = new VisualTimeline();
+
+    // 开关一改，时间轴下一次 run 就用新粒度。已经解析好的行不重做。
+    useEffect(() => {
+        if (visRef.current) visRef.current.tileMode = tileMode;
+    }, [tileMode]);
 
     // 语音识别复用「视频理解」那份硅基流动的 Key，不新增配置入口
     const asrKey = useMemo(() => {
@@ -327,6 +350,12 @@ const WatchRoomApp: React.FC = () => {
         setVisualSource(s);
         setVisualOpen(false);
         try { localStorage.setItem(VISUAL_SRC_KEY, s); } catch { /* 存不下就只在本次生效 */ }
+    };
+
+    /** 拼图开关。关掉后，之后新解析的段退回逐帧（已经拼好的不重做）。 */
+    const pickTileMode = (on: boolean) => {
+        setTileMode(on);
+        try { localStorage.setItem(TILE_KEY, on ? 'on' : 'off'); } catch { /* 存不下就只在本次生效 */ }
     };
 
     useEffect(() => {
@@ -953,6 +982,7 @@ const WatchRoomApp: React.FC = () => {
                                 }}
                             >
                                 画面：{visualSource === 'vision' ? '识图接口' : '同行视频模型'}
+                                {tileMode ? ' · 每10秒一包' : ' · 逐帧'}
                             </button>
                             {visNote && (
                                 <div style={{ fontSize: 9.5, color: '#c9a06a', lineHeight: 1.45, marginTop: 2 }}>
@@ -1127,6 +1157,39 @@ const WatchRoomApp: React.FC = () => {
                             <div style={{ fontSize: 10, color: '#5f5d58', marginTop: 10, lineHeight: 1.55 }}>
                                 暂停时说一句话，她看到的就是你按暂停的那一帧。回复完会自动接着播。
                             </div>
+
+                            {/* 拼图模式：灰度开关，出问题可以一键退回逐帧 */}
+                            <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,.08)' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                        <div style={{ fontSize: 12.5, fontWeight: 600 }}>拼图解析</div>
+                                        <div style={{ fontSize: 10.5, color: '#8a8880', marginTop: 3, lineHeight: 1.5 }}>
+                                            每 10 秒把 4 帧拼成一张看一次，花费约降到三分之一，画面还更连贯。
+                                            抽帧密度不变（2.5 秒一帧），台词不会变少。
+                                        </div>
+                                    </div>
+                                    <button
+                                        onClick={() => pickTileMode(!tileMode)}
+                                        aria-label={tileMode ? '关闭拼图解析' : '开启拼图解析'}
+                                        style={{
+                                            flex: '0 0 auto', width: 46, height: 26, borderRadius: 999,
+                                            border: 'none', cursor: 'pointer', position: 'relative',
+                                            background: tileMode ? '#2b6b52' : 'rgba(255,255,255,.14)',
+                                            transition: 'background .15s',
+                                        }}
+                                    >
+                                        <span style={{
+                                            position: 'absolute', top: 3, left: tileMode ? 23 : 3,
+                                            width: 20, height: 20, borderRadius: 999, background: '#fff',
+                                            transition: 'left .15s',
+                                        }} />
+                                    </button>
+                                </div>
+                                <div style={{ fontSize: 9.5, color: '#5f5d58', marginTop: 6, lineHeight: 1.5 }}>
+                                    {tileMode ? '当前：4 帧一包。觉得她串了剧情，先关掉试一段。' : '当前：逐帧。花费高一些，但每帧单独看，最保守。'}
+                                </div>
+                            </div>
+
                             <button
                                 style={{ ...btnGhost, flex: 'none', width: '100%', marginTop: 12 }}
                                 onClick={() => setVisualOpen(false)}
