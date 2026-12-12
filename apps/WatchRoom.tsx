@@ -22,7 +22,7 @@ import {
     domesticMiniMaxVideoKey,
 } from '../utils/companion/videoProviders';
 import { LiveTranscript } from '../utils/watchRoom/liveTranscript';
-import { VisualTimeline, FRAME_STEP, type VisualApi } from '../utils/watchRoom/visualTimeline';
+import { VisualTimeline, FRAME_STEP, type VisualApi, type PausedShot } from '../utils/watchRoom/visualTimeline';
 import { filmFingerprint, type WatchRecord } from '../utils/watchRoom/types';
 import { isBlobRef } from '../utils/blobRef';
 import TokenImg from '../components/os/TokenImg';
@@ -35,6 +35,23 @@ const PRIME_SECONDS = 45;
 
 /** 上次在观影室里选的是谁。绑定当时的主角色：主界面换了人，这里跟着换。 */
 const WATCHER_KEY = 'sully.watchroom.watcher.v1';
+
+/**
+ * 画面理解用哪条通道。
+ * - vision：识图接口优先（默认）。中转站的识图模型审核松、认得中文，影视剧真人画面不会被 422
+ * - video：同行里配的视频理解模型优先
+ * 两者都只是「谁先上」，另一条自动当备用；模型和 Key 每次都是现算的，
+ * 在同行或设置里换了模型，下一帧就跟着变，不需要重开观影室。
+ */
+const VISUAL_SRC_KEY = 'sully.watchroom.visualsource.v1';
+type VisualSource = 'vision' | 'video';
+const readVisualSource = (): VisualSource => {
+    try {
+        return localStorage.getItem(VISUAL_SRC_KEY) === 'video' ? 'video' : 'vision';
+    } catch {
+        return 'vision';
+    }
+};
 const readWatcher = (base: string): string => {
     try {
         const raw = localStorage.getItem(WATCHER_KEY);
@@ -125,6 +142,8 @@ const WatchRoomApp: React.FC = () => {
     /** 声音采集是否真的接上了：idle 还没播，on 正常，off 这台机器抓不到 */
     const [asrMode, setAsrMode] = useState<'idle' | 'on' | 'off'>('idle');
     const [watcherOpen, setWatcherOpen] = useState(false);
+    const [visualOpen, setVisualOpen] = useState(false);
+    const [visualSource, setVisualSource] = useState<VisualSource>(readVisualSource);
     /** 片源本身是竖屏（手机录屏），就不用转横屏，否则人都得歪着看 */
     const [portraitSource, setPortraitSource] = useState(false);
 
@@ -138,6 +157,16 @@ const WatchRoomApp: React.FC = () => {
     const wantRef = useRef<string>('');
     /** 上一次写库时的播放位置，避免每隔 30 秒重复写同一条 */
     const lastPersistRef = useRef(-1);
+    /**
+     * 手动暂停时定格的位置。
+     * 用户按暂停就是要说话，此刻这一帧才是「当下」；等他打完字，画面早过了。
+     * 发送时据此判断「问的是不是这一帧」，续播时清空。
+     */
+    const pauseAtRef = useRef<number | null>(null);
+    /** 这一轮是不是从暂停状态发出去的，是的话回复完自动接着播 */
+    const resumeAfterRef = useRef(false);
+    /** 暂停状态拖进度条时的防抖句柄 */
+    const seekTimerRef = useRef<number | null>(null);
 
     if (!trRef.current) trRef.current = new LiveTranscript();
     if (!visRef.current) visRef.current = new VisualTimeline();
@@ -148,40 +177,58 @@ const WatchRoomApp: React.FC = () => {
         return String(cfg?.videoApi?.apiKey || cfg?.visionApi?.apiKey || '').trim();
     }, [apiConfig]);
 
-    // 画面描述走「同行」里配的视觉模型（默认 MiniMax M3.1-Flash）
+    /**
+     * 画面理解的两条通道，按 visualSource 决定谁先上，另一条自动当备用。
+     *
+     * 以前固定是「同行视频模型 → 识图」，结果官方视觉接口对真人画面审得很严
+     * （影视剧、美妆、大面积皮肤直接 422 image is sensitive），每一帧都要先
+     * 失败 1.4 秒再切，日志里一片 422。现在默认识图优先：中转站审核松、认得中文，
+     * 而这条链的价值主要就是读画面下方那行字幕。
+     *
+     * 两个节点都是每次现算的：在设置或「同行」里换了模型，下一帧立刻跟着变。
+     */
     const visualApi = useMemo<VisualApi | null>(() => {
         const cfg = apiConfig as any;
         if (!cfg) return null;
+
         const provider = selectedVideoProvider(cfg);
         const resolved = resolveCompanionVideoApi(
             videoProfile(cfg, provider),
             domesticMiniMaxVideoKey(cfg),
             cfg.minimaxRegion === 'overseas' ? cfg.minimaxApiKey : '',
         );
-        if (!resolved?.apiKey || !resolved.model) return null;
-
-        // 官方视觉接口（尤其 MiniMax）对真人画面审核很严，影视剧、美妆、大面积皮肤
-        // 都可能直接 422 image is sensitive。备用通道用「识图」那份配置，一般是中转站。
         const vision = resolveVisionApiEndpoint(cfg.visionApi);
-        const norm = (u: string) => u.replace(/\/+$/, '').toLowerCase();
-        const useFallback = vision
-            && (vision.apiType ?? 'openai') === 'openai'
-            && !(norm(vision.baseUrl) === norm(resolved.baseUrl) && vision.model === resolved.model);
 
-        return {
+        // 每帧只要一句话，把思考开到最低、输出压到 200 token 以内
+        const videoNode: VisualApi | null = resolved?.apiKey && resolved.model ? {
             baseUrl: resolved.baseUrl,
             apiKey: resolved.apiKey,
             model: resolved.model,
-            // 每帧只要一句话，把思考开到最低、输出压到 200 token 以内
             extraBody: { ...videoRequestParameters(resolved), max_completion_tokens: 200 },
-            fallback: useFallback ? {
-                baseUrl: vision.baseUrl,
-                apiKey: vision.apiKey,
-                model: vision.model,
-                extraBody: { temperature: 0, max_tokens: 200 },
-            } : undefined,
-        };
-    }, [apiConfig]);
+        } : null;
+
+        // 识图这份只认 OpenAI 兼容格式（项目里别的识图场景也是这么用的）
+        const visionNode: VisualApi | null = vision
+            && (vision.apiType ?? 'openai') === 'openai'
+            && vision.apiKey && vision.model ? {
+            baseUrl: vision.baseUrl,
+            apiKey: vision.apiKey,
+            model: vision.model,
+            extraBody: { temperature: 0, max_tokens: 200 },
+        } : null;
+
+        const first = visualSource === 'video' ? (videoNode || visionNode) : (visionNode || videoNode);
+        const second = visualSource === 'video' ? visionNode : videoNode;
+        if (!first) return null;
+
+        // 两边其实是同一家同一模型（用户把识图也指向了视频模型），就别重复请求
+        const same = !!videoNode && !!visionNode
+            && videoNode.baseUrl.replace(/\/+$/, '').toLowerCase() === visionNode.baseUrl.replace(/\/+$/, '').toLowerCase()
+            && videoNode.model === visionNode.model;
+        const fallback = second && !same ? second : undefined;
+
+        return { ...first, fallback };
+    }, [apiConfig, visualSource]);
 
     useEffect(() => {
         const tr = trRef.current!;
@@ -200,8 +247,12 @@ const WatchRoomApp: React.FC = () => {
         vis.onBlocked = reason => { setVisNote(reason); setParsing(null); };
         vis.onFallback = why => setVisNote(why === 'band'
             ? '整帧过不了内容审核，这一部只读字幕、不看画面'
-            : '画面描述改用识图模型了');
-        return () => { tr.stop(); vis.dispose(); };
+            : '这条通道吃不下，换成备用模型了');
+        return () => {
+            tr.stop();
+            vis.dispose();
+            if (seekTimerRef.current) window.clearTimeout(seekTimerRef.current);
+        };
     }, []);
 
     // 画面提示自己消失，别一直挂着
@@ -270,6 +321,12 @@ const WatchRoomApp: React.FC = () => {
         setWatcherId(id);
         setErr('');
         try { localStorage.setItem(WATCHER_KEY, JSON.stringify({ id, base: activeCharacterId })); } catch { /* 存不下就只在本次生效 */ }
+    };
+
+    const pickVisualSource = (s: VisualSource) => {
+        setVisualSource(s);
+        setVisualOpen(false);
+        try { localStorage.setItem(VISUAL_SRC_KEY, s); } catch { /* 存不下就只在本次生效 */ }
     };
 
     useEffect(() => {
@@ -474,7 +531,23 @@ const WatchRoomApp: React.FC = () => {
         setInput('');
         setBusy(true);
         setErr('');
-        const at = videoRef.current?.currentTime || 0;
+        const v = videoRef.current;
+        const at = v?.currentTime || 0;
+
+        // 从暂停态发出去的消息，问的就是暂停那一刻。这时候画面和字幕天然对齐，
+        // 不需要再去猜「他打字这会儿又演到哪了」。
+        const pausedAt = v?.paused ? pauseAtRef.current : null;
+        const fromPause = pausedAt !== null && !!v && Math.abs(pausedAt - at) < 1.5;
+        let shot: PausedShot | null = null;
+        if (fromPause && v && visualApi) {
+            // 暂停时已经预取过，这里多半是同步命中；没命中就等它一次
+            try {
+                shot = visRef.current?.frozen(at)
+                    || await visRef.current?.freeze(v, at, visualApi)
+                    || null;
+            } catch { shot = null; }
+        }
+        resumeAfterRef.current = fromPause;
 
         try {
             const meta = { watch: { title: title || '未命名影片', at } };
@@ -488,29 +561,41 @@ const WatchRoomApp: React.FC = () => {
             setMsgs(prev => [...prev, userMsg]);
 
             const api = resolveDialogueApi(apiConfig, char as any);
-            // 台词只有一个来源：画面下方烧进去的字幕，靠抽帧看图抄下来。
-            // 语音识别在配乐、环境音、方言下会整段幻觉（"算。说说说。那心"这种），
-            // 之前按「谁长用谁」反而让乱码顶掉了真字幕，所以她念的全是识别器的胡话。
-            const subText = visRef.current?.subsAround(at) || '';
+            // 台词只有一个来源：画面下方烧进去的字幕。
+            // 暂停时这一帧是当场读的（更准），没暂停就退回时间轴。
+            const frameSub = shot?.sub || '';
+            const windowRaw = visRef.current?.subsLines(at, 60, 3, 6) || '';
+            // 定格那一句已经从画面里读到了，时间轴上会重复一遍，去掉
+            const windowSub = frameSub
+                ? windowRaw.split('\n').filter(l => !l.trim().endsWith(frameSub)).join('\n')
+                : windowRaw;
             const heardRaw = trRef.current?.around(at) || '';
-            const visualText = visRef.current?.recentDesc(at, 3) || '';
-            // 整段都没读到字幕时，才把识别结果当「旁听」给出，并且明说不可信
-            const heardText = !subText ? heardRaw : '';
+            const visualText = shot?.desc || visRef.current?.recentDesc(at, 2) || '';
+            const heardText = !frameSub && !windowRaw ? heardRaw : '';
+
             const lines: string[] = [
-                `【观影场景】你正和${userProfile.name}一起在观影室看《${title || '一部影片'}》，现在播放到 ${fmtTime(at)}。`,
+                `【观影场景】你正和${userProfile.name}一起在观影室看《${title || '一部影片'}》，画面停在 ${fmtTime(at)}。`,
             ];
-            if (visualText) lines.push(`【画面】${visualText}`);
-            if (subText) lines.push(`【台词】${subText}`);
-            else if (heardText) {
+            if (shot) {
+                lines.push(`【定格画面 ${fmtTime(at)}】${shot.desc || '这一帧没看清'}`);
+                lines.push(`【这一帧的字幕】${frameSub || '这一帧没有字幕'}`);
+            } else if (visualText) {
+                lines.push(`【画面】${visualText}`);
+            }
+            if (windowSub) {
+                lines.push(`【暂停前刚演过的】（方括号是播放位置，不是你被问的那一刻）\n${windowSub}`);
+            }
+            if (!shot && !windowSub && heardText) {
                 lines.push(`【旁听】这一段没读到字幕，只听见些模糊的声音：「${heardText}」。`
                     + `识别器在环境音下经常听岔，这只是背景，不要当成原话复述。`);
             }
-            if (!visualText && !subText) {
+            if (!shot && !windowSub && !heardText) {
                 lines.push('这一段没看清也没读到字幕，别硬猜剧情，可以问对方刚才演了什么。');
             }
-            lines.push('你对片子的了解只有两处：画面（含画面下方烧的字幕）和你此刻看到的那几帧。'
-                + '台词就是字幕原文，不是你听来的；字幕没读到的段落就是没读到，不要靠猜补全。'
-                + '被问起时如实说是看到的就行。');
+            lines.push('你对片子的了解只有三处：此刻定格的那一帧、画面下方烧进去的字幕、以及你听见的声音。'
+                + '【定格画面】就是对方按下暂停、想跟你说的那一刻；【暂停前刚演过的】是停下之前那几十秒，'
+                + '用来接上文，不要当成正在发生的事。'
+                + '台词只认字幕原文，听来的只作背景；没读到就是没读到，不要靠猜补全。');
             lines.push('聊天要自然，像坐在旁边小声说话；不要主动复述剧情简介，也不要把画面描述原样念出来，'
                 + '但对方问起刚才说了什么，就照字幕转述。');
             const scene = lines.join('\n');
@@ -557,8 +642,13 @@ const WatchRoomApp: React.FC = () => {
             setInput(text);
         } finally {
             setBusy(false);
+            // 从暂停态发出去的那一轮，说完自动接着播（设置里可以关掉）
+            if (resumeAfterRef.current) {
+                resumeAfterRef.current = false;
+                void videoRef.current?.play().catch(() => { /* 用户自己又按了暂停 */ });
+            }
         }
-    }, [input, char, busy, apiConfig, userProfile, title, msgs]);
+    }, [input, char, busy, apiConfig, userProfile, title, msgs, visualApi]);
 
     const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -611,12 +701,34 @@ const WatchRoomApp: React.FC = () => {
                             onPlay={() => {
                                 const v = videoRef.current;
                                 const tr = trRef.current;
+                                // 又播起来了，刚才定格的帧不再代表「当下」
+                                pauseAtRef.current = null;
                                 if (!v || !tr) return;
                                 if (asrKey) tr.attach(v, asrKey);
                             }}
+                            onPause={() => {
+                                const v = videoRef.current;
+                                // 播完自动停的，不是用户要说话，不抓
+                                if (!v || v.ended) { pauseAtRef.current = null; return; }
+                                pauseAtRef.current = v.currentTime;
+                                // 暂停瞬间就开始识别，不等他打完字——多半几十秒，早回来了
+                                if (visualApi) void visRef.current?.freeze(v, v.currentTime, visualApi);
+                            }}
                             onSeeked={() => {
                                 const v = videoRef.current;
-                                if (v) trRef.current?.resetCursor(v.currentTime);
+                                if (!v) return;
+                                trRef.current?.resetCursor(v.currentTime);
+                                // 暂停着拖进度条：定格点跟着走，否则问的还是上一处的画面。
+                                // 拖的时候 seeked 会连着触发，等手停下来再抓。
+                                if (v.paused && !v.ended) {
+                                    pauseAtRef.current = v.currentTime;
+                                    if (seekTimerRef.current) window.clearTimeout(seekTimerRef.current);
+                                    seekTimerRef.current = window.setTimeout(() => {
+                                        const vv = videoRef.current;
+                                        if (!vv || !vv.paused || vv.ended) return;
+                                        if (visualApi) void visRef.current?.freeze(vv, vv.currentTime, visualApi);
+                                    }, 500);
+                                }
                             }}
                             style={{ width: '100%', height: '100%', objectFit: 'contain', background: '#000' }}
                         />
@@ -831,6 +943,17 @@ const WatchRoomApp: React.FC = () => {
                                 {!asrKey ? '没接语音识别' : asrMode === 'off' ? '抓不到播放声音' : `已听 ${fmtTime(heard)}`}
                                 {seen > 0 ? ` · 已看 ${fmtTime(seen)}` : ''}
                             </div>
+                            <button
+                                onClick={() => setVisualOpen(true)}
+                                aria-label="切换画面理解通道"
+                                style={{
+                                    marginTop: 1, padding: 0, border: 'none', background: 'none',
+                                    color: '#5f5d58', fontSize: 9, fontFamily: 'inherit', cursor: 'pointer',
+                                    lineHeight: 1.5, textAlign: 'left',
+                                }}
+                            >
+                                画面：{visualSource === 'vision' ? '识图接口' : '同行视频模型'}
+                            </button>
                             {visNote && (
                                 <div style={{ fontSize: 9.5, color: '#c9a06a', lineHeight: 1.45, marginTop: 2 }}>
                                     {visNote}
@@ -946,6 +1069,69 @@ const WatchRoomApp: React.FC = () => {
                                 onClick={() => setWatcherOpen(false)}
                             >
                                 取消
+                            </button>
+                        </div>
+                    </div>
+                )}
+
+                {/* 画面理解用哪条通道 */}
+                {visualOpen && (
+                    <div style={dialogStyle} onClick={() => setVisualOpen(false)}>
+                        <div
+                            style={{ ...cardStyle, width: 'min(380px, 92%)' }}
+                            onClick={e => e.stopPropagation()}
+                        >
+                            <div style={{ fontSize: 13.5, fontWeight: 700 }}>看画面走哪条通道</div>
+                            <div style={{ fontSize: 11, color: '#8a8880', marginTop: 5, lineHeight: 1.6 }}>
+                                两条互为备用，这里只决定谁先上。模型和 Key 都是实时取设置里的配置——
+                                在「同行」或设置里换了模型，下一帧就跟着变，不用重开。
+                            </div>
+                            <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                {([
+                                    {
+                                        id: 'vision' as const,
+                                        title: '识图接口优先',
+                                        desc: '中转站的识图模型。审核松、认得中文，读画面下方那行字幕更稳。',
+                                    },
+                                    {
+                                        id: 'video' as const,
+                                        title: '同行视频模型优先',
+                                        desc: '用「同行」里配的视频理解模型。识图留作被审核挡住时的备用。',
+                                    },
+                                ]).map(o => {
+                                    const active = visualSource === o.id;
+                                    return (
+                                        <button
+                                            key={o.id}
+                                            onClick={() => pickVisualSource(o.id)}
+                                            aria-label={`画面理解走${o.title}`}
+                                            style={{
+                                                textAlign: 'left', padding: '9px 11px', borderRadius: 10,
+                                                cursor: 'pointer', fontFamily: 'inherit',
+                                                background: active ? 'rgba(43,107,82,.22)' : 'rgba(255,255,255,.045)',
+                                                border: `1px solid ${active ? 'rgba(79,154,118,.45)' : 'rgba(255,255,255,.06)'}`,
+                                                color: '#e8e6e1',
+                                            }}
+                                        >
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600 }}>
+                                                {o.title}
+                                                {active && <Check size={13} weight="bold" color="#6fbf95" />}
+                                            </div>
+                                            <div style={{ fontSize: 10.5, color: '#8a8880', marginTop: 3, lineHeight: 1.5 }}>
+                                                {o.desc}
+                                            </div>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <div style={{ fontSize: 10, color: '#5f5d58', marginTop: 10, lineHeight: 1.55 }}>
+                                暂停时说一句话，她看到的就是你按暂停的那一帧。回复完会自动接着播。
+                            </div>
+                            <button
+                                style={{ ...btnGhost, flex: 'none', width: '100%', marginTop: 12 }}
+                                onClick={() => setVisualOpen(false)}
+                            >
+                                收起
                             </button>
                         </div>
                     </div>

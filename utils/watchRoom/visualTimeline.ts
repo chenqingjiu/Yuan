@@ -45,6 +45,9 @@ const BAND_ONLY_PROMPT = `这是影视作品画面下方区域的放大图，专
 
 不要解释，不要补字。`;
 
+/** 暂停定格那一帧的识别结果。desc 是画面，sub 是这一帧的字幕。 */
+export type PausedShot = { at: number; desc: string; sub: string };
+
 export type VisualApi = {
     baseUrl: string;
     apiKey: string;
@@ -99,6 +102,8 @@ export class VisualTimeline {
 
     private video: HTMLVideoElement | null = null;
     private canvas: HTMLCanvasElement | null = null;
+    /** 定格帧单独一张画布：时间轴那边随时在改自己的尺寸，别互相踩 */
+    private liveCanvas: HTMLCanvasElement | null = null;
     private stopped = false;
     private inflight = 0;
     private done = 0;
@@ -114,6 +119,9 @@ export class VisualTimeline {
     private twoImages = true;
     /** 在途请求，退出观影室时一起掐掉，免得关掉页面还在往回打 422 */
     private aborts = new Set<AbortController>();
+    /** 暂停定格的识别结果，按整秒缓存：同一个画面连问几句只花一次钱 */
+    private frozenCache = new Map<number, PausedShot>();
+    private frozenPending = new Map<number, Promise<PausedShot | null>>();
 
     /** 这条时间轴是不是已经彻底停工（审核拦截） */
     get blocked(): boolean {
@@ -168,6 +176,8 @@ export class VisualTimeline {
         this.useFallback = false;
         this.subOnly = false;
         this.visualOff = false;
+        this.frozenCache.clear();
+        this.frozenPending.clear();
         this.abortAll();
     }
 
@@ -259,6 +269,33 @@ export class VisualTimeline {
             kept.push(s);
         }
         return kept.slice(-limit).join(' / ');
+    }
+
+    /**
+     * 带时间码的字幕行，给「此刻前后」那段上下文用。
+     * 没有时间码，她看到的就是一堆话；有了才知道哪句是刚说的、哪句是三分钟前的。
+     */
+    subsLines(at: number, back = 60, ahead = 3, limit = 6): string {
+        const hits = this.lines.filter(l => l.sub && l.end >= at - back && l.start <= at + ahead);
+        // 同一句常横跨两三帧，按开头重合度合并，留信息更全的那条
+        const kept: TimelineLine[] = [];
+        for (const l of hits) {
+            const prev = kept[kept.length - 1];
+            const cur = l.sub!;
+            if (prev?.sub) {
+                if (prev.sub === cur) continue;
+                let i = 0;
+                while (i < prev.sub.length && i < cur.length && prev.sub[i] === cur[i]) i++;
+                if (i / Math.min(prev.sub.length, cur.length) >= 0.5) {
+                    if (cur.length > prev.sub.length) kept[kept.length - 1] = l;
+                    continue;
+                }
+            }
+            kept.push(l);
+        }
+        return kept.slice(-limit)
+            .map(l => `[${fmt(l.start)}-${fmt(l.end)}] ${l.sub}`)
+            .join('\n');
     }
 
     /** 最近几条画面描述，够交代「现在在哪、在干什么」就行。 */
@@ -384,6 +421,36 @@ export class VisualTimeline {
     ): Promise<'ok' | 'sensitive' | 'error'> {
         if (this.visualOff) return 'error';
 
+        const r = await this.resolveOnce(api, frames, at, true);
+        if (r.kind === 'ok') {
+            this.commit(r.text, at, step, gen);
+            return 'ok';
+        }
+        // 网络错、超时，不值得为它把整部片子判死
+        if (r.kind === 'error') return 'error';
+
+        // 两条通道都嫌整帧敏感。审核是确定性的，不是偶发，所以第一次就停
+        // —— 不然一整部片子会被拒上千次。
+        if (!this.visualOff) {
+            this.visualOff = true;
+            this.onBlocked?.('这一部的画面被内容审核挡得死死的，只能先当没看见');
+        }
+        return 'sensitive';
+    }
+
+    /**
+     * 走一遍通道链，拿一段描述文本，不写时间轴。
+     *
+     * 顺序：主通道 → 主通道被审核挡过就固定走备用 → 两条都不收整帧就退成
+     * 「只发字幕带」。字幕带是黑底白字，几乎不会触发审核，而台词恰恰是
+     * 用户最在意的部分。
+     */
+    private async resolveOnce(
+        api: VisualApi,
+        frames: { full: string; band: string | null },
+        at: number,
+        bandFallback: boolean,
+    ): Promise<{ kind: 'ok'; text: string } | { kind: 'sensitive' | 'error' }> {
         // 已经被审核挡过的，直接走备用，不再先失败一次
         const first = this.useFallback && api.fallback ? api.fallback : api;
         const queue: VisualApi[] = [first];
@@ -392,14 +459,11 @@ export class VisualTimeline {
         for (let i = 0; i < queue.length; i++) {
             const target = queue[i];
             const r = await this.ask(target, frames, at);
-            if (r.ok) {
-                this.commit(r.text, at, step, gen);
-                return 'ok';
-            }
-            // 网络错误、超时不值得换通道重试，留给下一帧
+            if (r.ok) return { kind: 'ok', text: r.text };
+            // 网络错误、超时不值得换通道重试，留给下一次
             if (!r.sensitive) {
                 if (r.message) this.onError?.(r.message);
-                return 'error';
+                return { kind: 'error' };
             }
             // 主通道被内容审核挡住：以后固定走备用
             if (i === 0 && target === api && api.fallback) {
@@ -410,26 +474,87 @@ export class VisualTimeline {
             break;
         }
 
-        // 两条通道都嫌整帧敏感 —— 但字幕带是黑底白字，几乎不会触发审核。
-        // 退成「只看字幕带」，画面没了，至少台词还在，这恰恰是用户最在意的。
-        if (!this.subOnly && frames.band) {
+        if (bandFallback && !this.subOnly && frames.band) {
             this.subOnly = true;
             this.onFallback?.('band');
             const target = this.useFallback && api.fallback ? api.fallback : api;
             const r = await this.ask(target, frames, at);
-            if (r.ok) {
-                this.commit(r.text, at, step, gen);
-                return 'ok';
-            }
+            if (r.ok) return { kind: 'ok', text: r.text };
             if (!r.sensitive && r.message) this.onError?.(r.message);
+            return r.sensitive ? { kind: 'sensitive' } : { kind: 'error' };
         }
+        return { kind: 'sensitive' };
+    }
 
-        // 审核是确定性的，不是偶发，所以第一次就停 —— 不然一整部片子会被拒上千次。
-        if (!this.visualOff) {
-            this.visualOff = true;
-            this.onBlocked?.('这一部的画面被内容审核挡得死死的，只能先当没看见');
+    /**
+     * 暂停定格：直接从「正在看的那个 video」取画面，抓整帧 + 字幕带，读一次。
+     *
+     * 不走隐藏的 seek 元素，也不用等 seek —— 画面已经停在那儿了，drawImage
+     * 拿到的就是最后一帧，静止、无运动模糊，字幕比边播边抽清楚得多。
+     */
+    async freeze(v: HTMLVideoElement, at: number, api: VisualApi): Promise<PausedShot | null> {
+        const key = Math.round(at);
+        const hit = this.frozenCache.get(key);
+        if (hit) return hit;
+        const running = this.frozenPending.get(key);
+        if (running) return running;
+
+        const job = (async (): Promise<PausedShot | null> => {
+            const frames = await this.grabLive(v);
+            if (!frames) return null;
+            // 定格帧不参与整片熔断：这是用户主动问的这一刻，值得单独再试一次
+            const r = await this.resolveOnce(api, frames, at, true);
+            if (r.kind !== 'ok') return null;
+            const shot = parseShot(r.text);
+            const out: PausedShot = { at, desc: shot.desc, sub: shot.sub };
+            this.frozenCache.set(key, out);
+            return out;
+        })().finally(() => { this.frozenPending.delete(key); });
+
+        this.frozenPending.set(key, job);
+        return job;
+    }
+
+    /** 已经读过的那一帧，同步取。发送时先看这个，命中的话不用等。 */
+    frozen(at: number): PausedShot | null {
+        return this.frozenCache.get(Math.round(at)) || null;
+    }
+
+    /**
+     * 从正在播放的元素上直接抓一帧：整帧 1280 宽（字要看清），外加底部一条字幕带。
+     * 比时间轴的 640 宽一档——暂停时不用考虑抽帧开销，一张图只换一次准确率。
+     */
+    private async grabLive(v: HTMLVideoElement): Promise<{ full: string; band: string | null } | null> {
+        try {
+            const vw = v.videoWidth;
+            const vh = v.videoHeight;
+            if (!vw || !vh) return null;
+            const c = this.liveCanvas || (this.liveCanvas = document.createElement('canvas'));
+            const ctx = c.getContext('2d');
+            if (!ctx) return null;
+
+            const w = Math.min(1280, Math.max(FRAME_WIDTH, vw));
+            const h = Math.max(2, Math.round(w * vh / vw));
+            c.width = w;
+            c.height = h;
+            ctx.drawImage(v, 0, 0, w, h);
+            const full = await this.toDataUrl(c);
+            if (!full) return null;
+
+            const top = Math.round(vh * BAND_TOP);
+            const bandH = vh - top;
+            if (bandH < 8) return { full, band: null };
+            const scale = Math.min(1, 1100 / vw, 420 / bandH);
+            const bw = Math.max(2, Math.round(vw * scale));
+            const bh = Math.max(2, Math.round(bandH * scale));
+            c.width = bw;
+            c.height = bh;
+            ctx.drawImage(v, 0, top, vw, bandH, 0, 0, bw, bh);
+            const band = await this.toDataUrl(c);
+            return { full, band };
+        } catch {
+            return null;
         }
-        return 'sensitive';
     }
 
     private commit(text: string, at: number, step: number, gen: number) {
