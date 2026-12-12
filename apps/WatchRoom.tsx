@@ -29,8 +29,9 @@ import TokenImg from '../components/os/TokenImg';
 import type { CharacterProfile, Message } from '../types';
 import { CaretLeft, FilmSlate, UploadSimple, Trash, Play, CheckCircle, Check } from '@phosphor-icons/react';
 
-/** 开播前先解析这么多秒，剩下的在后台慢慢补。 */
-const PRIME_SECONDS = 120;
+/** 开播前先解析这么多秒，剩下的在后台慢慢补。
+ *  3 秒一帧、每帧三四秒，开播十几秒内就能让「已看」动起来。 */
+const PRIME_SECONDS = 45;
 
 /** 上次在观影室里选的是谁。绑定当时的主角色：主界面换了人，这里跟着换。 */
 const WATCHER_KEY = 'sully.watchroom.watcher.v1';
@@ -486,14 +487,25 @@ const WatchRoomApp: React.FC = () => {
 
             const api = resolveDialogueApi(apiConfig, char as any);
             const heardText = trRef.current?.around(at) || '';
-            const visualText = visRef.current?.around(at) || '';
+            // 硬字幕是看图读下来的，语音识别不通时它就是唯一的台词来源
+            const subText = visRef.current?.subsAround(at) || '';
+            // 谁给的信息多就用谁：语音更准，字幕更全
+            const lineText = heardText.length >= subText.length ? heardText : subText;
+            const visualText = visRef.current?.recentDesc(at, 3) || '';
             const lines: string[] = [
                 `【观影场景】你正和${userProfile.name}一起在观影室看《${title || '一部影片'}》，现在播放到 ${fmtTime(at)}。`,
             ];
             if (visualText) lines.push(`【画面】${visualText}`);
-            if (heardText) lines.push(`【台词】${heardText}`);
-            if (!visualText && !heardText) lines.push('这一段还没听清也没看清，别硬猜剧情。');
-            lines.push('聊天要自然，像坐在旁边小声说话，不要复述剧情简介，也不要把画面描述原样念出来。');
+            if (lineText) lines.push(`【台词】${lineText}`);
+            if (!visualText && !lineText) {
+                lines.push('这一段还没听清也没看清，别硬猜剧情，可以问对方刚才演了什么。');
+            } else if (!lineText) {
+                lines.push('这一段的对白还没拿到，先只根据画面说，别编台词。');
+            }
+            lines.push('你对片子的了解来自两处：能看见画面（包括画面下方烧进去的字幕），也能听见声音。'
+                + '被问起时如实说是看到的就行。');
+            lines.push('聊天要自然，像坐在旁边小声说话；不要主动复述剧情简介，也不要把画面描述原样念出来，'
+                + '但对方问起刚才说了什么，就照实转述。');
             const scene = lines.join('\n');
 
             const history = [...msgs.slice(-12), userMsg]

@@ -9,13 +9,23 @@
  */
 import type { TimelineLine } from './types';
 
-const FRAME_WIDTH = 480;
+// 硬字幕在 480px 宽下笔画会糊成一团，抬到 640 让字能认
+const FRAME_WIDTH = 640;
 const MAX_INFLIGHT = 4;
-export const FRAME_STEP = 5;
+/** 抽帧间隔。硬字幕一屏只停两三秒，隔太久会整句漏掉。 */
+export const FRAME_STEP = 3;
 
-const PROMPT = `这是影视作品中的一帧。用不超过 26 个汉字描述画面：在什么地方、有几个人、谁在做什么、穿着或手里拿着什么。
-如果画面里有字幕，只当没看见，绝对不要复述字幕上的字。
-只输出描述本身，不要「这张图显示」「画面中」这类开头。`;
+/**
+ * 硬字幕是没办法从视频里抠出来的，只能靠看图把字读下来。
+ * 所以这里明确要求它顺带抄字幕——之前写「只当没看见」是为了不和语音识别打架，
+ * 结果在没有语音识别的机器上就成了完全听不到台词。
+ */
+const PROMPT = `这是影视作品中的一帧。请输出两行，不要多余的话：
+
+画面：不超过 24 个汉字，说清在什么地方、有几个人、谁在做什么、穿什么或拿什么。
+字幕：如果画面下方有字幕（包括台词字幕、旁白、花字），原样抄下那一行字；没有就写「无」。
+
+画面描述不要复述字幕内容；字幕那行也不要加引号或解释。`;
 
 export type VisualApi = {
     baseUrl: string;
@@ -37,6 +47,23 @@ const fmt = (s: number) => {
     const sec = Math.floor(s % 60);
     return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
 };
+
+/** 解析模型输出的两行。它偶尔不按格式来，那就整段当画面描述。 */
+function parseShot(raw: string): { desc: string; sub: string } {
+    const text = String(raw || '').replace(/\r/g, '');
+    const pick = (label: string) => {
+        const m = text.match(new RegExp(`${label}[：:]\\s*([^\\n]*)`));
+        return (m?.[1] || '').trim();
+    };
+    let desc = pick('画面');
+    let sub = pick('字幕');
+    const clean = (v: string) => v.replace(/^["「『]|["」』]$/g, '').trim();
+    desc = clean(desc);
+    sub = clean(sub);
+    if (/^(无|没有|none|n\/?a|-{1,2}|（无）|\(无\)|暂无)$/i.test(sub)) sub = '';
+    if (!desc && !sub) desc = text.replace(/\s+/g, ' ').trim();
+    return { desc: desc.slice(0, 70), sub: sub.slice(0, 90) };
+}
 
 export class VisualTimeline {
     lines: TimelineLine[] = [];
@@ -181,6 +208,31 @@ export class VisualTimeline {
             .join(' / ');
     }
 
+    /**
+     * 取画面下方读到的字幕。硬字幕只能靠看图，所以这也是台词的一条来源。
+     * 相邻几帧常常是同一句，去个重；只取最近几条，别把一分钟的字幕全塞进上下文。
+     */
+    subsAround(at: number, back = 75, ahead = 5, limit = 8): string {
+        const seen = new Set<string>();
+        const out: string[] = [];
+        const hits = this.lines.filter(l => l.sub && l.end >= at - back && l.start <= at + ahead);
+        for (const l of hits.slice(-limit)) {
+            if (seen.has(l.sub!)) continue;
+            seen.add(l.sub!);
+            out.push(l.sub!);
+        }
+        return out.join(' ');
+    }
+
+    /** 最近几条画面描述，够交代「现在在哪、在干什么」就行。 */
+    recentDesc(at: number, limit = 3): string {
+        return this.lines
+            .filter(l => l.text && l.start <= at + 5 && l.end >= at - 30)
+            .slice(-limit)
+            .map(l => l.text)
+            .join(' / ');
+    }
+
     get parsedUntil(): number {
         return this.lines.length ? Math.max(...this.lines.map(l => l.end)) : 0;
     }
@@ -257,7 +309,7 @@ export class VisualTimeline {
                 reader.onload = () => resolve(String(reader.result || ''));
                 reader.onerror = () => resolve(null);
                 reader.readAsDataURL(blob);
-            }, 'image/jpeg', 0.7);
+            }, 'image/jpeg', 0.82);
         });
     }
 
@@ -280,11 +332,13 @@ export class VisualTimeline {
             const r = await this.ask(target, image, at);
             if (r.ok) {
                 if (gen !== this.gen) return 'ok';
+                const shot = parseShot(r.text);
                 const line: TimelineLine = {
                     start: at,
                     end: at + step,
-                    text: r.text.replace(/^["「『]|["」』]$/g, '').slice(0, 60),
+                    text: (shot.desc || shot.sub).slice(0, 60),
                 };
+                if (shot.sub) line.sub = shot.sub.slice(0, 80);
                 this.lines.push(line);
                 this.lines.sort((a, b) => a.start - b.start);
                 this.onLine?.(line);
