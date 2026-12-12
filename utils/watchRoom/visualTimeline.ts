@@ -94,8 +94,8 @@ export class VisualTimeline {
     onError?: (message: string) => void;
     /** 画面彻底看不了时通知一次（内容审核），界面据此把状态改成「只听声音」 */
     onBlocked?: (reason: string) => void;
-    /** 主通道被审核挡下、改走备用通道时通知一次，让用户知道换模型了 */
-    onFallback?: () => void;
+    /** 通道降级：'model' 换备用模型，'band' 整帧过不了审、只剩字幕带 */
+    onFallback?: (why: 'model' | 'band') => void;
 
     private video: HTMLVideoElement | null = null;
     private canvas: HTMLCanvasElement | null = null;
@@ -404,7 +404,7 @@ export class VisualTimeline {
             // 主通道被内容审核挡住：以后固定走备用
             if (i === 0 && target === api && api.fallback) {
                 this.useFallback = true;
-                this.onFallback?.();
+                this.onFallback?.('model');
                 continue;
             }
             break;
@@ -414,7 +414,7 @@ export class VisualTimeline {
         // 退成「只看字幕带」，画面没了，至少台词还在，这恰恰是用户最在意的。
         if (!this.subOnly && frames.band) {
             this.subOnly = true;
-            this.onFallback?.();
+            this.onFallback?.('band');
             const target = this.useFallback && api.fallback ? api.fallback : api;
             const r = await this.ask(target, frames, at);
             if (r.ok) {

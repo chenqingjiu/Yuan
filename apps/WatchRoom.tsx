@@ -198,7 +198,9 @@ const WatchRoomApp: React.FC = () => {
         // 画面这层是「有更好、没有也能聊」，出错只在状态行提一句，不往聊天区塞红字
         vis.onError = m => setVisNote(m);
         vis.onBlocked = reason => { setVisNote(reason); setParsing(null); };
-        vis.onFallback = () => setVisNote('画面描述改用识图模型了');
+        vis.onFallback = why => setVisNote(why === 'band'
+            ? '整帧过不了内容审核，这一部只读字幕、不看画面'
+            : '画面描述改用识图模型了');
         return () => { tr.stop(); vis.dispose(); };
     }, []);
 
