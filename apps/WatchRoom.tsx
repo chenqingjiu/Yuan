@@ -30,7 +30,7 @@ import type { CharacterProfile, Message } from '../types';
 import { CaretLeft, FilmSlate, UploadSimple, Trash, Play, CheckCircle, Check } from '@phosphor-icons/react';
 
 /** 开播前先解析这么多秒，剩下的在后台慢慢补。
- *  3 秒一帧、每帧三四秒，开播十几秒内就能让「已看」动起来。 */
+ *  2.5 秒一帧、每帧两张图，开播十几秒内就能让「已看」动起来。 */
 const PRIME_SECONDS = 45;
 
 /** 上次在观影室里选的是谁。绑定当时的主角色：主界面换了人，这里跟着换。 */
@@ -375,8 +375,8 @@ const WatchRoomApp: React.FC = () => {
         setAsrMode('idle');
         setParsing(null);
 
+        trRef.current?.stop();
         trRef.current?.clear();
-        trRef.current?.resetCursor(0);
         visRef.current?.clear();
         visRef.current?.dispose();
 
@@ -434,8 +434,8 @@ const WatchRoomApp: React.FC = () => {
         setResumeAt(null);
         setMismatch('');
         curRef.current = null;
+        trRef.current?.stop();
         trRef.current?.clear();
-        trRef.current?.resetCursor(0);
         visRef.current?.stop();
         visRef.current?.dispose();
         visRef.current?.clear();
@@ -486,26 +486,31 @@ const WatchRoomApp: React.FC = () => {
             setMsgs(prev => [...prev, userMsg]);
 
             const api = resolveDialogueApi(apiConfig, char as any);
-            const heardText = trRef.current?.around(at) || '';
-            // 硬字幕是看图读下来的，语音识别不通时它就是唯一的台词来源
+            // 台词只有一个来源：画面下方烧进去的字幕，靠抽帧看图抄下来。
+            // 语音识别在配乐、环境音、方言下会整段幻觉（"算。说说说。那心"这种），
+            // 之前按「谁长用谁」反而让乱码顶掉了真字幕，所以她念的全是识别器的胡话。
             const subText = visRef.current?.subsAround(at) || '';
-            // 谁给的信息多就用谁：语音更准，字幕更全
-            const lineText = heardText.length >= subText.length ? heardText : subText;
+            const heardRaw = trRef.current?.around(at) || '';
             const visualText = visRef.current?.recentDesc(at, 3) || '';
+            // 整段都没读到字幕时，才把识别结果当「旁听」给出，并且明说不可信
+            const heardText = !subText ? heardRaw : '';
             const lines: string[] = [
                 `【观影场景】你正和${userProfile.name}一起在观影室看《${title || '一部影片'}》，现在播放到 ${fmtTime(at)}。`,
             ];
             if (visualText) lines.push(`【画面】${visualText}`);
-            if (lineText) lines.push(`【台词】${lineText}`);
-            if (!visualText && !lineText) {
-                lines.push('这一段还没听清也没看清，别硬猜剧情，可以问对方刚才演了什么。');
-            } else if (!lineText) {
-                lines.push('这一段的对白还没拿到，先只根据画面说，别编台词。');
+            if (subText) lines.push(`【台词】${subText}`);
+            else if (heardText) {
+                lines.push(`【旁听】这一段没读到字幕，只听见些模糊的声音：「${heardText}」。`
+                    + `识别器在环境音下经常听岔，这只是背景，不要当成原话复述。`);
             }
-            lines.push('你对片子的了解来自两处：能看见画面（包括画面下方烧进去的字幕），也能听见声音。'
+            if (!visualText && !subText) {
+                lines.push('这一段没看清也没读到字幕，别硬猜剧情，可以问对方刚才演了什么。');
+            }
+            lines.push('你对片子的了解只有两处：画面（含画面下方烧的字幕）和你此刻看到的那几帧。'
+                + '台词就是字幕原文，不是你听来的；字幕没读到的段落就是没读到，不要靠猜补全。'
                 + '被问起时如实说是看到的就行。');
             lines.push('聊天要自然，像坐在旁边小声说话；不要主动复述剧情简介，也不要把画面描述原样念出来，'
-                + '但对方问起刚才说了什么，就照实转述。');
+                + '但对方问起刚才说了什么，就照字幕转述。');
             const scene = lines.join('\n');
 
             const history = [...msgs.slice(-12), userMsg]

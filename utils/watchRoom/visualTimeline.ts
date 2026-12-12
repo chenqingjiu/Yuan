@@ -12,20 +12,38 @@ import type { TimelineLine } from './types';
 // 硬字幕在 480px 宽下笔画会糊成一团，抬到 640 让字能认
 const FRAME_WIDTH = 640;
 const MAX_INFLIGHT = 4;
-/** 抽帧间隔。硬字幕一屏只停两三秒，隔太久会整句漏掉。 */
-export const FRAME_STEP = 3;
+/**
+ * 抽帧间隔。硬字幕一屏通常停 2～3 秒，3 秒一帧在实测里会漏掉三分之一。
+ * 2.5 秒是覆盖率和花费的折中：8 分钟片子约 192 帧、两毛多。
+ */
+export const FRAME_STEP = 2.5;
+
+/** 字幕带：只裁画面最下方这一截，按原始分辨率放大，专门给模型读字。 */
+const BAND_TOP = 0.72;
+const BAND_WIDTH = 880;
+/** 单张字幕带的高度上限，竖屏片源裁下来会很高，不压一下 token 太贵 */
+const BAND_MAX_H = 360;
 
 /**
  * 硬字幕是没办法从视频里抠出来的，只能靠看图把字读下来。
  * 所以这里明确要求它顺带抄字幕——之前写「只当没看见」是为了不和语音识别打架，
  * 结果在没有语音识别的机器上就成了完全听不到台词。
  */
-const PROMPT = `这是影视作品中的一帧。请输出两行，不要多余的话：
+const PROMPT = `这是影视作品中的一帧。第一张是整帧画面，第二张是同一帧画面下方的放大图，专门用来看字幕。
 
 画面：不超过 24 个汉字，说清在什么地方、有几个人、谁在做什么、穿什么或拿什么。
-字幕：如果画面下方有字幕（包括台词字幕、旁白、花字），原样抄下那一行字；没有就写「无」。
+字幕：把画面上「人物正在说的那句话」原样抄下来（通常在画面下方，也可能做成贴纸浮在中间）；一张台词都没有就写「无」。
 
-画面描述不要复述字幕内容；字幕那行也不要加引号或解释。`;
+这些不是字幕，绝对不要抄：平台水印、账号名（如「抖音号：xxx」）、App 按钮和标签、进度条、标题花字以外的界面文字。
+画面描述不要复述字幕内容；字幕那行原样抄，不加引号、不加解释、不要自己补字。`;
+
+/** 整帧过不了内容审核时退到这一档：只给字幕带，不做画面描述。 */
+const BAND_ONLY_PROMPT = `这是影视作品画面下方区域的放大图，专门用来看字幕。
+
+字幕：把图里的台词字原样抄下来；一个字都没有就写「无」。
+画面：一句话说这块区域能看出什么（谁的衣角、手、桌上的东西），看不出来就写「无」。
+
+不要解释，不要补字。`;
 
 export type VisualApi = {
     baseUrl: string;
@@ -58,9 +76,13 @@ function parseShot(raw: string): { desc: string; sub: string } {
     let desc = pick('画面');
     let sub = pick('字幕');
     const clean = (v: string) => v.replace(/^["「『]|["」』]$/g, '').trim();
+    const empty = (v: string) => /^(无|没有|none|n\/?a|-{1,2}|（无）|\(无\)|暂无)$/i.test(v);
     desc = clean(desc);
     sub = clean(sub);
-    if (/^(无|没有|none|n\/?a|-{1,2}|（无）|\(无\)|暂无)$/i.test(sub)) sub = '';
+    // 模型有时把两行挤成一行，画面描述会把「字幕：」一起吞进来
+    desc = desc.replace(/\s*字幕\s*[：:].*$/, '').trim();
+    if (empty(sub)) sub = '';
+    if (empty(desc)) desc = '';
     if (!desc && !sub) desc = text.replace(/\s+/g, ' ').trim();
     return { desc: desc.slice(0, 70), sub: sub.slice(0, 90) };
 }
@@ -85,7 +107,11 @@ export class VisualTimeline {
     private gen = 0;
     /** 主通道已被审核挡住，后续直接走备用，别每帧都白打一次 */
     private useFallback = false;
+    /** 整帧被审核挡住后，退成「只看字幕带」：画面没了，至少台词还在 */
+    private subOnly = false;
     private visualOff = false;
+    /** 有的中转不支持一条消息里放两张图，撞到一次就固定发单图 */
+    private twoImages = true;
     /** 在途请求，退出观影室时一起掐掉，免得关掉页面还在往回打 422 */
     private aborts = new Set<AbortController>();
 
@@ -140,6 +166,7 @@ export class VisualTimeline {
         this.gen++;
         // 换片重置：上一部被审核挡住不代表这一部也不行
         this.useFallback = false;
+        this.subOnly = false;
         this.visualOff = false;
         this.abortAll();
     }
@@ -213,15 +240,25 @@ export class VisualTimeline {
      * 相邻几帧常常是同一句，去个重；只取最近几条，别把一分钟的字幕全塞进上下文。
      */
     subsAround(at: number, back = 75, ahead = 5, limit = 8): string {
-        const seen = new Set<string>();
-        const out: string[] = [];
         const hits = this.lines.filter(l => l.sub && l.end >= at - back && l.start <= at + ahead);
-        for (const l of hits.slice(-limit)) {
-            if (seen.has(l.sub!)) continue;
-            seen.add(l.sub!);
-            out.push(l.sub!);
+        const subs = hits.map(l => l.sub!).filter(Boolean);
+        // 一句字幕常横跨两三帧，逐帧抄下来会重复。按「开头重合度」合并，
+        // 留信息更全的那条；否则她会对着同一句话念三遍。
+        const kept: string[] = [];
+        for (const s of subs) {
+            const prev = kept[kept.length - 1];
+            if (prev) {
+                if (prev === s) continue;
+                let i = 0;
+                while (i < prev.length && i < s.length && prev[i] === s[i]) i++;
+                if (i / Math.min(prev.length, s.length) >= 0.5) {
+                    if (s.length > prev.length) kept[kept.length - 1] = s;
+                    continue;
+                }
+            }
+            kept.push(s);
         }
-        return out.join(' ');
+        return kept.slice(-limit).join(' / ');
     }
 
     /** 最近几条画面描述，够交代「现在在哪、在干什么」就行。 */
@@ -282,20 +319,45 @@ export class VisualTimeline {
         });
     }
 
-    private async grab(v: HTMLVideoElement, t: number): Promise<string | null> {
+    /**
+     * 抽一帧，出两张图：
+     * - full：整帧缩到 640，用来看「在哪儿、在干嘛」
+     * - band：只裁画面最下方一截，按原分辨率出，用来看字幕
+     *
+     * 字幕之所以读不准，很大一部分原因是整帧缩到 640 时那行小字已经糊了。
+     * 单独裁一块出来不缩小，等于把字摆在模型眼前。
+     */
+    private async grab(
+        v: HTMLVideoElement,
+        t: number,
+    ): Promise<{ full: string; band: string | null } | null> {
         try {
             await this.seek(v, t);
             const c = this.canvas || (this.canvas = document.createElement('canvas'));
             const vw = v.videoWidth || 720;
             const vh = v.videoHeight || 1280;
+            const ctx = c.getContext('2d');
+            if (!ctx) return null;
+
             const w = FRAME_WIDTH;
             const h = Math.max(2, Math.round(w * vh / vw));
             c.width = w;
             c.height = h;
-            const ctx = c.getContext('2d');
-            if (!ctx) return null;
             ctx.drawImage(v, 0, 0, w, h);
-            return await this.toDataUrl(c);
+            const full = await this.toDataUrl(c);
+            if (!full) return null;
+
+            const top = Math.round(vh * BAND_TOP);
+            const bandH = vh - top;
+            if (bandH < 8) return { full, band: null };
+            const scale = Math.min(1, BAND_WIDTH / vw, BAND_MAX_H / bandH);
+            const bw = Math.max(2, Math.round(vw * scale));
+            const bh = Math.max(2, Math.round(bandH * scale));
+            c.width = bw;
+            c.height = bh;
+            ctx.drawImage(v, 0, top, vw, bandH, 0, 0, bw, bh);
+            const band = await this.toDataUrl(c);
+            return { full, band };
         } catch {
             return null;
         }
@@ -315,7 +377,7 @@ export class VisualTimeline {
 
     private async describe(
         api: VisualApi,
-        image: string,
+        frames: { full: string; band: string | null },
         at: number,
         step: number,
         gen: number,
@@ -329,24 +391,14 @@ export class VisualTimeline {
 
         for (let i = 0; i < queue.length; i++) {
             const target = queue[i];
-            const r = await this.ask(target, image, at);
+            const r = await this.ask(target, frames, at);
             if (r.ok) {
-                if (gen !== this.gen) return 'ok';
-                const shot = parseShot(r.text);
-                const line: TimelineLine = {
-                    start: at,
-                    end: at + step,
-                    text: (shot.desc || shot.sub).slice(0, 60),
-                };
-                if (shot.sub) line.sub = shot.sub.slice(0, 80);
-                this.lines.push(line);
-                this.lines.sort((a, b) => a.start - b.start);
-                this.onLine?.(line);
+                this.commit(r.text, at, step, gen);
                 return 'ok';
             }
             // 网络错误、超时不值得换通道重试，留给下一帧
             if (!r.sensitive) {
-                this.onError?.(r.message);
+                if (r.message) this.onError?.(r.message);
                 return 'error';
             }
             // 主通道被内容审核挡住：以后固定走备用
@@ -358,62 +410,116 @@ export class VisualTimeline {
             break;
         }
 
-        // 这一帧确实没看成，且原因是内容审核。
+        // 两条通道都嫌整帧敏感 —— 但字幕带是黑底白字，几乎不会触发审核。
+        // 退成「只看字幕带」，画面没了，至少台词还在，这恰恰是用户最在意的。
+        if (!this.subOnly && frames.band) {
+            this.subOnly = true;
+            this.onFallback?.();
+            const target = this.useFallback && api.fallback ? api.fallback : api;
+            const r = await this.ask(target, frames, at);
+            if (r.ok) {
+                this.commit(r.text, at, step, gen);
+                return 'ok';
+            }
+            if (!r.sensitive && r.message) this.onError?.(r.message);
+        }
+
         // 审核是确定性的，不是偶发，所以第一次就停 —— 不然一整部片子会被拒上千次。
         if (!this.visualOff) {
             this.visualOff = true;
-            this.onBlocked?.('画面被内容审核挡住，这一部只听声音');
+            this.onBlocked?.('这一部的画面被内容审核挡得死死的，只能先当没看见');
         }
         return 'sensitive';
+    }
+
+    private commit(text: string, at: number, step: number, gen: number) {
+        if (gen !== this.gen) return;
+        const shot = parseShot(text);
+        const line: TimelineLine = {
+            start: at,
+            end: at + step,
+            // 画面描述读不出来时，拿字幕顶上，至少别留一条空行
+            text: (shot.desc || shot.sub).slice(0, 60),
+        };
+        if (shot.sub) line.sub = shot.sub.slice(0, 80);
+        this.lines.push(line);
+        this.lines.sort((a, b) => a.start - b.start);
+        this.onLine?.(line);
     }
 
     /** 单次请求。把「被审核」和「网络出错」分开，两者处理方式不一样。 */
     private async ask(
         api: VisualApi,
-        image: string,
+        frames: { full: string; band: string | null },
         at: number,
     ): Promise<{ ok: true; text: string } | { ok: false; sensitive: boolean; message: string }> {
-        const ac = new AbortController();
-        this.aborts.add(ac);
-        try {
-            const res = await fetch(`${api.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-                method: 'POST',
-                signal: ac.signal,
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${api.apiKey}`,
-                },
-                body: JSON.stringify({
-                    model: api.model,
-                    messages: [{
-                        role: 'user',
-                        content: [
-                            { type: 'text', text: `${PROMPT}\n（第 ${fmt(at)} 秒）` },
-                            { type: 'image_url', image_url: { url: image } },
-                        ],
-                    }],
-                    ...(api.extraBody || {}),
-                }),
-            });
-            if (!res.ok) {
-                let body = '';
-                try { body = await res.text(); } catch { /* 没正文就按状态码判断 */ }
-                // MiniMax 这类官方接口：422 + "image is sensitive"
-                const sensitive = /sensitive|inappropriate|content[_ ]?policy/i.test(body);
-                return { ok: false, sensitive, message: `画面理解返回 ${res.status}` };
-            }
-            const data = await res.json();
-            const text = String(data?.choices?.[0]?.message?.content || '')
-                .replace(/\s+/g, ' ')
-                .trim();
-            if (!text) return { ok: false, sensitive: false, message: '这一帧没描述出来' };
-            return { ok: true, text };
-        } catch (e: any) {
-            // 退出观影室时主动掐掉的，不算失败
-            if (e?.name === 'AbortError') return { ok: false, sensitive: false, message: '' };
-            return { ok: false, sensitive: false, message: e?.message ? String(e.message) : '这一帧没看成' };
-        } finally {
-            this.aborts.delete(ac);
+        const bandOnly = this.subOnly || !frames.full;
+        const band = frames.band;
+        if (bandOnly && !band) {
+            return { ok: false, sensitive: false, message: '这一帧没截到字幕区' };
         }
+
+        // 有的中转一条消息只吃一张图，撞一次 400 之后就固定发单图
+        let withBand = !!band && !bandOnly && this.twoImages;
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const content: any[] = [
+                { type: 'text', text: `${bandOnly ? BAND_ONLY_PROMPT : PROMPT}\n（第 ${fmt(at)} 秒）` },
+            ];
+            if (bandOnly) content.push({ type: 'image_url', image_url: { url: band } });
+            else {
+                content.push({ type: 'image_url', image_url: { url: frames.full } });
+                if (withBand) content.push({ type: 'image_url', image_url: { url: band } });
+            }
+
+            const ac = new AbortController();
+            this.aborts.add(ac);
+            // 一条帧描述正常 2～5 秒；挂到 60 秒那种多半是通道抽风，
+            // 不掐掉就会一直占着并发位，退出时还会被记成一条「已取消」的错。
+            let timedOut = false;
+            const killer = window.setTimeout(() => { timedOut = true; ac.abort(); }, 25000);
+            try {
+                const res = await fetch(`${api.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+                    method: 'POST',
+                    signal: ac.signal,
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${api.apiKey}`,
+                    },
+                    body: JSON.stringify({
+                        model: api.model,
+                        messages: [{ role: 'user', content }],
+                        ...(api.extraBody || {}),
+                    }),
+                });
+                if (!res.ok) {
+                    let body = '';
+                    try { body = await res.text(); } catch { /* 没正文就按状态码判断 */ }
+                    // 多图不被支持：去掉字幕带再来一次，别整帧都看不成
+                    if (res.status === 400 && withBand) {
+                        this.twoImages = false;
+                        withBand = false;
+                        continue;
+                    }
+                    // MiniMax 这类官方接口：422 + "image is sensitive"
+                    const sensitive = /sensitive|inappropriate|content[_ ]?policy/i.test(body);
+                    return { ok: false, sensitive, message: `画面理解返回 ${res.status}` };
+                }
+                const data = await res.json();
+                const text = String(data?.choices?.[0]?.message?.content || '')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+                if (!text) return { ok: false, sensitive: false, message: '这一帧没描述出来' };
+                return { ok: true, text };
+            } catch (e: any) {
+                // 退出观影室时主动掐掉的，不算失败
+                if (timedOut) return { ok: false, sensitive: false, message: '这一帧看得太久，先跳过' };
+                if (e?.name === 'AbortError') return { ok: false, sensitive: false, message: '' };
+                return { ok: false, sensitive: false, message: e?.message ? String(e.message) : '这一帧没看成' };
+            } finally {
+                window.clearTimeout(killer);
+                this.aborts.delete(ac);
+            }
+        }
+        return { ok: false, sensitive: false, message: '画面理解不接受这种请求格式' };
     }
 }

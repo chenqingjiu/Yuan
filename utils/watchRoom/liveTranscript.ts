@@ -82,6 +82,7 @@ export class LiveTranscript {
     private stream: MediaStream | null = null;
     private recorder: MediaRecorder | null = null;
     private timer: number | null = null;
+    private retryTimer: number | null = null;
     private apiKey = '';
     private segStart = 0;
     private segEnd = 0;
@@ -89,9 +90,14 @@ export class LiveTranscript {
     // PCM 通路
     private ctx: AudioContext | null = null;
     private proc: ScriptProcessorNode | null = null;
+    private gain: GainNode | null = null;
+    /** captureStream 拿到的旁路流：只用来取音轨，不影响播放器自己出声 */
+    private capStream: MediaStream | null = null;
     private chunks: Float32Array[] = [];
     private collecting = false;
     private mode: 'pcm' | 'recorder' | 'off' = 'off';
+    /** 刚起播时 captureStream 可能还没挂上音轨，给它几次重试机会 */
+    private pcmTries = 0;
 
     private queue: { start: number; end: number; blob: Blob }[] = [];
     private inflight = 0;
@@ -116,8 +122,13 @@ export class LiveTranscript {
     }
 
     /**
-     * 建立 PCM 采集。createMediaElementSource 会把声音从 video 改由 AudioContext 输出，
-     * 所以必须 connect 到 destination，否则用户就听不见了 —— 这一步不能省。
+     * 建立 PCM 采集。
+     *
+     * 一定不能用 `createMediaElementSource`：它会把 <video> 的声音整体改由
+     * AudioContext 输出，一旦 context 被系统挂起、或者被我们 close 掉，视频就
+     * 永久无声（同一个元素还不能二次绑定）。用户「看着看着没声音了」就是这么来的。
+     *
+     * 正确做法是 `captureStream()` 旁路复制一条音轨：播放器照常出声，我们拿副本采样。
      */
     private ensurePcm(): boolean {
         if (this.proc) return true;
@@ -125,23 +136,44 @@ export class LiveTranscript {
         if (!v) return false;
         const Ctx = window.AudioContext || (window as any).webkitAudioContext;
         if (!Ctx) return false;
+        const cap = (v as any).captureStream?.bind(v) || (v as any).mozCaptureStream?.bind(v);
+        if (!cap) return false;
+
+        let stream = this.capStream;
+        if (!stream || !stream.getAudioTracks().length) {
+            try {
+                stream = cap();
+                this.capStream = stream;
+            } catch {
+                return false;
+            }
+        }
+        const tracks = stream?.getAudioTracks?.() || [];
+        // 刚 onPlay 那一拍常常只有视频轨，音频轨晚一步才挂上
+        if (!tracks.length) return false;
+
         try {
             const ctx: AudioContext = new Ctx();
-            const src = ctx.createMediaElementSource(v);
+            const src = ctx.createMediaStreamSource(new MediaStream(tracks));
             const proc = ctx.createScriptProcessor(4096, 1, 1);
+            const gain = ctx.createGain();
+            // 采样支路静音：不加这一步，同一段声音会从扬声器再放一遍（回声）
+            gain.gain.value = 0;
             src.connect(proc);
-            proc.connect(ctx.destination);
+            proc.connect(gain);
+            gain.connect(ctx.destination);
             proc.onaudioprocess = e => {
                 if (!this.collecting) return;
                 this.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
             };
             this.ctx = ctx;
             this.proc = proc;
+            this.gain = gain;
             this.mode = 'pcm';
+            this.pcmTries = 0;
             // 播放是用户点出来的，这时候 resume 一般都能成功
-            void ctx.resume().catch(() => { /* 保持 suspended 就只能指望兜底 */ });
+            void ctx.resume().catch(() => { /* 保持 suspended 就只是采不到，视频照样有声 */ });
             if (ctx.state === 'suspended') {
-                // 有些 WebView 要等一拍才 running，给一次机会
                 setTimeout(() => { void ctx.resume().catch(() => { }); }, 120);
             }
             this.onStatus?.('pcm');
@@ -174,9 +206,21 @@ export class LiveTranscript {
 
     private startSegment() {
         if (this.stopped || this.recorder || this.collecting || !this.video) return;
+        // 重试排队时又被 playing 事件叫了一次：只留最后一次，避免两条支路同时开录
+        if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null; }
 
         if (this.mode === 'off' || this.mode === 'pcm') {
             if (!this.ensurePcm()) {
+                // 音频轨偶尔比视频轨晚一步挂上，先等两拍；急着降级只会掉进
+                // MediaRecorder 那条在安卓上解不开的老路。
+                if (this.pcmTries < 3) {
+                    this.pcmTries++;
+                    this.retryTimer = window.setTimeout(() => {
+                        this.retryTimer = null;
+                        this.startSegment();
+                    }, 450);
+                    return;
+                }
                 if (!this.ensureRecorder()) {
                     this.mode = 'off';
                     this.onStatus?.('off', '这台浏览器抓不到播放声音，台词识别用不了');
@@ -394,15 +438,21 @@ export class LiveTranscript {
         this.stopSegment();
         this.video?.removeEventListener('pause', this.handlePause);
         this.video?.removeEventListener('playing', this.handlePlaying);
+        if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null; }
         try { this.stream?.getTracks().forEach(t => t.stop()); } catch { /* 已停 */ }
+        try { this.capStream?.getTracks().forEach(t => t.stop()); } catch { /* 已停 */ }
         try {
             if (this.proc) { this.proc.onaudioprocess = null; this.proc.disconnect(); }
         } catch { /* 已断 */ }
+        try { this.gain?.disconnect(); } catch { /* 已断 */ }
         try { void this.ctx?.close(); } catch { /* 已关 */ }
         this.stream = null;
+        this.capStream = null;
         this.video = null;
         this.proc = null;
+        this.gain = null;
         this.ctx = null;
+        this.pcmTries = 0;
         this.mode = 'off';
     }
 }
