@@ -248,6 +248,11 @@ export class LiveTranscript {
         return this.lines.length ? Math.max(...this.lines.map(l => l.end)) : 0;
     }
 
+    /** 把存下来的台词接回来，重看时不用再识别一遍。 */
+    restore(lines: TranscriptLine[]) {
+        this.lines = [...lines].sort((a, b) => a.start - b.start);
+    }
+
     /** 换片时清掉上一部留下的内容和排队中的段。 */
     clear() {
         this.lines = [];

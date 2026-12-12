@@ -3,9 +3,12 @@
  *
  * 形态：全屏横屏，左侧画面，右侧窄条聊天（28%）。
  * 关系：对话直接写进主聊天记录 —— 和聊天、同行是同一个角色、同一份记忆，只是感官不同
- *       （同行给它眼睛，观影室给它耳朵）。
+ *       （同行给它眼睛，观影室给它耳朵和眼睛）。
  *
- * 片源：本地文件 / 录屏。视频不出设备，只有 15 秒的音频片段会发给语音识别服务。
+ * 片源：本地文件 / 录屏。视频不出设备。
+ *   - 台词：播放时录 15 秒音频片 → 语音识别
+ *   - 画面：独立隐藏 video 每 5 秒抽一帧 → 视觉模型写一句描述
+ * 两者都只落成文本时间轴；视频本体不入库，重看时重新选文件即可续上进度和上下文。
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -13,9 +16,18 @@ import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
 import { ContextBuilder } from '../utils/context';
 import { resolveDialogueApi } from '../utils/characterApi';
+import {
+    resolveCompanionVideoApi, selectedVideoProvider, videoProfile, videoRequestParameters,
+    domesticMiniMaxVideoKey,
+} from '../utils/companion/videoProviders';
 import { LiveTranscript } from '../utils/watchRoom/liveTranscript';
+import { VisualTimeline, FRAME_STEP, type VisualApi } from '../utils/watchRoom/visualTimeline';
+import { filmFingerprint, type WatchRecord } from '../utils/watchRoom/types';
 import type { Message } from '../types';
-import { CaretLeft, FilmSlate, UploadSimple } from '@phosphor-icons/react';
+import { CaretLeft, FilmSlate, UploadSimple, Trash, Play, CheckCircle } from '@phosphor-icons/react';
+
+/** 开播前先解析这么多秒，剩下的在后台慢慢补。 */
+const PRIME_SECONDS = 120;
 
 const fmtTime = (s: number): string => {
     if (!Number.isFinite(s) || s < 0) return '00:00';
@@ -25,6 +37,25 @@ const fmtTime = (s: number): string => {
     const pad = (n: number) => String(n).padStart(2, '0');
     return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
 };
+
+/** 读片长和宽高，用来算指纹、决定要不要转横屏。 */
+const readMeta = (url: string): Promise<{ duration: number; width: number; height: number }> => new Promise(resolve => {
+    const v = document.createElement('video');
+    v.preload = 'metadata';
+    v.src = url;
+    const done = () => {
+        const meta = {
+            duration: Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0,
+            width: v.videoWidth || 0,
+            height: v.videoHeight || 0,
+        };
+        v.removeAttribute('src');
+        resolve(meta);
+    };
+    v.addEventListener('loadedmetadata', done, { once: true });
+    v.addEventListener('error', done, { once: true });
+    setTimeout(done, 6000);
+});
 
 const WatchRoomApp: React.FC = () => {
     const { characters, activeCharacterId, apiConfig, userProfile, closeApp } = useOS();
@@ -38,11 +69,28 @@ const WatchRoomApp: React.FC = () => {
     const [rotated, setRotated] = useState(false);
     const [err, setErr] = useState('');
     const [heard, setHeard] = useState(0);
+    const [seen, setSeen] = useState(0);
+    const [records, setRecords] = useState<WatchRecord[]>([]);
+    const [resumeAt, setResumeAt] = useState<number | null>(null);
+    const [exitAsk, setExitAsk] = useState(false);
+    const [parsing, setParsing] = useState<{ done: number; total: number } | null>(null);
+    const [mismatch, setMismatch] = useState('');
+    /** 片源本身是竖屏（手机录屏），就不用转横屏，否则人都得歪着看 */
+    const [portraitSource, setPortraitSource] = useState(false);
+
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const listRef = useRef<HTMLDivElement | null>(null);
     const urlRef = useRef('');
     const trRef = useRef<LiveTranscript | null>(null);
+    const visRef = useRef<VisualTimeline | null>(null);
+    /** 当前影片的元信息，时间轴写库时要用，避免闭包拿到旧值 */
+    const curRef = useRef<{ id: string; title: string; size: number; duration: number } | null>(null);
+    const wantRef = useRef<string>('');
+    /** 上一次写库时的播放位置，避免每隔 30 秒重复写同一条 */
+    const lastPersistRef = useRef(-1);
+
     if (!trRef.current) trRef.current = new LiveTranscript();
+    if (!visRef.current) visRef.current = new VisualTimeline();
 
     // 语音识别复用「视频理解」那份硅基流动的 Key，不新增配置入口
     const asrKey = useMemo(() => {
@@ -50,23 +98,55 @@ const WatchRoomApp: React.FC = () => {
         return String(cfg?.videoApi?.apiKey || cfg?.visionApi?.apiKey || '').trim();
     }, [apiConfig]);
 
+    // 画面描述走「同行」里配的视觉模型（默认 MiniMax M3.1-Flash）
+    const visualApi = useMemo<VisualApi | null>(() => {
+        const cfg = apiConfig as any;
+        if (!cfg) return null;
+        const provider = selectedVideoProvider(cfg);
+        const resolved = resolveCompanionVideoApi(
+            videoProfile(cfg, provider),
+            domesticMiniMaxVideoKey(cfg),
+            cfg.minimaxRegion === 'overseas' ? cfg.minimaxApiKey : '',
+        );
+        if (!resolved?.apiKey || !resolved.model) return null;
+        return {
+            baseUrl: resolved.baseUrl,
+            apiKey: resolved.apiKey,
+            model: resolved.model,
+            // 每帧只要一句话，把思考开到最低、输出压到 200 token 以内
+            extraBody: { ...videoRequestParameters(resolved), max_completion_tokens: 200 },
+        };
+    }, [apiConfig]);
+
     useEffect(() => {
         const tr = trRef.current!;
         tr.onLine = () => setHeard(tr.heardUntil);
         tr.onError = m => setErr(m);
-        return () => tr.stop();
+        const vis = visRef.current!;
+        vis.onLine = () => setSeen(vis.parsedUntil);
+        vis.onProgress = (done, total) => setParsing(total > 0 ? { done, total } : null);
+        return () => { tr.stop(); vis.dispose(); };
     }, []);
 
-    // 全屏观看时藏掉状态栏，退出时恢复
+    // 全屏观看时藏掉状态栏。React 那条状态栏只认 theme 里的开关，靠层级压不住，
+    // 所以直接按 class 找节点隐藏，退出时按原值还原，不动用户的外观设置。
     useEffect(() => {
         const root = document.documentElement;
         root.classList.add('sully-statusbar-hidden');
-        return () => { root.classList.remove('sully-statusbar-hidden'); };
+        const bar = document.querySelector<HTMLElement>('.sully-statusbar');
+        const prev = bar?.style.visibility || '';
+        if (bar) bar.style.visibility = 'hidden';
+        return () => {
+            root.classList.remove('sully-statusbar-hidden');
+            if (bar) bar.style.visibility = prev;
+        };
     }, []);
 
     // 竖屏设备转 90° 当横屏用；桌面/已经是横屏的容器不转，免得要歪头看。
+    // 片源本身是竖屏（手机录屏）时也不转——转了人就得歪着躺，不如就当竖屏看。
+    // 还没选片时也不转，否则首页的片单会跟着侧过来。
     useEffect(() => {
-        const check = () => setRotated(window.innerHeight > window.innerWidth);
+        const check = () => setRotated(!!videoUrl && window.innerHeight > window.innerWidth && !portraitSource);
         check();
         window.addEventListener('resize', check);
         window.addEventListener('orientationchange', check);
@@ -74,7 +154,7 @@ const WatchRoomApp: React.FC = () => {
             window.removeEventListener('resize', check);
             window.removeEventListener('orientationchange', check);
         };
-    }, []);
+    }, [portraitSource, videoUrl]);
 
     // 载入这个角色最近的对话，进观影室能接上前文
     useEffect(() => {
@@ -94,33 +174,204 @@ const WatchRoomApp: React.FC = () => {
     // 卸载时释放对象 URL，否则这个 Blob 会一直被钉在内存里
     useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); }, []);
 
-    const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const reloadRecords = useCallback(() => {
+        DB.getWatchRecords().then(setRecords).catch(() => { /* 读不到就当没有记录 */ });
+    }, []);
+
+    useEffect(() => { reloadRecords(); }, [reloadRecords]);
+
+    useEffect(() => {
+        if (!mismatch) return;
+        const timer = window.setTimeout(() => setMismatch(''), 6000);
+        return () => window.clearTimeout(timer);
+    }, [mismatch]);
+
+    /** 把当前进度和时间轴写进库。影片本体不存。 */
+    const persist = useCallback(async (at: number, finished: boolean) => {
+        const meta = curRef.current;
+        if (!meta) return;
+        const vis = visRef.current;
+        const tr = trRef.current;
+        // 没什么可记的（刚开播、没解析、没说话）就不用占一条记录
+        if (at < 15 && !finished && !vis?.lines.length) return;
+        try {
+            await DB.saveWatchRecord({
+                id: meta.id,
+                title: meta.title,
+                size: meta.size,
+                duration: meta.duration,
+                at,
+                finished,
+                updatedAt: Date.now(),
+                visual: vis?.lines || [],
+                transcript: tr?.lines || [],
+                visualUntil: vis?.parsedUntil || 0,
+            });
+            lastPersistRef.current = at;
+            reloadRecords();
+        } catch (e) { console.warn('[WR] 保存记录失败', e); }
+    }, [reloadRecords]);
+
+    // 每 30 秒自动记一次进度。暂停着也算——很多人是看到一半退出去干别的，
+    // 这时候 paused=true，如果只在播放时记，进度就停在最后一次播放的位置了。
+    useEffect(() => {
+        if (!videoUrl) return;
+        const timer = window.setInterval(() => {
+            const v = videoRef.current;
+            if (!v) return;
+            const at = v.currentTime || 0;
+            if (Math.abs(at - lastPersistRef.current) < 5) return;
+            lastPersistRef.current = at;
+            const finished = v.duration > 0 && at / v.duration >= 0.92;
+            void persist(at, finished);
+        }, 30000);
+        return () => window.clearInterval(timer);
+    }, [videoUrl, persist]);
+
+    /** 解析画面：先给开播前的两分钟，剩下的后台补。 */
+    const runVisual = useCallback(async (from: number, to: number) => {
+        const api = visualApi;
+        const vis = visRef.current;
+        if (!api || !vis || !urlRef.current) return;
+        try {
+            if (!vis.ready) await vis.prepare(urlRef.current, curRef.current?.duration || 0);
+            await vis.run(from, to, api);
+        } catch {
+            /* 画面理解失败只是少一双眼，不影响看电影 */
+        } finally {
+            setSeen(vis.parsedUntil);
+            setParsing(null);
+        }
+    }, [visualApi]);
+
+    /** 起播：优先解析片头，八秒后再补剩下的，避免一上来就抢性能。 */
+    const kickVisual = useCallback((from: number) => {
+        const vis = visRef.current;
+        if (!vis || !visualApi) return;
+        const duration = curRef.current?.duration || 0;
+        const primeEnd = Math.min(duration || PRIME_SECONDS, PRIME_SECONDS);
+        const start = Math.max(0, Math.min(from, primeEnd - FRAME_STEP));
+        void runVisual(start, primeEnd).then(() => {
+            if (!duration || primeEnd >= duration) return;
+            window.setTimeout(() => { void runVisual(primeEnd, duration); }, 8000);
+        });
+    }, [visualApi, runVisual]);
+
+    const onPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
+        e.target.value = '';
         if (!file) return;
+
+        // 从记录列表点进来的意图要先读出来，下面会把它覆盖成本次文件的指纹
+        const wantedId = wantRef.current;
+        wantRef.current = '';
+
         if (urlRef.current) URL.revokeObjectURL(urlRef.current);
         const url = URL.createObjectURL(file);
         urlRef.current = url;
+        const meta = await readMeta(url);
+        const duration = meta.duration;
+        const id = filmFingerprint(file.name, file.size, duration);
+        const name = file.name.replace(/\.[^.]+$/, '');
+
+        curRef.current = { id, title: name, size: file.size, duration };
         setVideoUrl(url);
-        setTitle(file.name.replace(/\.[^.]+$/, ''));
+        setTitle(name);
+        setPortraitSource(meta.height > meta.width && meta.width > 0);
         setErr('');
+        setMismatch('');
         setHeard(0);
-        if (trRef.current) {
-            trRef.current.clear();
-            trRef.current.resetCursor(0);
+        setSeen(0);
+        setParsing(null);
+
+        trRef.current?.clear();
+        trRef.current?.resetCursor(0);
+        visRef.current?.clear();
+        visRef.current?.dispose();
+
+        let all: WatchRecord[] = [];
+        try { all = await DB.getWatchRecords(); } catch { /* 没记录就按新片处理 */ }
+
+        // 从记录列表点进来的：对不上指纹要说一声，别让人以为续上了
+        const rec = all.find(r => r.id === id);
+        const wantedRec = wantedId ? all.find(r => r.id === wantedId) : undefined;
+
+        if (rec) {
+            visRef.current?.restore(rec.visual || []);
+            trRef.current?.restore(rec.transcript || []);
+            setSeen(rec.visual?.length ? Math.max(...rec.visual.map(l => l.end)) : 0);
+            setHeard(rec.transcript?.length ? Math.max(...rec.transcript.map(l => l.end)) : 0);
+            if (rec.at > 15 && !rec.finished) setResumeAt(rec.at);
+            kickVisual(rec.visualUntil || 0);
+        } else {
+            if (wantedRec) setMismatch(`这个文件对不上《${wantedRec.title}》，先当成新的一部。`);
+            kickVisual(0);
         }
     };
 
+    const applyResume = (at: number) => {
+        setResumeAt(null);
+        const v = videoRef.current;
+        if (v && at > 0) {
+            try { v.currentTime = at; } catch { /* 还不能 seek 就从头上开始 */ }
+        }
+    };
+
+    /** 从记录列表点某一部：只能让用户重新选文件，浏览器不许我们静默读盘。 */
+    const pickRecord = (rec: WatchRecord) => {
+        wantRef.current = rec.id;
+        document.getElementById('watch-room-file')?.click();
+    };
+
+    const removeRecord = async (id: string) => {
+        try { await DB.deleteWatchRecord(id); } catch { /* 删不掉下次再删 */ }
+        reloadRecords();
+    };
+
     const resetFilm = () => {
+        const v = videoRef.current;
+        if (v) void persist(v.currentTime, v.duration > 0 && v.currentTime / v.duration >= 0.92);
         if (urlRef.current) URL.revokeObjectURL(urlRef.current);
         urlRef.current = '';
         setVideoUrl('');
         setTitle('');
+        setPortraitSource(false);
         setHeard(0);
-        // 换片不能沿用上一部听到的台词，否则会串味
-        if (trRef.current) {
-            trRef.current.clear();
-            trRef.current.resetCursor(0);
+        setSeen(0);
+        setParsing(null);
+        setResumeAt(null);
+        setMismatch('');
+        curRef.current = null;
+        trRef.current?.clear();
+        trRef.current?.resetCursor(0);
+        visRef.current?.stop();
+        visRef.current?.dispose();
+        visRef.current?.clear();
+    };
+
+    const requestExit = () => {
+        const v = videoRef.current;
+        if (!v || !curRef.current) { closeApp(); return; }
+        // 刚开了个头，没什么可问的；画面时间轴照存，下次不用重解析
+        if ((v.currentTime || 0) < 15) {
+            void persist(v.currentTime || 0, false).finally(() => closeApp());
+            return;
         }
+        setExitAsk(true);
+    };
+
+    const confirmExit = async (keep: boolean) => {
+        const v = videoRef.current;
+        if (v && curRef.current) {
+            if (keep) {
+                const finished = v.duration > 0 && v.currentTime / v.duration >= 0.92;
+                await persist(v.currentTime, finished);
+            } else if (curRef.current) {
+                try { await DB.deleteWatchRecord(curRef.current.id); } catch { /* 删不掉也无所谓 */ }
+            }
+        }
+        setExitAsk(false);
+        closeApp();
     };
 
     const send = useCallback(async () => {
@@ -144,7 +395,16 @@ const WatchRoomApp: React.FC = () => {
 
             const api = resolveDialogueApi(apiConfig, char as any);
             const heardText = trRef.current?.around(at) || '';
-            const scene = `【观影场景】你正和${userProfile.name}一起在观影室看《${title || '一部影片'}》，现在播放到 ${fmtTime(at)}。你只能听到声音、看不到画面。${heardText ? `刚听到的台词：「${heardText}」` : '这一段的声音还没听清，别硬猜剧情。'}聊天要自然，像坐在旁边小声说话，不要复述剧情简介。`;
+            const visualText = visRef.current?.around(at) || '';
+            const lines: string[] = [
+                `【观影场景】你正和${userProfile.name}一起在观影室看《${title || '一部影片'}》，现在播放到 ${fmtTime(at)}。`,
+            ];
+            if (visualText) lines.push(`【画面】${visualText}`);
+            if (heardText) lines.push(`【台词】${heardText}`);
+            if (!visualText && !heardText) lines.push('这一段还没听清也没看清，别硬猜剧情。');
+            lines.push('聊天要自然，像坐在旁边小声说话，不要复述剧情简介，也不要把画面描述原样念出来。');
+            const scene = lines.join('\n');
+
             const history = [...msgs.slice(-12), userMsg]
                 .filter(m => m.type === 'text' && m.content)
                 .map(m => ({
@@ -206,6 +466,26 @@ const WatchRoomApp: React.FC = () => {
         }
         : { position: 'absolute', inset: 0, display: 'flex', overflow: 'hidden' };
 
+    const dialogStyle: React.CSSProperties = {
+        position: 'absolute', inset: 0, zIndex: 5, background: 'rgba(4,4,6,.72)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
+        backdropFilter: 'blur(6px)',
+    };
+    const cardStyle: React.CSSProperties = {
+        width: 'min(420px, 88%)', borderRadius: 16, padding: '20px 20px 16px',
+        background: '#14141a', border: '1px solid rgba(255,255,255,.1)',
+        boxShadow: '0 18px 48px rgba(0,0,0,.55)',
+    };
+    // 竖屏时左侧只剩两百多像素，三个按钮横排会挤成两行字，放不下就换行
+    const btnGhost: React.CSSProperties = {
+        flex: '1 1 92px', height: 38, borderRadius: 10, border: '1px solid rgba(255,255,255,.14)',
+        background: 'transparent', color: '#cfcdc6', fontSize: 12.5, fontWeight: 600,
+        cursor: 'pointer', whiteSpace: 'nowrap',
+    };
+    const btnSolid: React.CSSProperties = {
+        ...btnGhost, border: 'none', background: '#2b6b52', color: '#fff',
+    };
+
     // 挂到 body 上：手机壳里有 transform / 安全区 padding，留在里面会被裁掉一条
     return createPortal(
         <div style={{ position: 'fixed', inset: 0, zIndex: 300, background: '#07070a', color: '#e8e6e1', fontFamily: 'system-ui,-apple-system,"PingFang SC",sans-serif' }}>
@@ -231,17 +511,17 @@ const WatchRoomApp: React.FC = () => {
                             style={{ width: '100%', height: '100%', objectFit: 'contain', background: '#000' }}
                         />
                     ) : (
-                        <div style={{ textAlign: 'center', padding: 24 }}>
-                            <FilmSlate size={44} weight="light" color="#6b6a66" />
-                            <div style={{ marginTop: 14, fontSize: 15, fontWeight: 600, letterSpacing: 1 }}>观影室</div>
-                            <div style={{ marginTop: 6, fontSize: 12, color: '#8a8880', lineHeight: 1.7, maxWidth: 320 }}>
+                        <div style={{ width: '100%', maxWidth: 520, padding: 24, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                            <FilmSlate size={40} weight="light" color="#6b6a66" />
+                            <div style={{ marginTop: 12, fontSize: 15, fontWeight: 600, letterSpacing: 1 }}>观影室</div>
+                            <div style={{ marginTop: 6, fontSize: 12, color: '#8a8880', lineHeight: 1.7, textAlign: 'center' }}>
                                 选一部手机里的影片或录屏，和{char?.name || '它'}一起看。
                                 <br />
-                                视频只留在本机，不会上传。
+                                视频只留在本机，看完只记进度和剧情。
                             </div>
                             <label
                                 style={{
-                                    marginTop: 18, display: 'inline-flex', alignItems: 'center', gap: 7,
+                                    marginTop: 16, display: 'inline-flex', alignItems: 'center', gap: 7,
                                     padding: '10px 18px', borderRadius: 999, cursor: 'pointer',
                                     background: 'rgba(255,255,255,.1)', border: '1px solid rgba(255,255,255,.16)',
                                     fontSize: 13, fontWeight: 600,
@@ -249,15 +529,88 @@ const WatchRoomApp: React.FC = () => {
                             >
                                 <UploadSimple size={16} />
                                 选择影片
-                                <input type="file" accept="video/*" onChange={onPick} style={{ display: 'none' }} />
+                                <input
+                                    id="watch-room-file"
+                                    type="file"
+                                    accept="video/*"
+                                    onChange={onPick}
+                                    style={{ display: 'none' }}
+                                />
                             </label>
+
+                            {records.length > 0 && (
+                                <div style={{ marginTop: 22, width: '100%' }}>
+                                    <div style={{ fontSize: 10.5, letterSpacing: 1.2, color: '#6f6d67', marginBottom: 8 }}>
+                                        最近看过
+                                    </div>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: '34vh', overflowY: 'auto' }}>
+                                        {records.slice(0, 8).map(r => {
+                                            const pct = r.duration > 0 ? Math.min(100, Math.round((r.at / r.duration) * 100)) : 0;
+                                            return (
+                                                <div
+                                                    key={r.id}
+                                                    style={{
+                                                        display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px',
+                                                        borderRadius: 10, background: 'rgba(255,255,255,.045)',
+                                                        border: '1px solid rgba(255,255,255,.06)',
+                                                    }}
+                                                >
+                                                    <button
+                                                        onClick={() => pickRecord(r)}
+                                                        style={{
+                                                            flex: 1, minWidth: 0, textAlign: 'left', background: 'none',
+                                                            border: 'none', color: 'inherit', padding: 0, cursor: 'pointer',
+                                                        }}
+                                                    >
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                                            {r.finished && <CheckCircle size={12} weight="fill" color="#4f9a76" />}
+                                                            <span style={{ fontSize: 12.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                                {r.title}
+                                                            </span>
+                                                        </div>
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 5 }}>
+                                                            <div style={{ flex: 1, height: 3, borderRadius: 999, background: 'rgba(255,255,255,.1)', overflow: 'hidden' }}>
+                                                                <div style={{ width: `${r.finished ? 100 : pct}%`, height: '100%', background: r.finished ? '#4f9a76' : '#8a7a4f' }} />
+                                                            </div>
+                                                            <span style={{ fontSize: 10, color: '#7a7872', flex: '0 0 auto' }}>
+                                                                {r.finished ? '看完' : `${fmtTime(r.at)} / ${fmtTime(r.duration)}`}
+                                                            </span>
+                                                        </div>
+                                                    </button>
+                                                    <button
+                                                        onClick={() => void removeRecord(r.id)}
+                                                        aria-label={`删除记录 ${r.title}`}
+                                                        style={{ background: 'none', border: 'none', color: '#5f5d58', cursor: 'pointer', padding: 4, display: 'flex' }}
+                                                    >
+                                                        <Trash size={14} />
+                                                    </button>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                    <div style={{ marginTop: 8, fontSize: 10, color: '#5f5d58', lineHeight: 1.6 }}>
+                                        点一条会要你重新选那个文件——浏览器不许应用自己翻你的相册。
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {mismatch && (
+                        <div style={{
+                            position: 'absolute', bottom: 14, left: '50%', transform: 'translateX(-50%)',
+                            padding: '8px 14px', borderRadius: 999, background: 'rgba(120,80,40,.85)',
+                            fontSize: 11.5, color: '#f0e2cd', whiteSpace: 'nowrap', maxWidth: '92%',
+                            overflow: 'hidden', textOverflow: 'ellipsis',
+                        }}>
+                            {mismatch}
                         </div>
                     )}
 
                     {/* 返回 / 换片 */}
                     <div style={{ position: 'absolute', top: 12, left: 12, display: 'flex', gap: 8 }}>
                         <button
-                            onClick={closeApp}
+                            onClick={requestExit}
                             aria-label="退出观影室"
                             style={{ width: 34, height: 34, borderRadius: 999, border: '1px solid rgba(255,255,255,.18)', background: 'rgba(0,0,0,.45)', color: '#e8e6e1', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
                         >
@@ -273,6 +626,53 @@ const WatchRoomApp: React.FC = () => {
                         )}
                     </div>
 
+                    {/* 续播确认 */}
+                    {resumeAt !== null && (
+                        <div style={dialogStyle}>
+                            <div style={cardStyle}>
+                                <div style={{ fontSize: 14, fontWeight: 700 }}>上次看到 {fmtTime(resumeAt)}</div>
+                                <div style={{ fontSize: 12, color: '#8a8880', marginTop: 6, lineHeight: 1.6 }}>
+                                    《{title}》的画面和台词都还在，接着看不用重新解析。
+                                </div>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 }}>
+                                    <button style={btnGhost} onClick={() => applyResume(0)}>从头开始</button>
+                                    <button style={btnSolid} onClick={() => applyResume(resumeAt)}>
+                                        <Play size={12} weight="fill" style={{ marginRight: 4, verticalAlign: -1 }} />
+                                        接着看
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* 退出确认 */}
+                    {exitAsk && (() => {
+                        const v = videoRef.current;
+                        const at = v?.currentTime || 0;
+                        const dur = v?.duration || 0;
+                        const finished = dur > 0 && at / dur >= 0.92;
+                        return (
+                            <div style={dialogStyle}>
+                                <div style={cardStyle}>
+                                    <div style={{ fontSize: 14, fontWeight: 700 }}>
+                                        {finished ? '这部看完了' : `已看到 ${fmtTime(at)}`}
+                                    </div>
+                                    <div style={{ fontSize: 12, color: '#8a8880', marginTop: 6, lineHeight: 1.6 }}>
+                                        {finished
+                                            ? '记下来，下次聊起这部它还能接得上。视频本身不会留。'
+                                            : '记住看到哪儿，下次选同一个文件就能接着看。视频本身不会留。'}
+                                    </div>
+                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 }}>
+                                        <button style={btnGhost} onClick={() => setExitAsk(false)}>继续看</button>
+                                        <button style={btnGhost} onClick={() => void confirmExit(false)}>不记了</button>
+                                        <button style={btnSolid} onClick={() => void confirmExit(true)}>
+                                            {finished ? '记下来' : '记住进度'}
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })()}
                 </div>
 
                 {/* 右：聊天 */}
@@ -281,12 +681,20 @@ const WatchRoomApp: React.FC = () => {
                         <div style={{ width: 26, height: 26, borderRadius: 999, background: 'rgba(255,255,255,.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: '#cfcdc6' }}>
                             {(char?.name || '?').slice(0, 1)}
                         </div>
-                        <div style={{ minWidth: 0 }}>
+                        <div style={{ minWidth: 0, flex: 1 }}>
                             <div style={{ fontSize: 12.5, fontWeight: 700 }}>{char?.name || '角色'}</div>
-                            <div style={{ fontSize: 10, color: asrKey ? '#7a7872' : '#a97676' }}>
-                                {asrKey ? (heard > 0 ? `已听到 ${fmtTime(heard)}` : '正在听…') : '未接入语音识别'}
+                            <div style={{ fontSize: 10, color: asrKey ? '#7a7872' : '#a97676', lineHeight: 1.5 }}>
+                                {asrKey ? `已听 ${fmtTime(heard)}` : '只看得见画面'}
+                                {seen > 0 ? ` · 已看 ${fmtTime(seen)}` : ''}
                             </div>
                         </div>
+                        {parsing && (
+                            <div style={{ fontSize: 9.5, color: '#6f6d67', textAlign: 'right', lineHeight: 1.4 }}>
+                                看画面
+                                <br />
+                                {Math.round((parsing.done / Math.max(1, parsing.total)) * 100)}%
+                            </div>
+                        )}
                     </div>
 
                     <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: '10px 10px 4px', display: 'flex', flexDirection: 'column', gap: 7 }}>

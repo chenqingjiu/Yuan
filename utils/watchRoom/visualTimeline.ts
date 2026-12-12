@@ -1,0 +1,254 @@
+/**
+ * 观影室 · 画面时间轴。
+ *
+ * 台词靠「听」（语音识别），画面靠「看」（视觉模型）。两边都不是聊天时现场发，
+ * 而是先把片子转成一串「第几秒画面是什么」的文本，聊天时只取当前时刻附近那几条。
+ *
+ * 这样做的三个理由：重看不花钱；聊天模型不需要支持图片；一部电影的时间轴只有几十 KB。
+ * 抽帧走一个独立的隐藏 video 元素，不碰用户正在看的那个，seek 不会打断播放。
+ */
+import type { TimelineLine } from './types';
+
+const FRAME_WIDTH = 480;
+const MAX_INFLIGHT = 4;
+export const FRAME_STEP = 5;
+
+const PROMPT = `这是影视作品中的一帧。用不超过 26 个汉字描述画面：在什么地方、有几个人、谁在做什么、穿着或手里拿着什么。
+如果画面里有字幕，只当没看见，绝对不要复述字幕上的字。
+只输出描述本身，不要「这张图显示」「画面中」这类开头。`;
+
+export type VisualApi = {
+    baseUrl: string;
+    apiKey: string;
+    model: string;
+    /** 各家官方接口的额外参数（思考强度、输出上限等），由调用方按 provider 给 */
+    extraBody?: Record<string, unknown>;
+};
+
+const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+const fmt = (s: number) => {
+    const m = Math.floor(s / 60);
+    const sec = Math.floor(s % 60);
+    return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+};
+
+export class VisualTimeline {
+    lines: TimelineLine[] = [];
+    onLine?: (line: TimelineLine) => void;
+    onProgress?: (done: number, total: number) => void;
+    onError?: (message: string) => void;
+
+    private video: HTMLVideoElement | null = null;
+    private canvas: HTMLCanvasElement | null = null;
+    private stopped = false;
+    private inflight = 0;
+    private done = 0;
+    private total = 0;
+    /** 换片时递增，用来丢弃上一部还在路上的描述请求 */
+    private gen = 0;
+
+    get ready(): boolean {
+        return !!this.video;
+    }
+
+    /** 挂上片源并等它能 seek。返回片长（秒），拿不到就用调用方给的兜底值。 */
+    async prepare(url: string, fallbackDuration = 0): Promise<number> {
+        this.disposeVideo();
+        this.stopped = false;
+
+        const v = document.createElement('video');
+        v.src = url;
+        v.muted = true;
+        v.playsInline = true;
+        v.preload = 'auto';
+        this.video = v;
+
+        return new Promise<number>(resolve => {
+            let settled = false;
+            const finish = (value: number) => {
+                if (settled) return;
+                settled = true;
+                v.removeEventListener('loadedmetadata', onMeta);
+                resolve(value);
+            };
+            const onMeta = () => {
+                const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : fallbackDuration;
+                finish(d);
+            };
+            v.addEventListener('loadedmetadata', onMeta, { once: true });
+            v.addEventListener('error', () => finish(fallbackDuration), { once: true });
+            // 某些录屏文件元数据迟迟不触发，兜底别让界面一直转
+            setTimeout(() => finish(Number.isFinite(v.duration) && v.duration > 0 ? v.duration : fallbackDuration), 8000);
+            if (v.readyState >= 1) onMeta();
+        });
+    }
+
+    /** 把已存下来的时间轴接回来，重看时不用再解析。 */
+    restore(lines: TimelineLine[]) {
+        this.lines = [...lines].sort((a, b) => a.start - b.start);
+    }
+
+    clear() {
+        this.lines = [];
+        this.gen++;
+    }
+
+    /** 解析 [from, to) 这段。已经有的点会跳过，所以可以分多次调用（先 2 分钟，再补剩下的）。 */
+    async run(from: number, to: number, api: VisualApi, step = FRAME_STEP) {
+        const v = this.video;
+        if (!v || !api.apiKey || !api.model) return;
+
+        const duration = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : to;
+        const end = Math.min(to, duration);
+        const gen = this.gen;
+        const stamps: number[] = [];
+        for (let t = Math.max(0, from); t < end - step / 2; t += step) {
+            if (this.lines.some(l => Math.abs(l.start - t) < step / 2)) continue;
+            stamps.push(t);
+        }
+        if (!stamps.length) return;
+
+        this.total = stamps.length;
+        this.done = 0;
+        this.onProgress?.(0, this.total);
+
+        for (const t of stamps) {
+            if (this.stopped) return;
+            while (this.inflight >= MAX_INFLIGHT && !this.stopped) await sleep(120);
+            if (this.stopped) return;
+
+            const shot = await this.grab(v, t);
+            if (!shot) {
+                this.done++;
+                this.onProgress?.(this.done, this.total);
+                continue;
+            }
+            this.inflight++;
+            void this.describe(api, shot, t, step, gen).finally(() => {
+                this.inflight--;
+                this.done++;
+                this.onProgress?.(this.done, this.total);
+            });
+        }
+        // 等最后几路请求落地，不然调用方以为解析完了，其实描述还没回来
+        while (this.inflight > 0 && !this.stopped) await sleep(150);
+    }
+
+    /** 取当前位置前后一段的画面描述。 */
+    around(at: number, span = 30): string {
+        return this.lines
+            .filter(l => l.end >= at - span && l.start <= at + span)
+            .map(l => l.text)
+            .join(' / ');
+    }
+
+    get parsedUntil(): number {
+        return this.lines.length ? Math.max(...this.lines.map(l => l.end)) : 0;
+    }
+
+    stop() {
+        this.stopped = true;
+    }
+
+    dispose() {
+        this.stop();
+        this.disposeVideo();
+        this.canvas = null;
+    }
+
+    private disposeVideo() {
+        const v = this.video;
+        this.video = null;
+        if (!v) return;
+        try { v.pause(); } catch { /* 没在播 */ }
+        v.removeAttribute('src');
+        try { v.load(); } catch { /* 释放解码器 */ }
+    }
+
+    private seek(v: HTMLVideoElement, t: number): Promise<void> {
+        if (Math.abs(v.currentTime - t) < 0.05 && v.readyState >= 2) return Promise.resolve();
+        return new Promise<void>(resolve => {
+            let settled = false;
+            const finish = () => {
+                if (settled) return;
+                settled = true;
+                v.removeEventListener('seeked', finish);
+                resolve();
+            };
+            v.addEventListener('seeked', finish);
+            // 关键帧稀疏的文件偶尔不触发 seeked，别在这儿卡死
+            setTimeout(finish, 3000);
+            try { v.currentTime = t; } catch { finish(); }
+        });
+    }
+
+    private async grab(v: HTMLVideoElement, t: number): Promise<string | null> {
+        try {
+            await this.seek(v, t);
+            const c = this.canvas || (this.canvas = document.createElement('canvas'));
+            const vw = v.videoWidth || 720;
+            const vh = v.videoHeight || 1280;
+            const w = FRAME_WIDTH;
+            const h = Math.max(2, Math.round(w * vh / vw));
+            c.width = w;
+            c.height = h;
+            const ctx = c.getContext('2d');
+            if (!ctx) return null;
+            ctx.drawImage(v, 0, 0, w, h);
+            return await this.toDataUrl(c);
+        } catch {
+            return null;
+        }
+    }
+
+    private toDataUrl(c: HTMLCanvasElement): Promise<string | null> {
+        return new Promise(resolve => {
+            c.toBlob(blob => {
+                if (!blob) return resolve(null);
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result || ''));
+                reader.onerror = () => resolve(null);
+                reader.readAsDataURL(blob);
+            }, 'image/jpeg', 0.7);
+        });
+    }
+
+    private async describe(api: VisualApi, image: string, at: number, step: number, gen: number) {
+        try {
+            const res = await fetch(`${api.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${api.apiKey}`,
+                },
+                body: JSON.stringify({
+                    model: api.model,
+                    messages: [{
+                        role: 'user',
+                        content: [
+                            { type: 'text', text: `${PROMPT}\n（第 ${fmt(at)} 秒）` },
+                            { type: 'image_url', image_url: { url: image } },
+                        ],
+                    }],
+                    ...(api.extraBody || {}),
+                }),
+            });
+            if (!res.ok) throw new Error(`画面理解返回 ${res.status}`);
+            const data = await res.json();
+            const text = String(data?.choices?.[0]?.message?.content || '')
+                .replace(/\s+/g, ' ')
+                .trim();
+            if (!text || gen !== this.gen) return;
+            const line: TimelineLine = {
+                start: at,
+                end: at + step,
+                text: text.replace(/^["「『]|["」』]$/g, '').slice(0, 60),
+            };
+            this.lines.push(line);
+            this.lines.sort((a, b) => a.start - b.start);
+            this.onLine?.(line);
+        } catch (e: any) {
+            this.onError?.(e?.message ? String(e.message) : '这一帧没看成');
+        }
+    }
+}

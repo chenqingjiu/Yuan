@@ -3,6 +3,7 @@ import { stripContractSlots } from './contractAppointments';
 import { putMessageVoice, readMessageVoice, deleteMessageVoice, type TtsAudioSource, type StoredMessageVoice } from './messageVoiceStorage';
 import { spaceDatabaseName, SESSION_SPACE_ID, DEFAULT_SPACE_ID, createSpaceStorage, rawSpaceStorage, listUserSpaces, assertUserSpaceAvailable } from './userSpaces';
 import { clearEmojiOriginals } from './emojiOriginals';
+import type { WatchRecord } from './watchRoom/types';
 import { openBackupReadSnapshot } from './backupReadSnapshot';
 import { openLegacyMessageRows, prepareMessageBatches, restoreMessageMedia } from './backupMessageRows';
 import { restoreBackupTablePages } from './backupTableRestore';
@@ -93,7 +94,8 @@ const DB_NAME = spaceDatabaseName('AetherOS_Data');
 //      memory_nodes 加 charId_pinnedUntil（见 docs/launcher-widgets.md「取数规则」）。都是在已有表上建索引，老数据照常可读。
 // v76：只索引用户明确排入角色日程的记录。未关联和待确认的记录没有索引项。
 // v78：生活记录独立 App 新增 workout_routines（跟练动作本）。
-const DB_VERSION = 78;
+// v79：观影室新增 watch_records —— 片名/进度/画面与台词时间轴（只存文本，不存视频）。
+const DB_VERSION = 79;
 
 // —— 番外收藏 localStorage 镜像（模块级函数，避免依赖 DB 对象上的 this）——
 const FANWAI_MIRROR_KEY = 'os_fanwai_stories_v1';
@@ -184,6 +186,7 @@ const STORE_VR_GUESTBOOK = 'vr_guestbook';        // 留言簿共享版聊墙（
 const STORE_VR_SCRIPTS = 'vr_scripts';            // 剧院·投稿剧本库（每份剧本一条）
 const STORE_VR_PLAYS = 'vr_plays';                // 剧院·历史舞台剧（每场演出一条）
 const STORE_VR_PRESETS = 'vr_presets';            // 剧院·用户自定义写作风格预设（key 为主键）
+const STORE_WATCH_RECORDS = 'watch_records';      // 观影室观看记录（指纹→进度+时间轴，不含视频本体）
 const STORE_FANWAI_STORIES = 'fanwai_stories';
 const STORE_COLLECTED_LETTERS = 'collected_letters';
 const STORE_VR_LETTERS = 'vr_letters';            // 邮局信件（本地存档 + 待寄出/待回复队列）
@@ -730,6 +733,13 @@ function makeSpaceOpener(DB_NAME: string) {
       if (!db.objectStoreNames.contains('pixel_home_layouts')) {
           const phlStore = db.createObjectStore('pixel_home_layouts', { keyPath: ['charId', 'roomId'] });
           phlStore.createIndex('charId', 'charId', { unique: false });
+      }
+
+      // ─── 观影记录（v79 新增）───────────────────────
+      // 只存片名、进度和两套时间轴文本。视频本体永远不入库——一部电影几个 G，存进来只会被系统清掉。
+      if (!db.objectStoreNames.contains(STORE_WATCH_RECORDS)) {
+          const wrStore = db.createObjectStore(STORE_WATCH_RECORDS, { keyPath: 'id' });
+          wrStore.createIndex('updatedAt', 'updatedAt', { unique: false });
       }
     };
   });
@@ -2728,6 +2738,41 @@ export const DB = {
       const db = await openDB();
       const transaction = db.transaction(STORE_DIARIES, 'readwrite');
       transaction.objectStore(STORE_DIARIES).delete(id);
+  },
+
+  // —— 观影室 ——
+  getWatchRecords: async (): Promise<WatchRecord[]> => {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains(STORE_WATCH_RECORDS)) return [];
+      return new Promise((resolve, reject) => {
+          const req = db.transaction(STORE_WATCH_RECORDS, 'readonly').objectStore(STORE_WATCH_RECORDS).getAll();
+          req.onsuccess = () => {
+              const rows = (req.result || []) as WatchRecord[];
+              rows.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+              resolve(rows);
+          };
+          req.onerror = () => reject(req.error);
+      });
+  },
+
+  saveWatchRecord: async (record: WatchRecord): Promise<void> => {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+          const tx = db.transaction(STORE_WATCH_RECORDS, 'readwrite');
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.objectStore(STORE_WATCH_RECORDS).put(record);
+      });
+  },
+
+  deleteWatchRecord: async (id: string): Promise<void> => {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+          const tx = db.transaction(STORE_WATCH_RECORDS, 'readwrite');
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.objectStore(STORE_WATCH_RECORDS).delete(id);
+      });
   },
 
   getContractRecords: async (charId: string) => readContractRecords(await openDB(), charId),
