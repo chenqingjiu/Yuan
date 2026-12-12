@@ -121,6 +121,8 @@ const WatchRoomApp: React.FC = () => {
     const [mismatch, setMismatch] = useState('');
     /** 画面这类「少了也能聊」的提示，只挂状态行，不进聊天区 */
     const [visNote, setVisNote] = useState('');
+    /** 声音采集是否真的接上了：idle 还没播，on 正常，off 这台机器抓不到 */
+    const [asrMode, setAsrMode] = useState<'idle' | 'on' | 'off'>('idle');
     const [watcherOpen, setWatcherOpen] = useState(false);
     /** 片源本身是竖屏（手机录屏），就不用转横屏，否则人都得歪着看 */
     const [portraitSource, setPortraitSource] = useState(false);
@@ -183,7 +185,12 @@ const WatchRoomApp: React.FC = () => {
     useEffect(() => {
         const tr = trRef.current!;
         tr.onLine = () => setHeard(tr.heardUntil);
-        tr.onError = m => setErr(m);
+        // 台词这层失败不该用红字砸聊天区，只提一句，8 秒后自己消失
+        tr.onError = m => setVisNote(m);
+        tr.onStatus = (state, note) => {
+            setAsrMode(state === 'off' ? 'off' : 'on');
+            if (note) setVisNote(note);
+        };
         const vis = visRef.current!;
         vis.onLine = () => setSeen(vis.parsedUntil);
         vis.onProgress = (done, total) => setParsing(total > 0 ? { done, total } : null);
@@ -364,6 +371,7 @@ const WatchRoomApp: React.FC = () => {
         setMismatch('');
         setHeard(0);
         setSeen(0);
+        setAsrMode('idle');
         setParsing(null);
 
         trRef.current?.clear();
@@ -420,6 +428,7 @@ const WatchRoomApp: React.FC = () => {
         setPortraitSource(false);
         setHeard(0);
         setSeen(0);
+        setAsrMode('idle');
         setParsing(null);
         setResumeAt(null);
         setMismatch('');
@@ -799,8 +808,8 @@ const WatchRoomApp: React.FC = () => {
                                     换人
                                 </button>
                             </div>
-                            <div style={{ fontSize: 10, color: asrKey ? '#7a7872' : '#a97676', lineHeight: 1.5 }}>
-                                {asrKey ? `已听 ${fmtTime(heard)}` : '没接语音'}
+                            <div style={{ fontSize: 10, color: asrKey && asrMode !== 'off' ? '#7a7872' : '#a97676', lineHeight: 1.5 }}>
+                                {!asrKey ? '没接语音识别' : asrMode === 'off' ? '抓不到播放声音' : `已听 ${fmtTime(heard)}`}
                                 {seen > 0 ? ` · 已看 ${fmtTime(seen)}` : ''}
                             </div>
                             {visNote && (

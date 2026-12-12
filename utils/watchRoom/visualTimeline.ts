@@ -58,9 +58,9 @@ export class VisualTimeline {
     private gen = 0;
     /** 主通道已被审核挡住，后续直接走备用，别每帧都白打一次 */
     private useFallback = false;
-    /** 连续被审核挡住的帧数，攒够就熔断，不然两小时电影要打上千次无效请求 */
-    private sensitiveHits = 0;
     private visualOff = false;
+    /** 在途请求，退出观影室时一起掐掉，免得关掉页面还在往回打 422 */
+    private aborts = new Set<AbortController>();
 
     /** 这条时间轴是不是已经彻底停工（审核拦截） */
     get blocked(): boolean {
@@ -113,8 +113,8 @@ export class VisualTimeline {
         this.gen++;
         // 换片重置：上一部被审核挡住不代表这一部也不行
         this.useFallback = false;
-        this.sensitiveHits = 0;
         this.visualOff = false;
+        this.abortAll();
     }
 
     /** 解析 [from, to) 这段。已经有的点会跳过，所以可以分多次调用（先 2 分钟，再补剩下的）。 */
@@ -136,10 +136,14 @@ export class VisualTimeline {
         this.done = 0;
         this.onProgress?.(0, this.total);
 
+        /** 第一帧先单独跑一遍，确认这条通道能过审核，再放开并发。
+         *  否则一次甩出四五帧，它们几乎同时被拒，日志里就是一片 422。 */
+        let warmed = false;
+
         for (const t of stamps) {
             if (this.stopped || this.visualOff) return;
             while (this.inflight >= MAX_INFLIGHT && !this.stopped) await sleep(120);
-            if (this.stopped) return;
+            if (this.stopped || this.visualOff) return;
 
             const shot = await this.grab(v, t);
             if (!shot) {
@@ -147,6 +151,17 @@ export class VisualTimeline {
                 this.onProgress?.(this.done, this.total);
                 continue;
             }
+
+            if (!warmed) {
+                warmed = true;
+                const r = await this.describe(api, shot, t, step, gen);
+                this.done++;
+                this.onProgress?.(this.done, this.total);
+                // 首帧就撞墙（网络不通 / 通道废了），后面的帧没必要继续试
+                if (r === 'error' || this.visualOff || this.stopped) return;
+                continue;
+            }
+
             this.inflight++;
             void this.describe(api, shot, t, step, gen).finally(() => {
                 this.inflight--;
@@ -172,6 +187,15 @@ export class VisualTimeline {
 
     stop() {
         this.stopped = true;
+        this.abortAll();
+    }
+
+    /** 掐掉所有在途请求，退出应用时别让它们继续往回打失败日志。 */
+    private abortAll() {
+        for (const ac of this.aborts) {
+            try { ac.abort(); } catch { /* 已结束 */ }
+        }
+        this.aborts.clear();
     }
 
     dispose() {
@@ -237,8 +261,14 @@ export class VisualTimeline {
         });
     }
 
-    private async describe(api: VisualApi, image: string, at: number, step: number, gen: number) {
-        if (this.visualOff) return;
+    private async describe(
+        api: VisualApi,
+        image: string,
+        at: number,
+        step: number,
+        gen: number,
+    ): Promise<'ok' | 'sensitive' | 'error'> {
+        if (this.visualOff) return 'error';
 
         // 已经被审核挡过的，直接走备用，不再先失败一次
         const first = this.useFallback && api.fallback ? api.fallback : api;
@@ -249,7 +279,7 @@ export class VisualTimeline {
             const target = queue[i];
             const r = await this.ask(target, image, at);
             if (r.ok) {
-                if (gen !== this.gen) return;
+                if (gen !== this.gen) return 'ok';
                 const line: TimelineLine = {
                     start: at,
                     end: at + step,
@@ -257,14 +287,13 @@ export class VisualTimeline {
                 };
                 this.lines.push(line);
                 this.lines.sort((a, b) => a.start - b.start);
-                this.sensitiveHits = 0;
                 this.onLine?.(line);
-                return;
+                return 'ok';
             }
             // 网络错误、超时不值得换通道重试，留给下一帧
             if (!r.sensitive) {
                 this.onError?.(r.message);
-                return;
+                return 'error';
             }
             // 主通道被内容审核挡住：以后固定走备用
             if (i === 0 && target === api && api.fallback) {
@@ -275,12 +304,13 @@ export class VisualTimeline {
             break;
         }
 
-        // 走到这里说明这一帧确实没看成，且原因是内容审核
-        this.sensitiveHits++;
-        if (this.sensitiveHits >= 2 && !this.visualOff) {
+        // 这一帧确实没看成，且原因是内容审核。
+        // 审核是确定性的，不是偶发，所以第一次就停 —— 不然一整部片子会被拒上千次。
+        if (!this.visualOff) {
             this.visualOff = true;
             this.onBlocked?.('画面被内容审核挡住，这一部只听声音');
         }
+        return 'sensitive';
     }
 
     /** 单次请求。把「被审核」和「网络出错」分开，两者处理方式不一样。 */
@@ -289,9 +319,12 @@ export class VisualTimeline {
         image: string,
         at: number,
     ): Promise<{ ok: true; text: string } | { ok: false; sensitive: boolean; message: string }> {
+        const ac = new AbortController();
+        this.aborts.add(ac);
         try {
             const res = await fetch(`${api.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
+                signal: ac.signal,
                 headers: {
                     'Content-Type': 'application/json',
                     Authorization: `Bearer ${api.apiKey}`,
@@ -322,7 +355,11 @@ export class VisualTimeline {
             if (!text) return { ok: false, sensitive: false, message: '这一帧没描述出来' };
             return { ok: true, text };
         } catch (e: any) {
+            // 退出观影室时主动掐掉的，不算失败
+            if (e?.name === 'AbortError') return { ok: false, sensitive: false, message: '' };
             return { ok: false, sensitive: false, message: e?.message ? String(e.message) : '这一帧没看成' };
+        } finally {
+            this.aborts.delete(ac);
         }
     }
 }

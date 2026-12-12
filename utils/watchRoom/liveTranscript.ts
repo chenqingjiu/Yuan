@@ -1,11 +1,14 @@
 /**
  * 观影室 · 实时听写。
  *
- * 不去解析视频文件，而是直接录播放器正在输出的声音：
- * `<video>` → captureStream() → MediaRecorder 每 15 秒一段 → 解码成 WAV → 语音识别。
+ * 不去解析视频文件，而是直接取播放器正在输出的声音：
+ * `<video>` → Web Audio 的 PCM 采样 → 每 15 秒一段 → WAV → 语音识别。
  *
- * 好处是天然同步：播到哪就录到哪，暂停就没有，拖动也不会错位。
- * 代价是不能提前转完整部片子（观影本来就是实时，可接受）。
+ * 为什么不走 MediaRecorder：安卓 Chrome 录出来的 `audio/webm;codecs=opus`，
+ * `decodeAudioData` 经常直接报「Unable to decode audio data」，
+ * 结果就是偶尔蹦出几个字、大部分台词丢失。改用 PCM 后整条链上没有任何容器解析。
+ *
+ * 兜底：极少数 WebView 不支持 createMediaElementSource，退回 MediaRecorder 那条老路。
  */
 
 export type TranscriptLine = { start: number; end: number; text: string };
@@ -13,6 +16,8 @@ export type TranscriptLine = { start: number; end: number; text: string };
 const ASR_URL = 'https://api.siliconflow.cn/v1/audio/transcriptions';
 const SEG_SECONDS = 15;
 const SEG_MS = SEG_SECONDS * 1000;
+/** 上传采样率。语音模型按 16k 训练，太大只是白花流量。 */
+const OUT_RATE = 16000;
 
 /** 把单声道 PCM 编成 16bit WAV。 */
 function encodeWav(samples: Float32Array, sampleRate: number): Blob {
@@ -43,6 +48,21 @@ function encodeWav(samples: Float32Array, sampleRate: number): Blob {
     return new Blob([buffer], { type: 'audio/wav' });
 }
 
+/** 线性插值降采样。语音识别用不到 48k，16k 足够且体积只有三分之一。 */
+function resample(input: Float32Array, from: number, to: number): Float32Array {
+    if (from === to || !input.length) return input;
+    const ratio = from / to;
+    const out = new Float32Array(Math.max(1, Math.floor(input.length / ratio)));
+    for (let i = 0; i < out.length; i++) {
+        const pos = i * ratio;
+        const i0 = Math.floor(pos);
+        const i1 = Math.min(i0 + 1, input.length - 1);
+        const frac = pos - i0;
+        out[i] = input[i0] * (1 - frac) + input[i1] * frac;
+    }
+    return out;
+}
+
 /** 识别结果会带 🎼😊😡 这类音频事件标记，文字部分用不上。 */
 function cleanText(raw: string): string {
     return raw
@@ -55,6 +75,8 @@ export class LiveTranscript {
     lines: TranscriptLine[] = [];
     onLine?: (line: TranscriptLine) => void;
     onError?: (message: string) => void;
+    /** 采集通路就绪/失效时通知一次，界面用来显示「已听」是否真的在走 */
+    onStatus?: (state: 'pcm' | 'recorder' | 'off', note?: string) => void;
 
     private video: HTMLVideoElement | null = null;
     private stream: MediaStream | null = null;
@@ -63,10 +85,19 @@ export class LiveTranscript {
     private apiKey = '';
     private segStart = 0;
     private segEnd = 0;
-    private decodeCtx: AudioContext | null = null;
+
+    // PCM 通路
+    private ctx: AudioContext | null = null;
+    private proc: ScriptProcessorNode | null = null;
+    private chunks: Float32Array[] = [];
+    private collecting = false;
+    private mode: 'pcm' | 'recorder' | 'off' = 'off';
+
     private queue: { start: number; end: number; blob: Blob }[] = [];
     private inflight = 0;
     private stopped = false;
+    /** 已处理到的时间点：即使某段没识别出字，也让「已听」往前走 */
+    private processedUntil = 0;
 
     get ready(): boolean {
         return !!this.apiKey;
@@ -74,7 +105,7 @@ export class LiveTranscript {
 
     attach(video: HTMLVideoElement, apiKey: string) {
         this.apiKey = apiKey;
-        // 开发模式下 React 会先挂载再“卸载”一次，cleanup 里的 stop() 会把开关关掉；
+        // 开发模式下 React 会先挂载再「卸载」一次，cleanup 里的 stop() 会把开关关掉；
         // 这里重新打开，否则第二次真的播放时采集直接静默退出。
         this.stopped = false;
         if (this.video) return;
@@ -85,39 +116,120 @@ export class LiveTranscript {
     }
 
     /**
-     * captureStream 在刚开始播放时可能还没有音轨，所以每次开录前重新确认一次。
-     * 同一个 video 元素反复调用拿到的是同一个 MediaStream，代价很小。
+     * 建立 PCM 采集。createMediaElementSource 会把声音从 video 改由 AudioContext 输出，
+     * 所以必须 connect 到 destination，否则用户就听不见了 —— 这一步不能省。
      */
-    private ensureStream(): MediaStream | null {
+    private ensurePcm(): boolean {
+        if (this.proc) return true;
         const v = this.video;
-        if (!v) return null;
-        if (this.stream && this.stream.getAudioTracks().length) return this.stream;
-        const cap = (v as any).captureStream?.bind(v) || (v as any).mozCaptureStream?.bind(v);
-        if (!cap) {
-            this.onError?.('当前环境抓不到播放器的声音');
-            return null;
+        if (!v) return false;
+        const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+        if (!Ctx) return false;
+        try {
+            const ctx: AudioContext = new Ctx();
+            const src = ctx.createMediaElementSource(v);
+            const proc = ctx.createScriptProcessor(4096, 1, 1);
+            src.connect(proc);
+            proc.connect(ctx.destination);
+            proc.onaudioprocess = e => {
+                if (!this.collecting) return;
+                this.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+            };
+            this.ctx = ctx;
+            this.proc = proc;
+            this.mode = 'pcm';
+            // 播放是用户点出来的，这时候 resume 一般都能成功
+            void ctx.resume().catch(() => { /* 保持 suspended 就只能指望兜底 */ });
+            if (ctx.state === 'suspended') {
+                // 有些 WebView 要等一拍才 running，给一次机会
+                setTimeout(() => { void ctx.resume().catch(() => { }); }, 120);
+            }
+            this.onStatus?.('pcm');
+            return true;
+        } catch {
+            return false;
         }
+    }
+
+    /** 兜底：老的录制式。多数安卓上解码会失败，只在前一条路走不通时才用。 */
+    private ensureRecorder(): boolean {
+        const v = this.video;
+        if (!v) return false;
+        if (this.stream && this.stream.getAudioTracks().length) return true;
+        const cap = (v as any).captureStream?.bind(v) || (v as any).mozCaptureStream?.bind(v);
+        if (!cap) return false;
         try {
             this.stream = cap();
         } catch {
-            this.onError?.('抓取播放声音失败');
-            return null;
+            return false;
         }
-        return this.stream;
+        if (!this.stream || !this.stream.getAudioTracks().length) return false;
+        this.mode = 'recorder';
+        this.onStatus?.('recorder', '这台浏览器只能用备用录音，台词可能不全');
+        return true;
     }
 
     private handlePause = () => { this.stopSegment(); };
-    private handlePlaying = () => { if (!this.recorder) this.startSegment(); };
+    private handlePlaying = () => { if (!this.recorder && !this.collecting) this.startSegment(); };
 
     private startSegment() {
-        if (this.stopped || this.recorder || !this.video) return;
-        const stream = this.ensureStream();
-        if (!stream) return;
-        const tracks = stream.getAudioTracks();
-        if (!tracks.length) {
-            this.onError?.('这个视频没有声音轨，识别不了台词');
+        if (this.stopped || this.recorder || this.collecting || !this.video) return;
+
+        if (this.mode === 'off' || this.mode === 'pcm') {
+            if (!this.ensurePcm()) {
+                if (!this.ensureRecorder()) {
+                    this.mode = 'off';
+                    this.onStatus?.('off', '这台浏览器抓不到播放声音，台词识别用不了');
+                    this.onError?.('抓不到播放器的声音');
+                    return;
+                }
+            }
+        }
+
+        this.segStart = this.video.currentTime;
+
+        if (this.mode === 'pcm') {
+            this.chunks = [];
+            this.collecting = true;
+            this.timer = window.setTimeout(() => this.finishPcm(), SEG_MS);
             return;
         }
+
+        this.startRecorderSegment();
+    }
+
+    /** PCM 段收尾：拼起来 → 降到 16k → WAV。 */
+    private finishPcm() {
+        if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+        this.collecting = false;
+        const chunks = this.chunks;
+        this.chunks = [];
+        if (this.stopped) return;
+
+        const total = chunks.reduce((n, c) => n + c.length, 0);
+        const rate = this.ctx?.sampleRate || 48000;
+        const start = this.segStart;
+        if (total >= rate * 1) {
+            const merged = new Float32Array(total);
+            let o = 0;
+            for (const c of chunks) { merged.set(c, o); o += c.length; }
+            const pcm = resample(merged, rate, OUT_RATE);
+            this.enqueue({
+                start,
+                end: start + merged.length / rate,
+                blob: encodeWav(pcm, OUT_RATE),
+            });
+        }
+        // 继续录下一段
+        if (this.video && !this.video.paused) window.setTimeout(() => this.startSegment(), 60);
+    }
+
+    private startRecorderSegment() {
+        const v = this.video;
+        const stream = this.stream;
+        if (!v || !stream) return;
+        const tracks = stream.getAudioTracks();
+        if (!tracks.length) return;
         const onlyAudio = new MediaStream(tracks);
         const mime = typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
             ? 'audio/webm;codecs=opus'
@@ -135,13 +247,12 @@ export class LiveTranscript {
             if (this.timer) { clearTimeout(this.timer); this.timer = null; }
             if (this.stopped) return;
             const blob = new Blob(parts, { type: mime });
-            // 太短的段（不到 3 秒）多半是刚暂停/刚拖动留下的残片，识别出来也是噪声
             if (blob.size > 4000 && this.segEnd - this.segStart >= 3) {
                 void this.decode(blob, this.segStart, this.segEnd);
             }
             if (this.video && !this.video.paused) this.startSegment();
         };
-        this.segStart = this.video.currentTime;
+        this.segStart = v.currentTime;
         this.recorder = rec;
         try {
             rec.start();
@@ -155,9 +266,15 @@ export class LiveTranscript {
         }, SEG_MS);
     }
 
-    /** 收尾当前这一段的录制；onstop 里会根据播放状态决定要不要接着录下一段。 */
+    /** 收尾当前这一段；onstop 里会根据播放状态决定要不要接着录下一段。 */
     private stopSegment(final = false) {
         if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+        if (this.mode === 'pcm' || this.collecting) {
+            this.collecting = false;
+            if (final && this.video) this.segEnd = this.video.currentTime;
+            if (this.chunks.length) this.finishPcm();
+            return;
+        }
         const rec = this.recorder;
         if (!rec) return;
         if (final && this.video) this.segEnd = this.video.currentTime;
@@ -168,18 +285,18 @@ export class LiveTranscript {
         } catch { /* 已经停了 */ }
     }
 
+    /** 兜底通路的解码。安卓上失败率很高，失败就跳过，不打断。 */
     private async decode(blob: Blob, start: number, end: number) {
         try {
-            if (!this.decodeCtx) {
-                const Ctx = window.AudioContext || (window as any).webkitAudioContext;
-                this.decodeCtx = new Ctx();
-            }
+            const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+            const ctx = this.ctx || new Ctx();
+            this.ctx = ctx;
             const buf = await blob.arrayBuffer();
-            const audio = await this.decodeCtx.decodeAudioData(buf);
-            const wav = encodeWav(audio.getChannelData(0), audio.sampleRate);
-            this.enqueue({ start, end: start + audio.duration, blob: wav });
+            const audio = await ctx.decodeAudioData(buf);
+            this.enqueue({ start, end: start + audio.duration, blob: encodeWav(audio.getChannelData(0), audio.sampleRate) });
         } catch {
-            this.onError?.('这段声音没能解码');
+            this.processedUntil = Math.max(this.processedUntil, end);
+            this.onError?.('这段声音没能解码，换一段继续');
         }
     }
 
@@ -190,6 +307,8 @@ export class LiveTranscript {
         this.segStart = at;
         this.segEnd = at;
         if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+        this.collecting = false;
+        this.chunks = [];
         if (rec) {
             rec.onstop = null;
             try { if (rec.state !== 'inactive') rec.stop(); } catch { /* 已停 */ }
@@ -227,47 +346,63 @@ export class LiveTranscript {
             if (!res.ok) throw new Error(`识别服务返回 ${res.status}`);
             const data = await res.json();
             const text = cleanText(String(data?.text || ''));
-            if (!text) return;
+            this.processedUntil = Math.max(this.processedUntil, seg.end);
+            if (!text) { this.onLine?.({ start: seg.start, end: seg.end, text: '' }); return; }
             const line = { start: seg.start, end: seg.end, text };
             this.lines.push(line);
             this.lines.sort((a, b) => a.start - b.start);
             this.onLine?.(line);
         } catch (e: any) {
+            this.processedUntil = Math.max(this.processedUntil, seg.end);
+            this.onLine?.({ start: seg.start, end: seg.end, text: '' });
             this.onError?.(e?.message ? String(e.message) : '这段声音没识别出来');
         }
     }
 
-    /** 取当前位置前后一段的台词，作为「此刻在演什么」。 */
-    around(at: number, span = 22): string {
-        const hit = this.lines.filter(l => l.end >= at - span && l.start <= at + span);
+    /**
+     * 取「此刻在演什么」。
+     * 识别本身有十几秒延迟，所以窗口要往前多看一截，否则永远取到空。
+     */
+    around(at: number, back = 75, ahead = 5): string {
+        const hit = this.lines.filter(l => l.end >= at - back && l.start <= at + ahead && l.text);
         return hit.map(l => l.text).join(' / ');
     }
 
-    /** 已经听到第几秒 */
+    /** 已经听到第几秒（按处理完的段算，不按出没出字算） */
     get heardUntil(): number {
-        return this.lines.length ? Math.max(...this.lines.map(l => l.end)) : 0;
+        return this.processedUntil;
     }
 
     /** 把存下来的台词接回来，重看时不用再识别一遍。 */
     restore(lines: TranscriptLine[]) {
         this.lines = [...lines].sort((a, b) => a.start - b.start);
+        this.processedUntil = this.lines.length ? Math.max(...this.lines.map(l => l.end)) : 0;
     }
 
     /** 换片时清掉上一部留下的内容和排队中的段。 */
     clear() {
         this.lines = [];
         this.queue = [];
+        this.chunks = [];
+        this.collecting = false;
+        this.processedUntil = 0;
     }
 
     stop() {
         this.stopped = true;
+        this.segEnd = this.video?.currentTime || this.segEnd;
         this.stopSegment();
         this.video?.removeEventListener('pause', this.handlePause);
         this.video?.removeEventListener('playing', this.handlePlaying);
         try { this.stream?.getTracks().forEach(t => t.stop()); } catch { /* 已停 */ }
-        try { void this.decodeCtx?.close(); } catch { /* 已关 */ }
+        try {
+            if (this.proc) { this.proc.onaudioprocess = null; this.proc.disconnect(); }
+        } catch { /* 已断 */ }
+        try { void this.ctx?.close(); } catch { /* 已关 */ }
         this.stream = null;
         this.video = null;
-        this.decodeCtx = null;
+        this.proc = null;
+        this.ctx = null;
+        this.mode = 'off';
     }
 }
