@@ -44,6 +44,7 @@ export enum AppID {
   Fanwai = 'fanwai', // 拾光 — 番外收藏：私聊生成的小说式番外，收藏后可转发给角色（写入记忆+注入私聊）
   GameHub = 'game_hub', // 游戏大厅 — 小游戏合集（首个内置「你说我猜」综艺局）
   Weread = 'weread', // 微信读书 — 真实书架/笔记/正文（个人自用）+ 角色感知开关
+  WatchRoom = 'watch_room', // 观影室 — 和角色同步看本地影片/录屏，右侧小窗聊天，声音转文字后角色知道在演什么
 }
 
 export interface SystemLogContext {
