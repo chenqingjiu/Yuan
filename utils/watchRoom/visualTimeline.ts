@@ -448,22 +448,24 @@ export class VisualTimeline {
     /**
      * 带时间码的字幕行，给「此刻前后」那段上下文用。
      * 没有时间码，她看到的就是一堆话；有了才知道哪句是刚说的、哪句是三分钟前的。
+     *
+     * 窗口和条数都放宽过：以前只给最近 60 秒、最多 6 句，而电影一分钟常有
+     * 8～15 句台词，等于每轮都在末尾硬砍掉两三句——用户说的「字幕不完整」就是这里。
      */
-    subsLines(at: number, back = 60, ahead = 3, limit = 6): string {
+    subsLines(at: number, back = 90, ahead = 3, limit = 20): string {
         const hits = this.lines.filter(l => l.sub && l.end >= at - back && l.start <= at + ahead);
-        // 同一句常横跨两三帧，按开头重合度合并，留信息更全的那条
+        // 同一句常横跨两三帧，只按「一句是另一句的开头」合并（打字机效果、整句重复）。
+        // 以前是开头重合一半就算同一句，短句会被误杀：「我不知道」和「我不想去」
+        // 前两个字一样，后半句就整句没了。宁可留一条重复，也不能吞台词。
         const kept: TimelineLine[] = [];
         for (const l of hits) {
             const prev = kept[kept.length - 1];
             const cur = l.sub!;
             if (prev?.sub) {
-                if (prev.sub === cur) continue;
-                let i = 0;
-                while (i < prev.sub.length && i < cur.length && prev.sub[i] === cur[i]) i++;
-                if (i / Math.min(prev.sub.length, cur.length) >= 0.5) {
-                    if (cur.length > prev.sub.length) kept[kept.length - 1] = l;
-                    continue;
-                }
+                const a = prev.sub;
+                if (a === cur) continue;
+                if (cur.startsWith(a)) { kept[kept.length - 1] = l; continue; }
+                if (a.startsWith(cur)) continue;
             }
             kept.push(l);
         }

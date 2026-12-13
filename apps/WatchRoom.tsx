@@ -593,7 +593,7 @@ const WatchRoomApp: React.FC = () => {
             // 台词只有一个来源：画面下方烧进去的字幕。
             // 暂停时这一帧是当场读的（更准），没暂停就退回时间轴。
             const frameSub = shot?.sub || '';
-            const windowRaw = visRef.current?.subsLines(at, 60, 3, 6) || '';
+            const windowRaw = visRef.current?.subsLines(at, 90, 3, 20) || '';
             // 定格那一句已经从画面里读到了，时间轴上会重复一遍，去掉
             const windowSub = frameSub
                 ? windowRaw.split('\n').filter(l => !l.trim().endsWith(frameSub)).join('\n')
