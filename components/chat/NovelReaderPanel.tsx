@@ -123,14 +123,19 @@ const NovelReaderPanel: React.FC<NovelReaderPanelProps> = ({ charName, onClose, 
   // AI 共读上下文上报（当前段落 + 最近生词 + 学习模式）。
   // 没有在读的书时必须上报 null：否则父组件的 ref 会一直留着上一本书，
   // 关掉阅读器后角色还在「和你一起读」。
+  // 但书架是异步读 IndexedDB 的：刚挂载那一帧 books 还是空数组、curBook 必然是 null，
+  // 这时候就上报 null，等于把上一个面板留下的上下文提前清掉——用户关掉再点开、
+  // 或者删一本换一本，只要在读书架还没读回来时发消息，角色就「看不到」在读什么。
+  // 所以等书架读完（booksReady）之后再决定要不要清空。
   useEffect(() => {
+    if (!booksReady) return;
     if (!curBook) { onContextChange(null); return; }
     const passage = curBook.passages[idx] || '';
     // 生词优先取当前这本书的，不够 15 个再用其他书的补
     const sameBook = vocab.filter(v => v.bookId === curBook.id);
     const recentVocab = (sameBook.length > 0 ? sameBook : vocab).slice(0, 15);
     onContextChange({ bookTitle: curBook.title, passage, learnMode, recentVocab });
-  }, [curBook, idx, vocab, learnMode, onContextChange]);
+  }, [curBook, idx, vocab, learnMode, onContextChange, booksReady]);
 
   // 面板卸载（关掉阅读器 / 切走角色）时清掉上下文
   useEffect(() => () => onContextChange(null), [onContextChange]);
@@ -405,8 +410,14 @@ const NovelReaderPanel: React.FC<NovelReaderPanelProps> = ({ charName, onClose, 
             onImport={onImportFile}
             onOpen={(id) => { setCurrentBookId(id); setView('reader'); }}
             onRemove={(id) => {
-              setBooks(prev => prev.filter(b => b.id !== id));
-              if (currentBookId === id) { setCurrentBookId(null); setView('shelf'); }
+              const remaining = books.filter(b => b.id !== id);
+              setBooks(remaining);
+              if (currentBookId === id) {
+                // 删掉的正是手上这本：书架里还有别的就直接接上第一本，
+                // 别让共读上下文变成「没在读」——用户下一句问它，它会一脸茫然。
+                setCurrentBookId(remaining[0]?.id ?? null);
+                setView('shelf');
+              }
               deleteBook(id)
                 .then(applyShelfStatus)
                 .catch(error => {

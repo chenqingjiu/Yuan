@@ -4678,6 +4678,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     voiceConfig={apiConfig}
                     onToggleVoice={toggleVoicePanel}
                     onSendVoice={sendVoice}
+                    // 有白框 CSS（装扮）时语音入口挪进「+」面板：第三方样式会把输入行
+                    // 改成 block 并绝对定位那一排图标，多出来的麦克风没人定位，会掉到
+                    // 文本框下面占一行，把输入框撑高 44px。
+                    voiceInMenuOnly={!!(osTheme.chatChromeCustomCss || char?.chromeCustomCss)}
                     onGenerate={handleManualTrigger}
                     sendButtonGenerates={inputPreferences.sendButtonGenerates}
                     enterToSend={inputPreferences.enterToSend}

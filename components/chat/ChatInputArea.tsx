@@ -37,6 +37,13 @@ interface ChatInputAreaProps {
     showPanel: 'none' | 'actions' | 'emojis' | 'chars' | 'voice';
     voiceConfig?: APIConfig;
     onToggleVoice?: () => void;
+    /**
+     * 语音入口只在「+」面板里，输入行不放麦克风。
+     * 用了第三方白框 CSS 时必须开：那些装扮会把输入行改成 block 布局、用绝对定位
+     * 摆一排图标，多出来的麦克风没人定位，就会掉到文本框下面占一整行，
+     * 把输入框撑高 44px（36 → 80）。默认关闭，不影响没装修的用户。
+     */
+    voiceInMenuOnly?: boolean;
     onSendVoice?: (text: string, recording?: Blob) => Promise<void>;
     setShowPanel: (v: 'none' | 'actions' | 'emojis' | 'chars') => void;
     onSend: () => void;
@@ -105,7 +112,7 @@ interface ChatInputAreaProps {
 const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     input, setInput, isTyping, selectionMode, compactHome=false, awayMessageOn=false,
     showPanel, setShowPanel, onSend, onDeleteSelected, onForwardSelected, onFavoriteSelected, favoriteSelectedCount = 0, selectedCount,
-    sendButtonGenerates = false, enterToSend = true, onGenerate, voiceConfig, onToggleVoice, onSendVoice,
+    sendButtonGenerates = false, enterToSend = true, onGenerate, voiceConfig, onToggleVoice, onSendVoice, voiceInMenuOnly = false,
     autoReplyEnabled = false, autoReplySeconds = null, onCancelAutoReply, onInputFocusChange,
     emojis, characters = [], activeCharacterId = '', onCharSelect = () => {},
     emojiSuggestionsEnabled = false, suggestionEmojis = emojis, onManageEmojis, fullEmojiLibrary, onRemoveInvalidEmojis,
@@ -524,6 +531,15 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
 
     // Keep one ordered list so removed or added entries cannot leave holes between pages.
     const actionTiles = [
+        // 语音只在菜单里时，入口放这儿（输入行那个麦克风被第三方装扮定位不了，会掉行撑高）
+        ...(voiceInMenuOnly && onToggleVoice ? [
+            <button key="voice-input" onClick={onToggleVoice} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
+                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border ${acnh ? 'bg-white/70 border-[#e6dab4] text-[#8f674a]' : isDiscordStyle ? 'bg-slate-800 text-sky-300 border-sky-400/20' : 'bg-sky-50 text-sky-500 border-sky-100'}`}>
+                    <Microphone className="w-6 h-6" weight="bold" />
+                </div>
+                <span className="text-xs font-bold">语音输入</span>
+            </button>,
+        ] : []),
         <button key="collaboration" onClick={() => onPanelAction('collaboration')} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
             <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border ${acnh ? 'bg-white/70 border-[#e6dab4] text-[#7c6ee6]' : isDiscordStyle ? 'bg-slate-800 text-indigo-300 border-indigo-400/20' : 'bg-indigo-50 text-indigo-500 border-indigo-100'}`}>
                 <Briefcase className="w-6 h-6" weight="fill" />
@@ -824,11 +840,11 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                             placeholder={IS_IOS_PACKAGE ? '回复由 AI 生成' : '发消息'}
                             style={{ height: 'auto' }}
                         />
-                        {!compactHome && onToggleVoice && <button type="button" aria-label="语音输入" aria-haspopup="dialog" aria-expanded={showPanel === 'voice'} onClick={onToggleVoice}
-                            className={`shrink-0 grid place-items-center w-9 h-11 rounded-full ${showPanel === 'voice' ? 'text-primary' : isPixelStyle ? 'text-[#8f674a]' : 'text-slate-400 hover:text-primary'}`}>
+                        {!compactHome && onToggleVoice && !voiceInMenuOnly && <button type="button" aria-label="语音输入" aria-haspopup="dialog" aria-expanded={showPanel === 'voice'} onClick={onToggleVoice}
+                            className={`sully-chat-voice-button shrink-0 grid place-items-center w-9 h-11 rounded-full ${showPanel === 'voice' ? 'text-primary' : isPixelStyle ? 'text-[#8f674a]' : 'text-slate-400 hover:text-primary'}`}>
                             <Microphone aria-hidden size={22} weight="regular" />
                         </button>}
-                        <button hidden={compactHome} aria-label="表情包面板" onClick={() => setShowPanel(showPanel === 'emojis' ? 'none' : 'emojis')} className={`p-2 shrink-0 ${isDiscordStyle ? 'text-slate-400 hover:text-sky-300' : isPixelStyle ? 'text-[#8f674a] hover:text-[#a16207]' : 'text-slate-400 hover:text-primary'}`}>
+                        <button hidden={compactHome} aria-label="表情包面板" onClick={() => setShowPanel(showPanel === 'emojis' ? 'none' : 'emojis')} className={`sully-chat-emoji-button p-2 shrink-0 ${isDiscordStyle ? 'text-slate-400 hover:text-sky-300' : isPixelStyle ? 'text-[#8f674a] hover:text-[#a16207]' : 'text-slate-400 hover:text-primary'}`}>
                             <Smiley className="w-6 h-6" weight="regular" />
                         </button>
                     </div>
