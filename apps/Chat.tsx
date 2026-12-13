@@ -59,6 +59,7 @@ import McdMiniApp from '../components/mcd/McdMiniApp';
 import LuckinMiniApp from '../components/luckin/LuckinMiniApp';
 import LuckinLocationModal from '../components/luckin/LuckinLocationModal';
 import LuckinHelpModal from '../components/luckin/LuckinHelpModal';
+import NovelReaderPanel from '../components/chat/NovelReaderPanel';
 import { PRESET_THEMES, DEFAULT_ARCHIVE_PROMPTS } from '../components/chat/ChatConstants';
 import { resolveChatTheme } from '../utils/groupChat/theme';
 import ChatHeader from '../components/chat/ChatHeaderShell';
@@ -503,6 +504,14 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // 瑞幸聊天点单模式 (点"瑞一杯"激活: 角色直接调真实工具, 注入定位)
     const luckinChatRef = useRef<import('../utils/luckinToolBridge').LuckinChatState | undefined>(undefined);
 
+    // 小说共读：面板开着时把当前段落 + 学习模式回传，注入对话上下文。
+    // 存 ref 而不是 state —— 它会跟着每次翻页变化，放进 state 会把整个 Chat 重渲染。
+    const [novelReaderOpen, setNovelReaderOpen] = useState(false);
+    const novelCtxRef = useRef<{ bookTitle: string; passage: string; learnMode: 0 | 1 | 2; recentVocab: any[] } | null>(null);
+    const handleNovelContextChange = useCallback((ctx: { bookTitle: string; passage: string; learnMode: 0 | 1 | 2; recentVocab: any[] } | null) => {
+        novelCtxRef.current = ctx;
+    }, []);
+
     // 生成闭包的回落守卫：triggerAI 的异步闭包在用户切到别的角色后才完成时（Chat 内
     // 切角色不卸载组件），迟到的 setMessages 会把旧角色的消息灌进当前会话视图。
     // 按消息 charId 丢弃不属于当前会话的回落——DB 已落库，且 OSContext 会因
@@ -553,6 +562,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         mcdMiniAppRef,
         luckinMiniAppRef,
         luckinChatRef,
+        novelReaderRef: novelCtxRef,
         updateCharacter,
         updateUserProfile,
     });
@@ -2340,6 +2350,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 // 「展示思考」按钮 → 打开思考链设置 modal（开关 / 翻译 API / 心象提示词）
                 if (!char) break;
                 setShowThinkingChainModal(true);
+                break;
+            }
+            case 'novel-reader': {
+                setNovelReaderOpen(v => !v);
                 break;
             }
         }
@@ -5310,6 +5324,15 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     addToast={addToast}
                     onClose={() => setFanwaiOpen(false)}
                     onCollect={async (story) => { await addFanwaiStory(story); }}
+                />
+            )}
+
+            {/* 📖 小说共读悬浮面板：书架 / 阅读器 / 生词本 / Gutenberg 搜索 */}
+            {char && novelReaderOpen && (
+                <NovelReaderPanel
+                    charName={char.name}
+                    onClose={() => { novelCtxRef.current = null; setNovelReaderOpen(false); }}
+                    onContextChange={handleNovelContextChange}
                 />
             )}
 

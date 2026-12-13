@@ -460,6 +460,13 @@ interface UseChatAIProps {
     luckinMiniAppRef?: MutableRefObject<import('../utils/luckinToolBridge').LuckinMiniAppSnapshot | undefined>;
     /** 瑞幸聊天点单模式 (点"瑞一杯"激活): 角色直接调真实 8 工具 + 注入定位/提示词 */
     luckinChatRef?: MutableRefObject<import('../utils/luckinToolBridge').LuckinChatState | undefined>;
+    /** 小说共读上下文：面板里当前段落 + 学习模式，每轮请求时取最新值注入 */
+    novelReaderRef?: MutableRefObject<{
+        bookTitle: string;
+        passage: string;
+        learnMode: 0 | 1 | 2;
+        recentVocab: any[];
+    } | null>;
 }
 
 export const useChatAI = ({
@@ -482,6 +489,7 @@ export const useChatAI = ({
     mcdMiniAppRef,
     luckinMiniAppRef,
     luckinChatRef,
+    novelReaderRef,
     homePhoneContext,
     worldbookScene,
 }: UseChatAIProps) => {
@@ -947,6 +955,7 @@ export const useChatAI = ({
                 mcdMiniSnap: mcdMiniOpen ? mcdMiniSnap : undefined,
                 luckinMiniSnap: luckinMiniOpen ? luckinMiniSnap : undefined,
                 luckinChat: luckinChatOn ? luckinChatRef?.current : undefined,
+                novelReader: novelReaderRef?.current || undefined,
                 timelyByWorker: instantChatRoute,
                 recallEntryPoint: 'chat_app',
                 onPreparationStage:event=>{if(event.status==='end')perfStages['payload.'+event.stage]=event.ms;},
