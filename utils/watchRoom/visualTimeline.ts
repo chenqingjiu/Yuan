@@ -481,6 +481,23 @@ export class VisualTimeline {
             .join(' / ');
     }
 
+    /**
+     * 定格之前那几帧的画面，带时间码，按顺序排。
+     *
+     * 拼图是一包四格读的，四格之间本来就有先后（先坐下、再递纸、最后抬眼）。
+     * 但如果只把「定格那一帧」丢给她，她就只知道最后一格，前面怎么走到这一步的全丢了，
+     * 聊起来只能干巴巴描述一个静止画面。这里把最近这一包按时间摊开给她。
+     *
+     * 只认画面描述：text 和 sub 相同的行是从字幕顶上来的，别把台词又当画面说一遍。
+     */
+    recentShots(at: number, back = 14, limit = 4): string {
+        return this.lines
+            .filter(l => l.text && l.text !== l.sub && l.start < at - 0.4 && l.start >= at - back)
+            .slice(-limit)
+            .map(l => `[${fmt(l.start)}] ${l.text}`)
+            .join('\n');
+    }
+
     get parsedUntil(): number {
         return this.lines.length ? Math.max(...this.lines.map(l => l.end)) : 0;
     }

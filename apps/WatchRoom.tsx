@@ -600,6 +600,8 @@ const WatchRoomApp: React.FC = () => {
                 : windowRaw;
             const heardRaw = trRef.current?.around(at) || '';
             const visualText = shot?.desc || visRef.current?.recentDesc(at, 2) || '';
+            /** 定格之前这一包的四格画面，按时间摊开。没有定格（边播边发）时它就是主画面 */
+            const beforeShots = visRef.current?.recentShots(at, 14, 4) || '';
             const heardText = !frameSub && !windowRaw ? heardRaw : '';
 
             const lines: string[] = [
@@ -608,6 +610,13 @@ const WatchRoomApp: React.FC = () => {
             if (shot) {
                 lines.push(`【定格画面 ${fmtTime(at)}】${shot.desc || '这一帧没看清'}`);
                 lines.push(`【这一帧的字幕】${frameSub || '这一帧没有字幕'}`);
+                // 拼图一包读四格，只给定格那一格等于把前 10 秒全丢了。
+                // 把这一包按时间摊开，她才接得上「先坐下、再递纸」这种连续动作。
+                if (beforeShots) {
+                    lines.push(`【他按暂停前这十几秒，画面是这么走过来的】（时间码是播放位置，不是现在）\n${beforeShots}`);
+                }
+            } else if (beforeShots) {
+                lines.push(`【刚才这几帧的画面】（时间码是播放位置）\n${beforeShots}`);
             } else if (visualText) {
                 lines.push(`【画面】${visualText}`);
             }
@@ -621,9 +630,12 @@ const WatchRoomApp: React.FC = () => {
             if (!shot && !windowSub && !heardText) {
                 lines.push('这一段没看清也没读到字幕，别硬猜剧情，可以问对方刚才演了什么。');
             }
-            lines.push('你对片子的了解只有三处：此刻定格的那一帧、画面下方烧进去的字幕、以及你听见的声音。'
-                + '【定格画面】就是对方按下暂停、想跟你说的那一刻；【暂停前刚演过的】是停下之前那几十秒，'
-                + '用来接上文，不要当成正在发生的事。'
+            lines.push('你对片子的了解只有这几样：此刻定格的那一帧、按暂停前那十几秒连续的画面、'
+                + '画面下方烧进去的字幕、以及你听见的声音。'
+                + '【定格画面】就是对方按下暂停、想跟你说的那一刻；【他按暂停前这十几秒…】是画面怎么一步步走到这一格的，'
+                + '【暂停前刚演过的】是停下之前那几十秒的台词。这两块都是「刚刚」，不是正在发生的事。'
+                + '画面那几行是识图模型每隔 2.5 秒看一格、按顺序转述给你的，要按时间先后理解，'
+                + '别当成同一刻发生的几件事，也别把转述原样念出来。'
                 + '台词只认字幕原文，听来的只作背景；没读到就是没读到，不要靠猜补全。');
             lines.push('聊天要自然，像坐在旁边小声说话；不要主动复述剧情简介，也不要把画面描述原样念出来，'
                 + '但对方问起刚才说了什么，就照字幕转述。');
@@ -704,6 +716,10 @@ const WatchRoomApp: React.FC = () => {
         width: 'min(420px, 88%)', borderRadius: 16, padding: '20px 20px 16px',
         background: '#14141a', border: '1px solid rgba(255,255,255,.1)',
         boxShadow: '0 18px 48px rgba(0,0,0,.55)',
+        // 手机竖屏放不下时要能滚：通道 + 拼图两块加起来已经高过一屏，
+        // 少了这两行，最底下那个按钮就永远卡在屏幕外，划也划不动。
+        maxHeight: '86%', overflowY: 'auto', overscrollBehavior: 'contain',
+        WebkitOverflowScrolling: 'touch',
     };
     // 竖屏时左侧只剩两百多像素，三个按钮横排会挤成两行字，放不下就换行
     const btnGhost: React.CSSProperties = {
