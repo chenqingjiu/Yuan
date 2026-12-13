@@ -70,7 +70,9 @@ export const SKINS = [
 
 const GUTENDEX_API = 'https://gutendex.com/books/?search=';
 const CORS_PROXY = 'https://proxy.cors.sh/';
-const MAX_CHARS = 500;
+const MAX_CHARS = 1000;
+/** 超长段落按句切开后，末块不足这个长度就并回上一块——避免出现只有一两句的碎页（高能段落最容易被切碎）。 */
+const MIN_TAIL = 320;
 const TRANS_MAX = 500;
 
 export const VERSION = 'v9.2.7-sully';
@@ -391,17 +393,30 @@ export function splitPassages(text: string): string[] {
   for (let ri = 0; ri < raw.length; ri++) {
     const p = (raw[ri] || '').trim();
     if (!p) continue;
-    if (p.length > MAX_CHARS) {
-      if (buffer) { result.push(buffer); buffer = ''; }
-      const sentences = p.match(/[^。！？\n…」』]+[。！？\n…」』]*/g) || [p];
-      let chunk = '';
-      for (let si = 0; si < sentences.length; si++) {
-        if ((chunk + sentences[si]).length > MAX_CHARS && chunk) {
-          result.push(chunk); chunk = sentences[si];
-        } else { chunk += sentences[si]; }
-      }
-      if (chunk) result.push(chunk);
-    } else if ((buffer + '\n' + p).length > MAX_CHARS) {
+        if (p.length > MAX_CHARS) {
+            if (buffer) { result.push(buffer); buffer = ''; }
+            const rawSentences = p.match(/[^。！？\n…」』]+[。！？\n…」』]*/g) || [p];
+            // 兜底：整段没有标点、也没有换行时（有些作者就是这么写），上面那条正则
+            // 会把整段当成一句，长度可能几千字。按上限硬切成几块，否则一页就是几千字。
+            const sentences: string[] = [];
+            for (const s of rawSentences) {
+                if (s.length <= MAX_CHARS) { sentences.push(s); continue; }
+                for (let i = 0; i < s.length; i += MAX_CHARS) sentences.push(s.slice(i, i + MAX_CHARS));
+            }
+            let chunk = '';
+            const parts: string[] = [];
+            for (let si = 0; si < sentences.length; si++) {
+                if ((chunk + sentences[si]).length > MAX_CHARS && chunk) {
+                    parts.push(chunk); chunk = sentences[si];
+                } else { chunk += sentences[si]; }
+            }
+            if (chunk) parts.push(chunk);
+            // 末块只剩一两句时并回前一块：单独成页会把一个完整场景硬切成两半。
+            if (parts.length > 1 && parts[parts.length - 1].length < MIN_TAIL) {
+                parts[parts.length - 2] += '\n' + parts.pop()!;
+            }
+            result.push(...parts);
+        } else if ((buffer + '\n' + p).length > MAX_CHARS) {
       if (buffer) result.push(buffer);
       buffer = p;
     } else {

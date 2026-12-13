@@ -545,7 +545,8 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
 
     // ── 小说共读上下文（阅读器当前段落 + 学习模式 + 最近生词） ──
     if (novelReader && novelReader.passage && novelReader.bookTitle) {
-        const passage = novelReader.passage.slice(0, 600);
+        // 一页上限 1000 字（末块合并后可能到 1300），这里留足余量，别把整页砍掉。
+        const passage = novelReader.passage.slice(0, 1400);
         const learnDesc = novelReader.learnMode === 0 ? ''
             : novelReader.learnMode === 1
                 ? '（学习模式：被动复习——聊天中自然地使用生词本里的词，不刻意提问）'
