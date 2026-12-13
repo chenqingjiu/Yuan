@@ -565,6 +565,9 @@ const WatchRoomApp: React.FC = () => {
 
         // 从暂停态发出去的消息，问的就是暂停那一刻。这时候画面和字幕天然对齐，
         // 不需要再去猜「他打字这会儿又演到哪了」。
+        // 暂停时启动的字幕补扫，先等它一会儿：一句一秒半的短台词常常只在
+        // 0.8 秒那一格里露一下，不补就整句丢。
+        await visRef.current?.awaitRescan(1600);
         const pausedAt = v?.paused ? pauseAtRef.current : null;
         const fromPause = pausedAt !== null && !!v && Math.abs(pausedAt - at) < 1.5;
         let shot: PausedShot | null = null;
@@ -757,7 +760,14 @@ const WatchRoomApp: React.FC = () => {
                                 if (!v || v.ended) { pauseAtRef.current = null; return; }
                                 pauseAtRef.current = v.currentTime;
                                 // 暂停瞬间就开始识别，不等他打完字——多半几十秒，早回来了
-                                if (visualApi) void visRef.current?.freeze(v, v.currentTime, visualApi);
+                                if (visualApi) {
+                                    const at = v.currentTime;
+                                    void visRef.current?.freeze(v, at, visualApi);
+                                    // 顺手把最后 15 秒按 0.8 秒一帧补一遍字幕：
+                                    // 后台 2.5 秒一帧会漏掉一闪而过的短句，而她想问的
+                                    // 往往正是这十几秒。只读字幕带，一轮不到一分钱。
+                                    void visRef.current?.rescanSubs(at - 15, at, visualApi);
+                                }
                             }}
                             onSeeked={() => {
                                 const v = videoRef.current;
@@ -771,7 +781,12 @@ const WatchRoomApp: React.FC = () => {
                                     seekTimerRef.current = window.setTimeout(() => {
                                         const vv = videoRef.current;
                                         if (!vv || !vv.paused || vv.ended) return;
-                                        if (visualApi) void visRef.current?.freeze(vv, vv.currentTime, visualApi);
+                                        if (visualApi) {
+                                            const at = vv.currentTime;
+                                            void visRef.current?.freeze(vv, at, visualApi);
+                                            // 拖到哪儿问哪儿，同样把前 15 秒补密一遍
+                                            void visRef.current?.rescanSubs(at - 15, at, visualApi);
+                                        }
                                     }, 500);
                                 }
                             }}
@@ -1181,7 +1196,8 @@ const WatchRoomApp: React.FC = () => {
                                         <div style={{ fontSize: 12.5, fontWeight: 600 }}>拼图解析</div>
                                         <div style={{ fontSize: 10.5, color: '#8a8880', marginTop: 3, lineHeight: 1.5 }}>
                                             每 10 秒把 4 帧拼成一张看一次，花费约降到三分之一，画面还更连贯。
-                                            抽帧密度不变（2.5 秒一帧），台词不会变少。
+                                            按下暂停时会自动把最后 15 秒补密到 0.8 秒一帧（只读字幕），
+                                            一闪而过的短台词也不会漏。
                                         </div>
                                     </div>
                                     <button

@@ -217,6 +217,14 @@ export class VisualTimeline {
     tileMode = true;
     /** 在途请求，退出观影室时一起掐掉，免得关掉页面还在往回打 422 */
     private aborts = new Set<AbortController>();
+    /**
+     * 抓帧互斥。后台解析和暂停补扫共用同一个隐藏 video，
+     * 两边同时 seek 会把对方的帧抓错位（seek 完还没 drawImage，另一边又 seek 走了）。
+     * 锁的粒度是「seek + 画到画布」这一整段，不是单次 seek。
+     */
+    private grabChain: Promise<unknown> = Promise.resolve();
+    /** 暂停补扫的在途任务：发送前最多等它一会儿，别让人干等着 */
+    private rescanJob: Promise<number> | null = null;
     /** 暂停定格的识别结果，按整秒缓存：同一个画面连问几句只花一次钱 */
     private frozenCache = new Map<number, PausedShot>();
     private frozenPending = new Map<number, Promise<PausedShot | null>>();
@@ -295,7 +303,9 @@ export class VisualTimeline {
         const gen = this.gen;
         const stamps: number[] = [];
         for (let t = Math.max(0, from); t < end - step / 2; t += step) {
-            if (this.lines.some(l => Math.abs(l.start - t) < step / 2)) continue;
+            // 只认「有画面描述」的行：暂停补扫插进来的行只有字幕（text 为空），
+            // 不能因为它占了这个时间点，就把画面的抽帧跳过去。
+            if (this.lines.some(l => l.text && Math.abs(l.start - t) < step / 2)) continue;
             stamps.push(t);
         }
         if (!stamps.length) return;
@@ -356,7 +366,9 @@ export class VisualTimeline {
         const gen = this.gen;
         const stamps: number[] = [];
         for (let t = Math.max(0, from); t < end - step / 2; t += step) {
-            if (this.lines.some(l => Math.abs(l.start - t) < step / 2)) continue;
+            // 只认「有画面描述」的行：暂停补扫插进来的行只有字幕（text 为空），
+            // 不能因为它占了这个时间点，就把画面的抽帧跳过去。
+            if (this.lines.some(l => l.text && Math.abs(l.start - t) < step / 2)) continue;
             stamps.push(t);
         }
         if (!stamps.length) return;
@@ -532,6 +544,13 @@ export class VisualTimeline {
         try { v.load(); } catch { /* 释放解码器 */ }
     }
 
+    /** 所有抓帧排成一队，一个画完再轮到下一个。 */
+    private withGrabLock<T>(fn: () => Promise<T>): Promise<T> {
+        const p = this.grabChain.then(fn, fn);
+        this.grabChain = p.then(() => undefined, () => undefined);
+        return p;
+    }
+
     private seek(v: HTMLVideoElement, t: number): Promise<void> {
         if (Math.abs(v.currentTime - t) < 0.05 && v.readyState >= 2) return Promise.resolve();
         return new Promise<void>(resolve => {
@@ -557,7 +576,11 @@ export class VisualTimeline {
      * 字幕之所以读不准，很大一部分原因是整帧缩到 640 时那行小字已经糊了。
      * 单独裁一块出来不缩小，等于把字摆在模型眼前。
      */
-    private async grab(
+    private grab(v: HTMLVideoElement, t: number): Promise<{ full: string; band: string | null } | null> {
+        return this.withGrabLock(() => this.grabNow(v, t));
+    }
+
+    private async grabNow(
         v: HTMLVideoElement,
         t: number,
     ): Promise<{ full: string; band: string | null } | null> {
@@ -594,12 +617,49 @@ export class VisualTimeline {
     }
 
     /**
-     * 拼一包：4 帧 2×2 拼图 + 4 段字幕带竖拼图。
+     * 只抓字幕带。暂停补扫一次要看十几帧，整帧图对补扫没用（那是画面描述的路），
+     * 少生成一张 640 宽的 JPEG，一轮能省下一半编码时间。
+     */
+    private grabBand(v: HTMLVideoElement, t: number): Promise<string | null> {
+        return this.withGrabLock(() => this.grabBandNow(v, t));
+    }
+
+    private async grabBandNow(v: HTMLVideoElement, t: number): Promise<string | null> {
+        try {
+            await this.seek(v, t);
+            const c = this.canvas || (this.canvas = document.createElement('canvas'));
+            const vw = v.videoWidth || 720;
+            const vh = v.videoHeight || 1280;
+            const ctx = c.getContext('2d');
+            if (!ctx) return null;
+            const top = Math.round(vh * BAND_TOP);
+            const bandH = vh - top;
+            if (bandH < 8) return null;
+            const scale = Math.min(1, BAND_WIDTH / vw, BAND_MAX_H / bandH);
+            const bw = Math.max(2, Math.round(vw * scale));
+            const bh = Math.max(2, Math.round(bandH * scale));
+            c.width = bw;
+            c.height = bh;
+            ctx.drawImage(v, 0, top, vw, bandH, 0, 0, bw, bh);
+            return await this.toDataUrl(c);
+        } catch {
+            return null;
+        }
+    }
+
+    /**
      *
      * 直接往两张画布上画，不生成中间图：省一次 JPEG 往返，也少一次画质损失。
      * 整图控制在约 1170 token（和原来单帧差不多），所以四帧等于一帧的钱。
      */
-    private async grabGroup(
+    private grabGroup(
+        v: HTMLVideoElement,
+        stamps: number[],
+    ): Promise<{ grid: string; bands: string | null } | null> {
+        return this.withGrabLock(() => this.grabGroupNow(v, stamps));
+    }
+
+    private async grabGroupNow(
         v: HTMLVideoElement,
         stamps: number[],
     ): Promise<{ grid: string; bands: string | null } | null> {
@@ -865,6 +925,112 @@ export class VisualTimeline {
     /** 已经读过的那一帧，同步取。发送时先看这个，命中的话不用等。 */
     frozen(at: number): PausedShot | null {
         return this.frozenCache.get(Math.round(at)) || null;
+    }
+
+    /**
+     * 暂停补扫：把刚过去的这十几秒按 0.8 秒一帧重看一遍，只读字幕带。
+     *
+     * 后台是 2.5 秒抽一帧，为的是整部片子有张粗粒度的时间轴；但一句一秒半的
+     * 短台词，完全可能整句落在两帧之间，从头到尾都没被拍到。而用户按下暂停的
+     * 那一刻，恰恰就是她想追问的那一段——这时候在这十几秒里补一遍密采样，
+     * 只发字幕带（不看画面、不拼图），一句一句补进时间轴。
+     *
+     * 便宜：一张字幕带小图几分钱，十几帧一轮不到一分钱；而且只在暂停时跑，
+     * 平时一分不花。
+     *
+     * 已经读到字幕的时间点不再重看，补的是真正的空洞。
+     */
+    async rescanSubs(from: number, to: number, api: VisualApi, step = 0.8): Promise<number> {
+        const v = this.video;
+        if (!v || !api.apiKey || !api.model || this.visualOff) return 0;
+
+        const gen = this.gen;
+        const duration = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : to;
+        const start = Math.max(0, from);
+        const end = Math.min(to, duration);
+        if (end - start < 0.6) return 0;
+
+        const stamps: number[] = [];
+        for (let t = start; t < end - step / 2; t += step) {
+            // 前后 0.6 秒内已经有字幕的，说明这一小段读到了，不用重跑
+            if (this.lines.some(l => l.sub && Math.abs(l.start - t) < 0.6)) continue;
+            stamps.push(t);
+        }
+        if (!stamps.length) return 0;
+
+        const job = (async () => {
+            let added = 0;
+            let dead = false;
+            // 先把图一张张抓出来（抓帧必须串行，同一个 video），再并发去问
+            const frames: Array<{ t: number; band: string }> = [];
+            for (const t of stamps) {
+                if (this.stopped || this.visualOff || gen !== this.gen) break;
+                const band = await this.grabBand(v, t);
+                if (band) frames.push({ t, band });
+            }
+            if (!frames.length) return 0;
+
+            const queue = [...frames];
+            const worker = async () => {
+                while (queue.length && !dead) {
+                    if (this.stopped || this.visualOff || gen !== this.gen) return;
+                    const f = queue.shift()!;
+                    // 只发字幕带：补扫要的是台词，一张小图就够
+                    const targets: VisualApi[] = [this.useFallback && api.fallback ? api.fallback : api];
+                    if (targets[0] === api && api.fallback) targets.push(api.fallback);
+                    for (const target of targets) {
+                        const r = await this.ask(target, { full: '', band: f.band }, f.t, true);
+                        if (r.ok) {
+                            if (this.commitSub(r.text, f.t, step, gen)) added++;
+                            break;
+                        }
+                        // 网络错就别换通道重试了，少打一次是一次
+                        if (!r.sensitive) { dead = true; break; }
+                    }
+                }
+            };
+            await Promise.all([worker(), worker(), worker()]);
+            return added;
+        })();
+
+        this.rescanJob = job;
+        try {
+            return await job;
+        } finally {
+            if (this.rescanJob === job) this.rescanJob = null;
+        }
+    }
+
+    /**
+     * 等补扫跑完，最多等 maxMs。
+     *
+     * 发送时用：对方多半是「暂停 → 慢慢打字」，这几秒补扫一般已经跑完；
+     * 万一打得特别快，就等一小会儿再发，别让消息里缺这一段。
+     */
+    async awaitRescan(maxMs = 1600): Promise<void> {
+        const job = this.rescanJob;
+        if (!job) return;
+        await Promise.race([job.then(() => undefined, () => undefined), sleep(maxMs)]);
+    }
+
+    /**
+     * 补扫的结果只写字幕，不写画面：text 留空，免得被当成「这一帧的画面描述」
+     * 塞进 recentShots 里。
+     */
+    private commitSub(raw: string, at: number, step: number, gen: number): boolean {
+        if (gen !== this.gen) return false;
+        const shot = parseShot(raw);
+        if (!shot.sub) return false;
+        const sub = shot.sub.slice(0, 80);
+        const near = this.lines.find(l => Math.abs(l.start - at) < step / 2 + 0.05);
+        if (near) {
+            if (near.sub) return false;
+            near.sub = sub;
+            return true;
+        }
+        this.lines.push({ start: at, end: at + step, text: '', sub });
+        this.lines.sort((a, b) => a.start - b.start);
+        return true;
     }
 
     /**
