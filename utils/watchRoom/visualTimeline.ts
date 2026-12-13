@@ -1198,10 +1198,13 @@ export class VisualTimeline {
 
         const ac = new AbortController();
         this.aborts.add(ac);
-        // 一条帧描述正常 2～5 秒；挂到 60 秒那种多半是通道抽风，
-        // 不掐掉就会一直占着并发位，退出时还会被记成一条「已取消」的错。
+        // 一条单帧描述正常 2～5 秒；但 32B 这类推理模型在长片里排队，
+        // 25 秒会成批超时，那一包画面和字幕就白丢了。单帧放到 40 秒，
+        // 拼图（四格 + 字幕带）图更大、更慢，给到 55 秒。
+        // 真卡死的仍会被掐掉；退出时 abortAll 会立刻中止，不会留着往回打。
         let timedOut = false;
-        const killer = window.setTimeout(() => { timedOut = true; ac.abort(); }, 25000);
+        const budget = images.length > 1 ? 55000 : 40000;
+        const killer = window.setTimeout(() => { timedOut = true; ac.abort(); }, budget);
         try {
             const res = await fetch(`${api.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',

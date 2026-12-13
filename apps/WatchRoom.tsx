@@ -689,7 +689,13 @@ const WatchRoomApp: React.FC = () => {
             // 从暂停态发出去的那一轮，说完自动接着播（设置里可以关掉）
             if (resumeAfterRef.current) {
                 resumeAfterRef.current = false;
-                void videoRef.current?.play().catch(() => { /* 用户自己又按了暂停 */ });
+                // 已经播到结尾时不能再调 play()：HTML 规范里 ended 状态下 play()
+                // 会把播放位置重置为 0 重新播放，用户「没动，它自己从头开始」就是这句。
+                const vv = videoRef.current;
+                const atEnd = !!vv && (vv.ended || (vv.duration > 0 && vv.currentTime >= vv.duration - 0.4));
+                if (vv && !atEnd) {
+                    void vv.play().catch(() => { /* 用户自己又按了暂停 */ });
+                }
             }
         }
     }, [input, char, busy, apiConfig, userProfile, title, msgs, visualApi]);
@@ -768,6 +774,15 @@ const WatchRoomApp: React.FC = () => {
                                     // 往往正是这十几秒。只读字幕带，一轮不到一分钱。
                                     void visRef.current?.rescanSubs(at - 15, at, visualApi);
                                 }
+                            }}
+                            onEnded={() => {
+                                // 播到结尾了。把「暂停那一刻」和「这一轮要不要自动续播」一起清掉：
+                                // ended 状态下调 play() 会让浏览器回到 0 重新播，看着就像
+                                // 「看完了自己又从头开始」。这条兜的是所有入口，不只是发送那一处。
+                                pauseAtRef.current = null;
+                                resumeAfterRef.current = false;
+                                const v = videoRef.current;
+                                if (v) void persist(v.currentTime, true);
                             }}
                             onSeeked={() => {
                                 const v = videoRef.current;
