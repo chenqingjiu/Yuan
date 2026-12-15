@@ -18,11 +18,9 @@ export enum AppID {
   CheckPhone = 'check_phone',
   FriendFeed = 'friend_feed',
   Social = 'social',
-  Study = 'study',
   FAQ = 'faq',
   Game = 'game',
   Worldbook = 'worldbook', 
-  Novel = 'novel', 
   Bank = 'bank', // New App
   XhsStock = 'xhs_stock', // XHS image stock for publishing
   SpecialMoments = 'special_moments', // Valentine's Day & future events
@@ -1419,47 +1417,6 @@ export interface Worldbook extends WorldbookEntryConfig {
     category: string; 
     createdAt: number;
     updatedAt: number;
-}
-
-// --- NOVEL / CO-WRITING TYPES ---
-export interface NovelProtagonist {
-    id: string;
-    name: string;
-    role: string; // e.g. "Protagonist", "Villain"
-    description: string;
-}
-
-export interface NovelSegment {
-    id: string;
-    role?: 'writer' | 'commenter' | 'analyst'; 
-    type: 'discussion' | 'story' | 'analysis'; 
-    authorId: string; 
-    content: string;
-    timestamp: number;
-    focus?: string; 
-    targetSegId?: string;
-    meta?: {
-        tone?: string;
-        suggestion?: string;
-        reaction?: string;
-        technique?: string;
-        mood?: string;
-    };
-}
-
-export interface NovelBook {
-    id: string;
-    title: string;
-    subtitle?: string; 
-    summary: string;
-    coverStyle: string; 
-    coverImage?: string; 
-    worldSetting: string;
-    collaboratorIds: string[]; 
-    protagonists: NovelProtagonist[];
-    segments: NovelSegment[];
-    createdAt: number;
-    lastActiveAt: number;
 }
 
 // =====================================================================
@@ -4261,68 +4218,6 @@ export interface SocialAppProfile {
     likeCount?: string;
 }
 
-export interface StudyChapter {
-    id: string;
-    title: string;
-    summary: string;
-    difficulty: 'easy' | 'normal' | 'hard';
-    isCompleted: boolean;
-    rawContentRange?: { start: number, end: number }; 
-    content?: string; 
-}
-
-export interface StudyCourse {
-    id: string;
-    title: string;
-    rawText: string; 
-    chapters: StudyChapter[];
-    currentChapterIndex: number;
-    createdAt: number;
-    coverStyle: string; 
-    totalProgress: number; 
-    preference?: string; 
-}
-
-export interface StudyTutorPreset {
-    id: string;
-    name: string;
-    prompt: string;
-}
-
-// --- QUIZ / PRACTICE BOOK TYPES ---
-export interface QuizQuestionNote {
-    question: string;
-    answer: string;
-    timestamp: number;
-}
-
-export interface QuizQuestion {
-    id: string;
-    type: 'choice' | 'true_false' | 'fill_blank';
-    stem: string;
-    options?: string[];
-    answer: string;           // For choice: "A"/"B"/etc, true_false: "true"/"false", fill_blank: the text
-    explanation: string;
-    userAnswer?: string;
-    isCorrect?: boolean;
-    notes?: QuizQuestionNote[];  // Follow-up Q&A notes per question
-}
-
-export interface QuizSession {
-    id: string;
-    courseId: string;
-    chapterId: string;
-    chapterTitle: string;
-    courseTitle: string;
-    questions: QuizQuestion[];
-    score: number;
-    totalQuestions: number;
-    aiReview: string;         // AI review/commentary full text
-    status: 'in_progress' | 'graded';
-    createdAt: number;
-    gradedAt?: number;
-}
-
 export type GameTheme = 'fantasy' | 'cyber' | 'horror' | 'modern';
 
 export interface GameActionOption {
@@ -4380,7 +4275,7 @@ export interface GameSession {
     lastPlayedAt: number;
 }
 
-export type MessageType = 'contract_card' | 'friend_feed_share_card' | 'friend_feed_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'video' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'novel_card' | 'world_card' | 'sim_card' | 'phone_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'fanwai_card' | 'location_card' | 'game_replay' | 'letter_card' | 'letter_reply_card';
+export type MessageType = 'contract_card' | 'friend_feed_share_card' | 'friend_feed_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'video' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'world_card' | 'sim_card' | 'phone_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'fanwai_card' | 'location_card' | 'game_replay' | 'letter_card' | 'letter_reply_card';
 
 export interface Message {
     id: number;
@@ -4480,12 +4375,10 @@ export interface FullBackupData {
     roomTodos?: RoomTodo[]; 
     roomNotes?: RoomNote[];
     socialPosts?: SocialPost[]; 
-    courses?: StudyCourse[]; 
     games?: GameSession[];
     worldbooks?: Worldbook[]; 
     roomCustomAssets?: { id?: string; name: string; image: string; defaultScale: number; description?: string; visibility?: 'public' | 'character'; assignedCharIds?: string[] }[]; 
     
-    novels?: NovelBook[];
     vrNovels?: VRWorldNovel[];          // 虚拟世界「彼方」全局小说库
     vrAnnotations?: VRNovelAnnotation[]; // 虚拟世界小说批注
     customCreatorParts?: CustomCreatorPart[]; // 捏脸系统自定义部件
@@ -4556,13 +4449,6 @@ export interface FullBackupData {
     xhsActivities?: XhsActivityRecord[];
     xhsOwnedPosts?: XhsOwnedPost[];
     xhsStockImages?: XhsStockImage[];
-
-    // Study Room settings
-    studyApiConfig?: Partial<APIConfig>;
-    studyTutorPresets?: StudyTutorPreset[];
-
-    // Quiz / Practice Book
-    quizSessions?: QuizSession[];
 
     // Guidebook (攻略本)
     guidebookSessions?: GuidebookSession[];

@@ -14,7 +14,6 @@ import { useLocalDateKey } from '../../../hooks/useLocalDateKey';
 import {
     readApiUsageDay,
     readFriendFeedDigest,
-    readLatestCourseDigest,
     readLatestGameDigest,
     readLatestGuidebookSession,
     readMemoryNote,
@@ -24,16 +23,13 @@ import {
     PREVIEW_FRIEND_FEED,
     PREVIEW_GUIDEBOOK,
     PREVIEW_MEMORY_NOTE,
-    PREVIEW_STUDY,
     PREVIEW_TRPG,
     guidebookProgressView,
     memoryNoteView,
-    studyProgressView,
     trpgProgressView,
     type FriendFeedWidgetDigest,
     type GuidebookProgressView,
     type MemoryNoteView,
-    type StudyProgressView,
     type TrpgProgressView,
 } from '../../../utils/launcherWidgetData/archive';
 
@@ -101,15 +97,6 @@ export function useMemoryNote(char: CharacterProfile | null, staticPreview: bool
 export function useFriendFeedDigest(staticPreview: boolean): FriendFeedWidgetDigest | undefined {
     const digest = useWidgetRead(staticPreview ? null : 'feed', readFriendFeedDigest, subscribeFriendFeed);
     return staticPreview ? PREVIEW_FRIEND_FEED : digest;
-}
-
-/** 最近学的课程。返回 null = 一门课都没有。 */
-export function useStudyProgress(staticPreview: boolean): StudyProgressView | null | undefined {
-    const view = useWidgetRead(staticPreview ? null : 'study', async () => {
-        const digest = await readLatestCourseDigest();
-        return digest ? studyProgressView(digest) : null;
-    });
-    return staticPreview ? PREVIEW_STUDY : view;
 }
 
 /** 最近玩的一局跑团。返回 null = 还没开过局。 */

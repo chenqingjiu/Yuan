@@ -124,8 +124,6 @@ const ACNH_ICON_MAP: Partial<Record<AppID, React.ReactNode>> = {
     <circle cx="64" cy="50" r="4" fill="#FC736D" /><circle cx="72" cy="58" r="4" fill="#82D5BB" />
   </>),
   [AppID.Journal]: draw([21, 24, 79, 77], bookGlyph),
-  [AppID.Novel]: draw([21, 24, 79, 77], bookGlyph),
-  [AppID.Study]: draw([21, 24, 79, 77], bookGlyph),
   [AppID.Worldbook]: draw([21, 24, 79, 77], bookGlyph),
   [AppID.Guidebook]: draw([21, 24, 79, 77], bookGlyph),
   [AppID.LifeRecord]: draw([21, 22, 79, 79], <>

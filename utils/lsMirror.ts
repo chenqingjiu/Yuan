@@ -10,7 +10,7 @@
  * 启动时若发现某键在 localStorage 里缺失而镜像里有，就回填。真值仍是 localStorage，
  * 镜像只在"丢了"的时候兜底——localStorage 里已有的值永远优先，不会被镜像覆盖。
  *
- * 注意 removeItem 语义：个别键（如 study_api_config）以"删除 = 恢复默认"为语义，
+ * 注意 removeItem 语义：个别键以"删除 = 恢复默认"为语义，
  * 所以镜像必须靠频繁快照（启动后 / 页面隐藏 / pagehide / 定时）及时把删除同步进去，
  * 避免启动回填把用户已删除的配置复活。实际的复活窗口 ≈ "删完立刻杀进程且没触发过
  * 一次 pagehide"，可以接受。
@@ -42,8 +42,6 @@ export const MIRRORED_KEYS: readonly string[] = [
     'os_dream_collection',               // 梦境盲盒收藏册（账号级图鉴，纯积累不可再生）
     'world_home_api',                    // 家园全局 API 覆盖
     'world_custom_styles',               // 家园自定义文风收藏
-    'study_api_config',
-    'study_tutor_presets',
     'check_phone_api',                   // 查手机独立 API
     'push_vapid_v1',                     // VAPID 密钥对，须与浏览器既有推送订阅匹配
     'chat_archive_prompts',

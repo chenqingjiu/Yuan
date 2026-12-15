@@ -1,15 +1,15 @@
 /**
- * 桌面组件 extra 分区（笔友会、写歌、彼方三件、问 Sully、存储空间、今天是什么日子、电量）的纯计算和静态预览示例数据。
+ * 桌面组件 extra 分区（写歌、彼方三件、问 Sully、存储空间、今天是什么日子、电量）的纯计算和静态预览示例数据。
  * 取数 Hook 在 components/launcher/widgetData/extra.ts；这里不碰数据库、不碰 React，方便单测。
  */
-import type { NovelBook, SongSheet, VRGuestbookMessage } from '../../types';
+import type { SongSheet, VRGuestbookMessage } from '../../types';
 import { SONG_GENRES, SONG_MOODS } from '../songPrompts';
 import { checkSpecialDates } from '../realtimeWorldCore';
 import { addLocalDays, getCalendarDayDifference, getLocalDateKey, parseLocalDateKey } from '../localDate';
 import { formatBytes, type StorageOverview } from '../storageStats';
 import { formatHHmm } from '../launcherWidgetData';
 
-// —— 笔友会 / 写歌 ——
+// —— 写歌 ——
 
 /** 最近动过的那一个（lastActiveAt 最大）；空列表返回 null。 */
 export function pickLatestByActivity<T extends { lastActiveAt: number }>(list: readonly T[]): T | null {
@@ -19,16 +19,6 @@ export function pickLatestByActivity<T extends { lastActiveAt: number }>(list: r
 }
 
 const EXCERPT_MAX = 120;
-
-/** 书里最新一段正文的开头（空白压成一个空格）；还没有正文时用简介。 */
-export function novelExcerpt(book: Pick<NovelBook, 'segments' | 'summary'>): string {
-    const segments = book.segments || [];
-    let text = '';
-    for (let i = segments.length - 1; i >= 0; i--) {
-        if (segments[i].type === 'story' && segments[i].content?.trim()) { text = segments[i].content; break; }
-    }
-    return (text || book.summary || '').replace(/\s+/g, ' ').trim().slice(0, EXCERPT_MAX);
-}
 
 /** 「流行 · 浪漫」。 */
 export function songStyleText(song: Pick<SongSheet, 'genre' | 'mood'>): string {
@@ -147,12 +137,6 @@ export function specialDayInfo(todayKey: string): SpecialDayInfo {
 }
 
 // —— 静态预览示例 ——
-
-export const PREVIEW_NOVEL = {
-    title: '雨停之前',
-    excerpt: '她把伞往他那边偏了一点，说反正自己的肩膀已经湿了。路灯一盏一盏亮起来。',
-    collaborators: [{ name: '小明', avatar: '' }],
-};
 
 export const PREVIEW_SONG = {
     title: '晚风的地址',

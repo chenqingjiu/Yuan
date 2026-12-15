@@ -60,11 +60,9 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   CheckPhone: ({ className }) => <DeviceMobileCamera className={className} weight="regular" />,
   FriendFeed: ({ className }) => <BibiIcon variant="line" className={className} />,
   Social: ({ className }) => <Fire className={className} weight="regular" />,
-  Study: ({ className }) => <Books className={className} weight="regular" />,
   FAQ: ({ className }) => <Question className={className} weight="regular" />,
   Game: ({ className }) => <GameController className={className} weight="regular" />,
   Worldbook: ({ className }) => <Globe className={className} weight="regular" />,
-  Novel: ({ className }) => <PenNib className={className} weight="regular" />,
   Bank: ({ className }) => <PiggyBank className={className} weight="regular" />,
   XhsFreeRoam: ({ className }) => <Compass className={className} weight="regular" />,
   XhsStock: ({ className }) => <Camera className={className} weight="regular" />,
@@ -111,11 +109,9 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.Journal, name: '交换日记', icon: 'Journal', color: 'amber' },
   // { id: AppID.Handbook, name: '手账', icon: 'Handbook', color: 'fuchsia' }, // Hidden temporarily, pending update
   { id: AppID.Social, name: 'Spark', icon: 'Social', color: 'red' },
-  { id: AppID.Study, name: '自习室', icon: 'Study', color: 'emerald' },
   { id: AppID.Game, name: 'TRPG', icon: 'Game', color: 'orange' },
   { id: AppID.GameHub, name: '游戏大厅', icon: 'GameHub', color: 'emerald' },
   { id: AppID.CharCreatorDev, name: '捏脸·开发', icon: 'CharCreatorDev', color: 'amber' }, // 常驻桌面，紧跟游戏大厅；设置 → 桌面可关掉
-  { id: AppID.Novel, name: '笔友会', icon: 'Novel', color: 'amber' },
   { id: AppID.Fanwai, name: '拾光', icon: 'Fanwai', color: 'amber' },
   { id: AppID.Songwriting, name: '写歌', icon: 'Songwriting', color: 'fuchsia' },
   { id: AppID.VRWorld, name: '彼方', icon: 'VRWorld', color: 'indigo' },

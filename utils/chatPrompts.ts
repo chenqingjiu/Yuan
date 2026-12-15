@@ -103,7 +103,6 @@ function summarizeGroupMsgContent(m: Message): string {
         case 'html_card': return meta.groupGameRecap ? String(m.content || '').slice(0, GROUP_MSG_TEXT_CAP) : '[HTML卡片]';
         case 'news_card': return '[新闻卡片]';
         case 'trpg_card': return `[TRPG游戏片段${meta.trpg?.gameTitle ? '：《' + meta.trpg.gameTitle + '》' : ''}]`;
-        case 'novel_card': return `[笔友会小说章节${meta.novel?.bookTitle ? '：《' + meta.novel.bookTitle + '》' : ''}]`;
         case 'world_card': return `[家园生活记录${meta.worldName ? '：' + meta.worldName : ''}]`;
         case 'sim_card': return `[一段回忆${meta.simCard?.theme ? '：' + meta.simCard.theme : ''}]`;
         case 'phone_card': return `[手机内容${meta.phoneCard?.title ? '：' + meta.phoneCard.title : ''}]`;
@@ -1629,9 +1628,9 @@ ${voiceActingGuide()}`;
                         content = `${timeStr} [系统卡片]`;
                     }
                 }
-                else if ((m.type as string) === 'trpg_card' || (m.type as string) === 'novel_card') {
-                    // TRPG 跑团片段 / 笔友会小说章节：从对应 app 多选转发进来的内容。
-                    // 复用 normalizeMessageContent 翻成完整文本，让角色"记得"一起玩过/写过什么。
+                else if ((m.type as string) === 'trpg_card') {
+                    // TRPG 跑团片段：从对应 app 多选转发进来的内容。
+                    // 复用 normalizeMessageContent 翻成完整文本，让角色"记得"一起玩过。
                     content = `${timeStr} ${normalizeMessageContent(m, char?.name || '你', userProfile?.name || '用户')}`;
                 }
                 else content = `${timeStr} ${sourceTag} ${content}`;

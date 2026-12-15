@@ -10,8 +10,8 @@
  *   省掉的是整份解析校验和读全部角色。缺摘要时按哔哔自己的读法完整读一次，算好写回。
  * - API 用量：调用记录表里和整份记录并排存一条按天汇总，写记录的同一个事务里更新。缺汇总时让记录重写一遍补上。
  */
-import { DB, openDB, API_USAGE_DAILY_ID, WIDGET_DIGEST_INDEX, courseWidgetDigest, gameWidgetDigest, type ApiUsageDay, type CourseWidgetDigest, type GameWidgetDigest } from '../db';
-import type { GameSession, GuidebookSession, StudyCourse } from '../../types';
+import { DB, openDB, API_USAGE_DAILY_ID, WIDGET_DIGEST_INDEX, gameWidgetDigest, type ApiUsageDay, type GameWidgetDigest } from '../db';
+import type { GameSession, GuidebookSession } from '../../types';
 import type { MemoryNode } from '../memoryPalace/types';
 import { FRIEND_FEED_KEY, normalizePublicFriendFeed, parseFriendFeed } from '../friendFeed';
 import {
@@ -63,10 +63,6 @@ async function readLatestDigest<T>(storeName: string, rebuild: (row: any) => T):
     });
     return (await readTop()).key;
 }
-
-/** 最近学的课程。旧课程没有学习时间，补摘要时拿创建时间顶上。 */
-export const readLatestCourseDigest = () =>
-    readLatestDigest<CourseWidgetDigest>('courses', (course: StudyCourse) => courseWidgetDigest(course, course.createdAt));
 
 /** 最近玩的一局跑团（按 lastPlayedAt，与跑团列表同一个排序）。 */
 export const readLatestGameDigest = () =>

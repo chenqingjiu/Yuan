@@ -180,7 +180,7 @@ describe('apiSlots 预设引用、快照指纹与自动保存校验', () => {
     expect(fallback.apiKey).toBe('sk-or-secret');
     expect(fallback.model).toBe('deepseek/deepseek-r1');
 
-    // 2. 自习室 / 模拟人生单独填了本地免密地址、Key 留空 → 保持空 Key，绝不把 sk-or-secret 拼进去！
+    // 2. 独立应用单独填了本地免密地址、Key 留空 → 保持空 Key，绝不把 sk-or-secret 拼进去！
     const localOverride = resolveAuxiliaryApi(
       { baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '', model: 'llama3' },
       globalWithPreset,

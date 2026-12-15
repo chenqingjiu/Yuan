@@ -5,11 +5,11 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NovelBook, SongSheet, VRGuestbookMessage } from '../types';
+import type { SongSheet, VRGuestbookMessage } from '../types';
 import {
-    PREVIEW_GUESTBOOK, PREVIEW_MUSIC_ROOM, PREVIEW_NOVEL, PREVIEW_SONG, PREVIEW_VR_RECENT,
+    PREVIEW_GUESTBOOK, PREVIEW_MUSIC_ROOM, PREVIEW_SONG, PREVIEW_VR_RECENT,
     formatBatteryPercent, formatSpecialDayHeading, formatVRNextLogin, isBatteryLow, latestGuestbookEntries, normalizeBattery,
-    novelExcerpt, pickLatestByActivity, songStyleText, specialDayInfo, storageView,
+    pickLatestByActivity, songStyleText, specialDayInfo, storageView,
 } from './launcherWidgetData/extra';
 import { getLocalDateKey } from './localDate';
 
@@ -24,7 +24,7 @@ vi.mock('../context/OSContext', () => ({
     isPaperWallpaper: () => false,
     useOS: () => ({
         theme: {}, characters: [{ id: 'c1', name: '小明', avatar: '', description: '' }], activeCharacterId: null,
-        novels: [], songs: [], unreadMessages: {}, lastMsgTimestamp: 0, isDataLoaded: true,
+        songs: [], unreadMessages: {}, lastMsgTimestamp: 0, isDataLoaded: true,
         virtualTime: { hours: 9, minutes: 0, day: 'Mon' }, userProfile: { name: '小明' },
         openApp: () => {}, setActiveCharacterId: () => {},
     }),
@@ -39,13 +39,6 @@ describe('笔友会 / 写歌的挑选', () => {
     it('挑 lastActiveAt 最大的那个，空列表是 null', () => {
         expect(pickLatestByActivity([{ id: 'a', lastActiveAt: 1 }, { id: 'b', lastActiveAt: 3 }, { id: 'c', lastActiveAt: 2 }])?.id).toBe('b');
         expect(pickLatestByActivity([])).toBeNull();
-    });
-    it('最新一段正文的开头；讨论段跳过，没有正文用简介', () => {
-        const seg = (type: 'story' | 'discussion', content: string) => ({ id: content, type, authorId: 'c1', content, timestamp: 0 });
-        const book = { summary: '简介', segments: [seg('story', '第一段'), seg('story', '第二段\n\n  接着'), seg('discussion', '讨论')] } as Pick<NovelBook, 'segments' | 'summary'>;
-        expect(novelExcerpt(book)).toBe('第二段 接着');
-        expect(novelExcerpt({ summary: '只有简介', segments: [seg('discussion', '讨论')] } as Pick<NovelBook, 'segments' | 'summary'>)).toBe('只有简介');
-        expect(novelExcerpt({ summary: '', segments: [seg('story', '长'.repeat(300))] } as Pick<NovelBook, 'segments' | 'summary'>)).toHaveLength(120);
     });
     it('曲风和情绪写成中文', () => {
         expect(songStyleText({ genre: 'folk', mood: 'nostalgic' } as Pick<SongSheet, 'genre' | 'mood'>)).toBe('民谣 · 怀旧');
@@ -225,7 +218,6 @@ describe('今天是什么日子', () => {
 });
 
 const WIDGETS = {
-    novelLatest: ['../components/launcher/widgets/NovelLatestWidget', ['2x2', '4x2']],
     songLatest: ['../components/launcher/widgets/SongLatestWidget', ['2x2']],
     vrRecent: ['../components/launcher/widgets/VRRecentWidget', ['2x2', '4x2']],
     vrMusicRoom: ['../components/launcher/widgets/VRMusicRoomWidget', ['2x2']],
@@ -242,7 +234,6 @@ const render = (Widget: React.FC<Record<string, unknown>>, kind: string, size: s
 describe('静态预览', () => {
     it('每个组件每个尺寸都同步排出示例内容', async () => {
         const expected: Record<keyof typeof WIDGETS, string> = {
-            novelLatest: PREVIEW_NOVEL.title,
             songLatest: PREVIEW_SONG.title,
             vrRecent: PREVIEW_VR_RECENT.activity,
             vrMusicRoom: PREVIEW_MUSIC_ROOM.title,
@@ -274,7 +265,6 @@ describe('私人数据只在文本节点里', () => {
             useWidgetCharacter: () => ({ id: 'c1', name: '小明', avatar: '', description: '' }),
         }));
         vi.doMock('../components/launcher/widgetData/extra', () => ({
-            useLatestNovel: () => ({ title: `${POISON}书名`, excerpt: `${POISON}正文`, collaborators: [{ name: '小明', avatar: '' }] }),
             useLatestSong: () => ({ title: `${POISON}歌名`, style: '流行 · 浪漫', status: 'draft', collaborator: { name: '小明', avatar: '' } }),
             useVRRecent: () => ({
                 status: 'ready', card: { room: '图书馆', activity: `${POISON}活动`, at: Date.now() }, mode: 'auto',

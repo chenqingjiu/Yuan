@@ -25,7 +25,6 @@ export const APP_SHORTCUT_ENTRIES: Partial<Record<AppID, Entry[]>> = {
   [AppID.CheckPhone]: pages(['home', '手机桌面', 'characters'], ['chat', '聊天记录', 'characters'], ['contacts', '通讯录', 'characters'], ['call', '通话记录', 'characters'], ['taobao', '购物', 'characters'], ['waimai', '外卖', 'characters'], ['social', '朋友圈', 'characters'], ['aiagent', '智能体', 'characters'], ['persona', '人生模拟', 'characters'], ['lifelog', '生活记录', 'characters']),
   [AppID.MemoryPalace]: pages(['palace', '记忆房间', 'characters'], ['pixelHome', '像素家园', 'characters'], ['all', '全部记忆', 'characters'], ['boxes', '记忆盒', 'characters'], ['settings', '角色记忆设置', 'characters'], ['globalSettings', '全局记忆设置']),
   [AppID.Music]: pages(['profile', '我的音乐'], ['search', '搜索音乐'], ['player', '正在播放'], ['visit_char', '角色音乐角落', 'characters'], ['settings', '音乐设置']).filter(entry => packageHas('neteaseMusic') || entry.id === 'profile' || entry.id === 'player'),
-  [AppID.Novel]: pages(['shelf', '书稿', 'resources'], ['library', '角色创作档案', 'characters'], ['create', '新建书稿']),
   [AppID.Songwriting]: pages(['shelf', '乐谱', 'resources'], ['create', '新建乐谱', 'characters']),
   [AppID.Appearance]: pages(['theme', '系统主题'], ['icons', '应用图标'], ['presets', '外观预设'], ['sharing', '外观装扮']),
   [AppID.Bank]: pages(['game', '存钱小屋'], ['manage', '收支管理'], ['report', '统计报告']),
@@ -34,7 +33,7 @@ export const APP_SHORTCUT_ENTRIES: Partial<Record<AppID, Entry[]>> = {
   [AppID.Schedule]: pages(['quest', '任务契约'], ['server_events', '纪念日']),
   [AppID.VRWorld]: pages(['world', '世界大厅'], ['library', '图书馆'], ['music', '听歌房'], ['guestbook', '留言簿'], ['gym', '娱乐室'], ['postoffice', '邮局'], ['theater', '剧院'], ['signal', '信号坠落处'], ['sar', 'SAR 活动空间'], ['settings', '接入设置'], ['api', 'API 设置']).filter(entry => (entry.id !== 'postoffice' || packageHas('postOffice')) && (entry.id !== 'signal' || packageHas('signalPoetry'))),
 };
-export const CHARACTER_SHORTCUT_APPS = [AppID.Chat, AppID.Journal, AppID.Study, AppID.XhsFreeRoam, AppID.Guidebook, AppID.Gallery];
+export const CHARACTER_SHORTCUT_APPS = [AppID.Chat, AppID.Journal, AppID.XhsFreeRoam, AppID.Guidebook, AppID.Gallery];
 export const RESOURCE_SHORTCUT_APPS = [AppID.GroupChat, AppID.Worldbook];
 export const hasShortcutChildren = (appId: AppID) => appId === AppID.Room || !!APP_SHORTCUT_ENTRIES[appId] || CHARACTER_SHORTCUT_APPS.includes(appId) || RESOURCE_SHORTCUT_APPS.includes(appId);
 export const getShortcutEntry = (appId: AppID, entryId?: string) => APP_SHORTCUT_ENTRIES[appId]?.find(entry => entry.id === entryId);

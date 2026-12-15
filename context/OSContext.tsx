@@ -40,7 +40,7 @@ import { DEFAULT_CHARACTER_NAME, DEFAULT_USER_NAME, avatarAfterRename, upgradeLe
 import { buildRescueImportAnalytics, isAmsgRescueExport, rescueExportToBackup } from '../utils/amsgRescueImport';
 import type { VRSARActivity } from '../types';
 import { VR_BOOKMARKS_UPDATED, type VRBookmarkSyncItem } from '../utils/vrWorld/libraryAnnotations';
-import { APIConfig, AppID, OSTheme, VirtualTime, CharacterProfile, CharacterGroup, ChatTheme, Toast, FullBackupData, UserProfile, ApiPreset, GroupProfile, SystemLog, Worldbook, NovelBook, SongSheet, Message, RealtimeConfig, AppearancePreset, CloudBackupConfig, CloudBackupFile, MemoryPalaceFeatureFlags, SuspendedDate, FanwaiStory, LetterRecord } from '../types';
+import { APIConfig, AppID, OSTheme, VirtualTime, CharacterProfile, CharacterGroup, ChatTheme, Toast, FullBackupData, UserProfile, ApiPreset, GroupProfile, SystemLog, Worldbook, SongSheet, Message, RealtimeConfig, AppearancePreset, CloudBackupConfig, CloudBackupFile, MemoryPalaceFeatureFlags, SuspendedDate, FanwaiStory, LetterRecord } from '../types';
 import { setLetterContextSource } from '../utils/letter/letterMemory';
 import { DB, openDB } from '../utils/db';
 import { memoryGraphStores, openBackupReadSnapshot } from '../utils/backupReadSnapshot';
@@ -434,12 +434,6 @@ interface OSContextType {
   deleteWorldbook: (id: string) => Promise<void>;
   updateWorldbooks: (ids: string[], updates: Partial<Worldbook>) => Promise<void>;
   deleteWorldbooks: (ids: string[]) => Promise<void>;
-
-  // Novels (NEW)
-  novels: NovelBook[];
-  addNovel: (novel: NovelBook) => void;
-  updateNovel: (id: string, updates: Partial<NovelBook>) => Promise<void>;
-  deleteNovel: (id: string) => void;
 
   // Songs (Songwriting)
   songs: SongSheet[];
@@ -1024,7 +1018,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const [groups, setGroups] = useState<GroupProfile[]>([]);
   const [characterGroups, setCharacterGroups] = useState<CharacterGroup[]>([]);
   const [worldbooks, setWorldbooks] = useState<Worldbook[]>([]); 
-  const [novels, setNovels] = useState<NovelBook[]>([]); // New
   const [fanwaiStories, setFanwaiStories] = useState<FanwaiStory[]>([]); // 番外收藏（拾光 App）
   const pendingFanwaiDeleteRef = useRef<Record<string, number>>({});
   const [collectedLetters, setCollectedLetters] = useState<LetterRecord[]>([]); // 来信收藏（拾光 App）
@@ -2156,7 +2149,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         };
 
         let charactersReadSucceeded = false;
-        const [dbChars, dbThemes, dbUser, dbGroups, dbWorldbooks, dbNovels, dbFanwaiStories, dbCollectedLetters, dbSongs, dbCharGroups] = await Promise.all([
+        const [dbChars, dbThemes, dbUser, dbGroups, dbWorldbooks, dbFanwaiStories, dbCollectedLetters, dbSongs, dbCharGroups] = await Promise.all([
             settle(DB.getAllCharacters().then(chars => {
                 initializeFeedbackInvitation(chars.length, hadPriorFeedbackEvidence);
                 initializeFirstUseGuide(chars.length);
@@ -2167,7 +2160,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
             settle(DB.getUserProfile(), 'userProfile', null as UserProfile | null),
             settle(DB.getGroups(), 'groups', [] as GroupProfile[]),
             settle(DB.getAllWorldbooks(), 'worldbooks', [] as Worldbook[]),
-            settle(DB.getAllNovels(), 'novels', [] as NovelBook[]),
             settle(DB.getAllFanwaiStories(), 'fanwaiStories', [] as FanwaiStory[]),
             settle(DB.getAllCollectedLetters(), 'collectedLetters', [] as LetterRecord[]),
             settle(DB.getAllSongs(), 'songs', [] as SongSheet[]),
@@ -2306,7 +2298,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         setGroups(dbGroups);
         setCharacterGroups(dbCharGroups);
         setWorldbooks(dbWorldbooks);
-        setNovels(dbNovels);
         setFanwaiStories(dbFanwaiStories ?? []);
         setCollectedLetters(dbCollectedLetters ?? []);
         setSongs(dbSongs);
@@ -3951,26 +3942,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       addToast('世界书已删除 (同步移除角色挂载)', 'success');
   };
 
-  // Novel Methods (New)
-  const addNovel = async (novel: NovelBook) => {
-      setNovels(prev => [novel, ...prev]);
-      await DB.saveNovel(novel);
-  };
-
-  const updateNovel = async (id: string, updates: Partial<NovelBook>) => {
-      setNovels(prev => {
-          const next = prev.map(n => n.id === id ? { ...n, ...updates, lastActiveAt: Date.now() } : n);
-          const target = next.find(n => n.id === id);
-          if (target) DB.saveNovel(target);
-          return next;
-      });
-  };
-
-  const deleteNovel = async (id: string) => {
-      setNovels(prev => prev.filter(n => n.id !== id));
-      await DB.deleteNovel(id);
-  };
-
   // Song Methods
   const addSong = async (song: SongSheet) => {
       setSongs(prev => [song, ...prev]);
@@ -4627,10 +4598,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               // 角色身上的 groupId 指向这张表，漏导会让导入端全员回落「未分组」
               'characters', 'character_groups', 'messages', 'themes', 'emojis', 'emoji_categories', 'assets', 'gallery',
               'user_profile', 'diaries', 'tasks', 'anniversaries', 'room_todos',
-              'room_notes', 'groups', 'journal_stickers', 'social_posts', 'courses', 'games', 'worldbooks', 'story_theaters', 'story_theater_presets', 'story_theater_masks', 'novels', 'songs',
+              'room_notes', 'groups', 'journal_stickers', 'social_posts', 'games', 'worldbooks', 'story_theaters', 'story_theater_presets', 'story_theater_masks', 'songs',
               'bank_transactions', 'bank_data',
               'xhs_activities', 'xhs_owned_posts', 'xhs_stock',
-              'quizzes', 'guidebook', 'scheduled_messages', 'life_sim',
+              'guidebook', 'scheduled_messages', 'life_sim',
               'handbook', 'trackers', 'tracker_entries', 'hotnews_snapshots',
               'memory_nodes', 'memory_vectors', 'memory_links', 'topic_boxes', 'anticipations', 'event_boxes',
               'room_plates', 'digest_reports',
@@ -4707,8 +4678,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               mediaAssets: [], // Initialize mediaAssets array
 
               // Study Room settings (localStorage)
-              studyApiConfig: (mode === 'text_only' || mode === 'full') ? (() => { try { const s = localStorage.getItem('study_api_config'); return s ? JSON.parse(s) : undefined; } catch { return undefined; } })() : undefined,
-              studyTutorPresets: (mode === 'text_only' || mode === 'full') ? (() => { try { const s = localStorage.getItem('study_tutor_presets'); return s ? JSON.parse(s) : undefined; } catch { return undefined; } })() : undefined,
 
               // 云端配置
               cloudBackupConfig: (mode === 'text_only' || mode === 'full') ? (() => { try { const s = localStorage.getItem('os_cloud_backup_config'); return s ? JSON.parse(s) : undefined; } catch { return undefined; } })() : undefined,
@@ -5012,19 +4981,16 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               groups: 'groups',
               journal_stickers: 'savedJournalStickers',
               social_posts: 'socialPosts',
-              courses: 'courses',
               games: 'games',
               worldbooks: 'worldbooks',
               story_theaters: 'storyTheaters',
               story_theater_presets: 'storyTheaterPresets',
               story_theater_masks: 'storyTheaterMasks',
-              novels: 'novels',
               songs: 'songs',
               bank_transactions: 'bankTransactions',
               xhs_activities: 'xhsActivities',
               xhs_owned_posts: 'xhsOwnedPosts',
               xhs_stock: 'xhsStockImages',
-              quizzes: 'quizSessions',
               guidebook: 'guidebookSessions',
               scheduled_messages: 'scheduledMessages',
               handbook: 'handbooks',
@@ -5727,8 +5693,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           }
 
           // Restore Study Room settings
-          if (data.studyApiConfig) localStorage.setItem('study_api_config', JSON.stringify(data.studyApiConfig));
-          if (data.studyTutorPresets) localStorage.setItem('study_tutor_presets', JSON.stringify(data.studyTutorPresets));
 
           // Restore 云端配置
           if (data.cloudBackupConfig) localStorage.setItem('os_cloud_backup_config', JSON.stringify(data.cloudBackupConfig));
@@ -5851,7 +5815,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           const books = await DB.getAllWorldbooks();
           const refreshedMounts = await DB.repairMountedWorldbookSwitches(restoredChars, books);
           const chars = restoredChars.map(char => refreshedMounts.get(char.id) ?? char);
-          const novelList = await DB.getAllNovels();
           const songList = await DB.getAllSongs();
           
           if (hadAssetStoreBackup || hadCustomIconsBackup || hadAppearancePresetsBackup) {
@@ -5905,7 +5868,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if (themes.length > 0) setCustomThemes(themes);
           if (user) setUserProfile(user);
           if (books.length > 0) setWorldbooks(books);
-          if (novelList.length > 0) setNovels(novelList);
           if (songList.length > 0) setSongs(songList);
 
           // ─── 主动消息 2.0：导入后跟云端对一次账 ───
@@ -6121,7 +6083,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     deleteWorldbook,
     updateWorldbooks,
     deleteWorldbooks,
-    novels,
     fanwaiStories,
     addFanwaiStory,
     deleteFanwaiStory,
@@ -6132,9 +6093,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     chatDeepLinkCharId,
     consumeChatDeepLink,
     setChatDeepLinkCharId,
-    addNovel,
-    updateNovel,
-    deleteNovel,
     songs,
     addSong,
     updateSong,

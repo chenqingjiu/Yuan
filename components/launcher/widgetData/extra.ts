@@ -1,5 +1,5 @@
 /**
- * 桌面组件 extra 分区的取数 Hook：笔友会、写歌、彼方三件、存储空间、电量。
+ * 桌面组件 extra 分区的取数 Hook：写歌、彼方三件、存储空间、电量。
  * 规矩同 components/launcher/widgetData.ts：只读用得到的那一点，effect 只依赖原始值；
  * staticPreview 时不跑 effect，直接同步返回 utils/launcherWidgetData/extra.ts 里的示例数据。
  */
@@ -15,12 +15,10 @@ import {
     PREVIEW_BATTERY,
     PREVIEW_GUESTBOOK,
     PREVIEW_MUSIC_ROOM,
-    PREVIEW_NOVEL,
     PREVIEW_SONG,
     PREVIEW_STORAGE,
     PREVIEW_VR_RECENT,
     latestGuestbookEntries,
-    novelExcerpt,
     pickLatestByActivity,
     songStyleText,
     storageView,
@@ -61,23 +59,6 @@ function useRefreshingRead<T>(key: string | null, read: () => Promise<T>, events
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [key, isDataLoaded, eventsKey, trigger]);
     return loaded && key !== null && loaded.key === key ? loaded.value : undefined;
-}
-
-export interface WidgetNovel { title: string; excerpt: string; collaborators: Collaborator[] }
-
-/** 最近动过的那本书（OSContext 里已经在内存）。没有书返回 null。 */
-export function useLatestNovel(staticPreview: boolean): WidgetNovel | null {
-    const { novels, characters } = useOS();
-    return useMemo(() => {
-        if (staticPreview) return PREVIEW_NOVEL;
-        const book = pickLatestByActivity(novels || []);
-        if (!book) return null;
-        const collaborators = (book.collaboratorIds || [])
-            .map(id => characters.find(char => char.id === id))
-            .filter((char): char is CharacterProfile => !!char)
-            .map(({ name, avatar }) => ({ name, avatar }));
-        return { title: book.title, excerpt: novelExcerpt(book), collaborators };
-    }, [staticPreview, novels, characters]);
 }
 
 export interface WidgetSong { title: string; style: string; status: SongSheet['status']; collaborator: Collaborator | null }

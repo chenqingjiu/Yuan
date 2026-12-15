@@ -205,7 +205,6 @@ const FALLBACK_APP_LABELS: Record<string, string> = {
     game: '跑团桌游',
     guidebook: '攻略本',
     journal: '交换日记',
-    study: '自习室',
     songwriting: '写歌',
     schedule: '日程表',
     room: '2D小屋',

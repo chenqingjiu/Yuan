@@ -222,7 +222,6 @@ const OPAQUE_FULLSCREEN_APPS: ReadonlySet<AppID> = new Set<AppID>([
     AppID.CheckPhone,
     AppID.FriendFeed,
     AppID.Social,
-    AppID.Study,
     AppID.FAQ,
     AppID.Worldbook,
     AppID.Bank,

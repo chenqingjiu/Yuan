@@ -132,10 +132,7 @@ it.each([
     ['去年的流水也能一起导出 CSV 吗', '存钱罐', '「导出全部 CSV」'],
     ['保存了自己的日记，TA 怎么还没写另一页', '交换日记', '写好后点交换'],
     ['马甲发的推荐帖可以分享到群里吗', 'Spark', '目标聊天收到社交卡片'],
-    ['教材 PDF 扫描件里面只有图片怎么上课', '自习室', 'OCR'],
-    ['能不能出试卷，交卷后再问以前做错的题', '自习室', '练习册里可翻旧卷'],
     ['D20 怎么决定玩家行动？想回退这一段', 'TRPG', '重新推演'],
-    ['共写的小说要怎么把几个章节发给另一个人', '笔友会', '历史章节多选'],
     ['歌词已经写完了，怎么变成音频放到音乐专辑', '写歌', '成功后自动加入音乐 App'],
     ['移除书籍分类会把书和批注一起删了吗', '彼方', '书移回未分类、批注保留'],
     ['已经完成的待办没看到监督人的评价', '时光契约', '点角色气泡才会请求见证'],
@@ -201,12 +198,12 @@ it.each([
 
 it('switches workflows when a new question names a different operation', () => {
     const result = buildHelpDeskKnowledge([], [])([
-        { role: 'user', content: '扫描件怎么出试卷？' },
+        { role: 'user', content: '城市里点了吃瓜围观会浪费一个回合吗？' },
         { role: 'assistant', content: '先识别 PDF 的文字。' },
         { role: 'user', content: '给三个选项设好感度是我选还是他选？' },
     ]);
     expect(result).toContain('【攻略本】');
-    expect(result).not.toContain('【自习室】');
+    expect(result).not.toContain('【都市人生】');
 });
 
 it('gives the selected memory system current storage, reading and recall rules even on a short follow-up', () => {

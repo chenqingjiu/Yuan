@@ -66,7 +66,7 @@ const sharedKeys = new Set([
     'sullyos_reduced_blur_v1',
     'os_api_config', 'os_api_presets', 'os_available_models', 'os_vision_available_models', 'sullyos_endpoint_models_v1', 'sullyos_api_preset_autobind_v1', 'os_analytics', 'os_memory_palace_config',
     'os_user_location_privacy_v1', 'os_remote_vector_config', 'os_cloud_backup_config', 'os_backup_preferences_v1', 'os_realtime_config',
-    'sully_proxy_worker_url', 'sully_proxy_worker_url_v1', 'push_vapid_v1', 'study_api_config', 'check_phone_api',
+    'sully_proxy_worker_url', 'sully_proxy_worker_url_v1', 'push_vapid_v1', 'check_phone_api',
     'sully_music_cfg_v1', 'os_first_use_memory_guide_v1', 'os_first_use_skip_vector_v1', 'os_first_use_main_api_for_memory_v1', 'sullyos_backup_reminder', 'os_thinking_help_seen_v1',
     'world_home_api', 'browser_brave_key', 'browser_use_real_search', 'sully_firecrawl_api_key',
     'aetheros.mcp.servers', 'aetheros.mcp.useNativeTools', 'aetheros.mcp.allowCloudDestructive', 'aetheros.luckin.mcpToken',
@@ -77,7 +77,7 @@ const sharedKeys = new Set([
     'sullyos_chat_wardrobe_update_v2_seen', 'sullyos_chat_wardrobe_guide_v2_done',
     'sully_navigation_ball_enabled_v1', 'sully_navigation_ball_position_v1',
     'chat_archive_prompts', 'chat_active_archive_prompt_id', 'character_refine_prompts', 'character_active_refine_prompt_id',
-    'study_tutor_presets', 'bm25_mode', 'chat_translate_source_lang', 'chat_translate_lang',
+    'bm25_mode', 'chat_translate_source_lang', 'chat_translate_lang',
 ]);
 export const isSharedSpaceKey = (key: string) => sharedKeys.has(key)
     || /(?:^|_)(?:api_config|api_key|proxy_url)$/.test(key)

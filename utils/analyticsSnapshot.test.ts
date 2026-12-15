@@ -267,7 +267,6 @@ describe('当前功能启用 · 不泄漏配置内容', () => {
         localStorage.setItem('aetheros.luckin.mcpToken', POISON.token);
         localStorage.setItem('aetheros.mcd.mcpToken', POISON.token);
         localStorage.setItem('qqBridge:wsUrl', POISON.url);
-        localStorage.setItem('study_api_config', JSON.stringify({ baseUrl: POISON.url, apiKey: POISON.key }));
         expectNoLeak(collectFeatureFlags(poisonedSources()));
     });
 

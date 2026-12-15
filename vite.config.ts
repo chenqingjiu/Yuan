@@ -255,8 +255,6 @@ const sharedConfig: UserConfig = {
             if (id.includes('@capacitor')) {
               return 'vendor-capacitor';
             }
-            // 只有自习室用，单独成包才不会进首屏
-            if (/[\\/]node_modules[\\/]katex[\\/]/.test(id)) return 'vendor-katex';
             return 'vendor';
           }
           // Let Rollup place application modules by their real dependency graph.

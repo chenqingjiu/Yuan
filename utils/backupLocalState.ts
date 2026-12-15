@@ -2,7 +2,7 @@
  * 本地状态备份注册表（localStorage）。
  *
  * 背景：系统备份的导出侧（context/OSContext.tsx 的 exportSystem）原本只认一份
- * 「硬编码的 localStorage 白名单」（study_api_config / os_cloud_backup_config /
+ * 「硬编码的 localStorage 白名单」（os_cloud_backup_config /
  * chat_translate_* 等）。自研功能的 localStorage 数据不在名单里，于是备份文件里
  * 根本没有它们，换设备导入后全部消失。
  *

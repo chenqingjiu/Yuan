@@ -565,7 +565,7 @@ export function cloudGenSnapshotValue(global: FeatureSources['amsg2Global']): st
  * 把「现在开着哪些功能」收敛成一份可上报的枚举表。
  *
  * 纯函数 + 直接读 localStorage 两种来源都有：能同步读到的（MCP、点单、QQ 桥、
- * 自习室）在这里自己读，OSContext 只需要传它 state 里那几份。
+ * 其它独立配置）在这里自己读，OSContext 只需要传它 state 里那几份。
  */
 /**
  * 应用锁的配置漏斗。可锁名单和角色开关两边都有才锁得了东西，卡在哪一边要修的引导不同，所以不压成开 / 关。
@@ -668,7 +668,6 @@ export function collectFeatureFlags(src: FeatureSources): Record<string, string>
         同行短接话: onOff(src.apiConfig.companionQuickReply === true),
         同行插话打断: onOff(src.apiConfig.companionBargeIn !== false),
         API线路预设数: bucketFewCount(src.apiPresetCount),
-        自习室独立线路: hasLocalJsonConfig('study_api_config') ? '配了' : '没配',
         彼方独立线路: src.vrIndependentApi ? '配了' : '没配',
 
         // ── 主动消息 2.0 ──

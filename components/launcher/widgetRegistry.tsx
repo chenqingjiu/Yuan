@@ -37,7 +37,6 @@ import GroupLatestWidget from './widgets/GroupLatestWidget';
 import PhoneSnoopWidget from './widgets/PhoneSnoopWidget';
 import DateResumeWidget from './widgets/DateResumeWidget';
 import UserCardWidget from './widgets/UserCardWidget';
-import NovelLatestWidget from './widgets/NovelLatestWidget';
 import SongLatestWidget from './widgets/SongLatestWidget';
 import VRRecentWidget from './widgets/VRRecentWidget';
 import VRMusicRoomWidget from './widgets/VRMusicRoomWidget';
@@ -50,7 +49,6 @@ import WeatherWidget from './widgets/WeatherWidget';
 import SparkHotWidget from './widgets/SparkHotWidget';
 import MemoryNoteWidget from './widgets/MemoryNoteWidget';
 import FriendFeedLatestWidget from './widgets/FriendFeedLatestWidget';
-import StudyProgressWidget from './widgets/StudyProgressWidget';
 import TrpgProgressWidget from './widgets/TrpgProgressWidget';
 import GuidebookProgressWidget from './widgets/GuidebookProgressWidget';
 import ApiUsageWidget from './widgets/ApiUsageWidget';
@@ -88,7 +86,6 @@ const LAUNCHER_WIDGET_COMPONENTS: Readonly<Record<string, LauncherWidgetComponen
     phoneSnoop: PhoneSnoopWidget,
     dateResume: DateResumeWidget,
     userCard: UserCardWidget,
-    novelLatest: NovelLatestWidget,
     songLatest: SongLatestWidget,
     vrRecent: VRRecentWidget,
     vrMusicRoom: VRMusicRoomWidget,
@@ -101,7 +98,6 @@ const LAUNCHER_WIDGET_COMPONENTS: Readonly<Record<string, LauncherWidgetComponen
     sparkHot: SparkHotWidget,
     memoryNote: MemoryNoteWidget,
     friendFeedLatest: FriendFeedLatestWidget,
-    studyProgress: StudyProgressWidget,
     trpgProgress: TrpgProgressWidget,
     guidebookProgress: GuidebookProgressWidget,
     apiUsage: ApiUsageWidget,

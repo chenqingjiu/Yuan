@@ -1,5 +1,5 @@
 /**
- * 桌面组件「档案」一组：记忆便利贴、哔哔新动态、学习进度、冒险进度、攻略进度、API 用量。
+ * 桌面组件「档案」一组：记忆便利贴、哔哔新动态、冒险进度、攻略进度、API 用量。
  * - 读法（fake-indexeddb 上真跑）：只读要显示的那一点，缺摘要的旧数据能补上，结果与「整表读再挑」一致。
  * - 纯函数：挑选、截句、按天汇总的边界。
  * - 组件：每个尺寸的静态预览同步出内容；喂毒药串时私人数据不进属性。
@@ -7,15 +7,14 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GameSession, GuidebookSession, StudyCourse } from '../types';
+import type { GameSession, GuidebookSession } from '../types';
 import type { MemoryNode } from './memoryPalace/types';
-import { API_USAGE_DAILY_ID, DB, apiUsageByDay, courseWidgetDigest, firstSentence, gameWidgetDigest, openDB } from './db';
+import { API_USAGE_DAILY_ID, DB, apiUsageByDay, firstSentence, gameWidgetDigest, openDB } from './db';
 import { FRIEND_FEED_KEY, mutateFriendFeed, type FriendPost } from './friendFeed';
 import { getLocalDateKey } from './localDate';
 import {
     readApiUsageDay,
     readFriendFeedDigest,
-    readLatestCourseDigest,
     readLatestGameDigest,
     readLatestGuidebookSession,
     readMemoryNote,
@@ -26,7 +25,6 @@ import {
     isFriendFeedWidgetDigest,
     memoryHourSeed,
     seededOffset,
-    studyProgressView,
     trpgProgressView,
 } from './launcherWidgetData/archive';
 
@@ -57,14 +55,9 @@ async function rawClear(storeName: string) {
         tx.oncomplete = () => resolve();
     });
 }
-/** 等 DB.saveCourse / saveGame 这种「发完 put 就返回」的写入真正落库。 */
-const settle = () => openDB().then(db => new Promise<void>(resolve => { db.transaction('courses').oncomplete = () => resolve(); }));
+/** 等 DB.saveGame 这种「发完 put 就返回」的写入真正落库。 */
+const settle = () => openDB().then(db => new Promise<void>(resolve => { db.transaction('games').oncomplete = () => resolve(); }));
 
-const course = (id: string, over: Partial<StudyCourse> = {}): StudyCourse => ({
-    id, title: `课程${id}`, rawText: '整本教材'.repeat(1000), createdAt: 1,
-    chapters: [{ id: 'a', title: '第一章', summary: '', difficulty: 'easy', isCompleted: true }, { id: 'b', title: '第二章', summary: '', difficulty: 'easy', isCompleted: false }],
-    currentChapterIndex: 1, coverStyle: '', totalProgress: 50, ...over,
-});
 const game = (id: string, lastPlayedAt: number, gm = '雾气漫过码头。你听见了脚步声！'): GameSession => ({
     id, title: `冒险${id}`, theme: 'horror', worldSetting: '', playerCharIds: [], createdAt: 1, lastPlayedAt,
     status: { location: '码头', health: 80, sanity: 60, gold: 12, inventory: [] },
@@ -76,32 +69,6 @@ const node = (id: string, charId: string, over: Partial<MemoryNode> = {}): Memor
 });
 
 afterEach(() => { vi.restoreAllMocks(); });
-
-describe('学习进度：覆盖索引只读摘要', () => {
-    it('取最近保存的那门课，读出课程名、当前章节和进度', async () => {
-        await rawClear('courses');
-        const now = vi.spyOn(Date, 'now');
-        now.mockReturnValue(1_000); await DB.saveCourse(course('old', { totalProgress: 90 })); await settle();
-        now.mockReturnValue(2_000); await DB.saveCourse(course('new', { totalProgress: 33.4 })); await settle();
-        now.mockRestore();
-        const view = studyProgressView((await readLatestCourseDigest())!);
-        expect(view).toEqual({ title: '课程new', chapterTitle: '第二章', progress: 33, chapterNumber: 2, chapterCount: 2 });
-    });
-
-    it('升级前的旧课程没有摘要：读的时候补上，按创建时间排', async () => {
-        await rawClear('courses');
-        await rawPut('courses', course('legacy-a', { createdAt: 50 }));
-        await rawPut('courses', course('legacy-b', { createdAt: 80 }));
-        expect((await readLatestCourseDigest())?.[1]).toBe('课程legacy-b');
-        // 补过之后每条记录都带着摘要，下次不用再补
-        expect((await rawGet('courses', 'legacy-a')).widgetDigest).toEqual(courseWidgetDigest(course('legacy-a'), 50));
-    });
-
-    it('一门课都没有时返回 null', async () => {
-        await rawClear('courses');
-        expect(await readLatestCourseDigest()).toBeNull();
-    });
-});
 
 describe('冒险进度：覆盖索引只读摘要', () => {
     it('取 lastPlayedAt 最新的一局；删掉它就退到下一局', async () => {
@@ -234,7 +201,6 @@ describe('老用户升级到 v75', () => {
                 const request = factory.open('AetherOS_Data', 74);
                 request.onupgradeneeded = () => {
                     const db = request.result;
-                    db.createObjectStore('courses', { keyPath: 'id' }).put(course('old-course', { createdAt: 5 }));
                     db.createObjectStore('games', { keyPath: 'id' }).put(game('old-game', 7));
                     db.createObjectStore('guidebook', { keyPath: 'id' }).put({ id: 'old-gb', charId: 'u1', lastPlayedAt: 3, status: 'playing' });
                     const nodes = db.createObjectStore('memory_nodes', { keyPath: 'id' });
@@ -252,12 +218,9 @@ describe('老用户升级到 v75', () => {
             try {
                 expect(db.version).toBe(78);
                 const indexes = (store: string) => Array.from(db.transaction(store).objectStore(store).indexNames);
-                expect(indexes('courses')).toContain('widgetDigest');
                 expect(indexes('games')).toContain('widgetDigest');
                 expect(indexes('guidebook')).toContain('charId_lastPlayedAt');
                 expect(indexes('memory_nodes')).toEqual(expect.arrayContaining(['charId', 'charId_pinnedUntil']));
-                expect((await freshDB.getAllCourses()).map(c => c.id)).toEqual(['old-course']);
-                expect((await fresh.readLatestCourseDigest())?.[1]).toBe('课程old-course');
                 expect((await fresh.readLatestGameDigest())?.[1]).toBe('冒险old-game');
                 expect((await fresh.readLatestGuidebookSession('u1'))?.id).toBe('old-gb');
                 expect((await fresh.readMemoryNote('u1', Date.now()))?.id).toBe('old-pin');
@@ -270,22 +233,19 @@ describe('老用户升级到 v75', () => {
 });
 
 describe('热路径守卫：摘要齐全时不读记录本身', () => {
-    it('课程、跑团只走索引键；哔哔不解析整份、不读角色；API 用量不读整份记录', async () => {
-        await rawClear('courses');
-        await DB.saveCourse(course('c'));
+    it('跑团只走索引键；哔哔不解析整份、不读角色；API 用量不读整份记录', async () => {
         await DB.saveGame(game('g', 1));
         await settle();
         await mutateFriendFeed(() => {});
         await DB.appendApiCallLog({ id: 'z', timestamp: Date.now(), ok: true });
         // 先各读一次，让缺摘要的旧数据（别的用例留下的）补齐
-        await Promise.all([readLatestCourseDigest(), readLatestGameDigest(), readFriendFeedDigest(), readApiUsageDay('x')]);
+        await Promise.all([readLatestGameDigest(), readFriendFeedDigest(), readApiUsageDay('x')]);
 
         const getAll = vi.spyOn(IDBObjectStore.prototype, 'getAll');
         const storeCursor = vi.spyOn(IDBObjectStore.prototype, 'openCursor');
         const indexCursor = vi.spyOn(IDBIndex.prototype, 'openCursor');
         const get = vi.spyOn(IDBObjectStore.prototype, 'get');
         const characters = vi.spyOn(DB, 'getAllCharacters');
-        await readLatestCourseDigest();
         await readLatestGameDigest();
         await readFriendFeedDigest();
         await readApiUsageDay('x');
@@ -310,7 +270,6 @@ describe('纯函数', () => {
         expect(firstSentence('一'.repeat(80), 10)).toBe(`${'一'.repeat(10)}…`);
     });
     it('摘要里的数字取不出来时记 0，章节序号不越界（否则整条记录进不了索引）', () => {
-        expect(courseWidgetDigest(course('x', { totalProgress: NaN, currentChapterIndex: 9, chapters: [] }), NaN)).toEqual([0, '课程x', '', 0, 0, 0]);
         expect(gameWidgetDigest({ ...game('x', NaN), status: undefined as any, logs: [] })).toEqual([0, '冒险x', 'horror', 0, 0, 0, '', '']);
     });
     it('按设备本地日期分天', () => {
@@ -356,9 +315,6 @@ vi.mock('../components/launcher/widgetData/archive', async importOriginal => {
         useFriendFeedDigest: (preview: boolean) => mode.poison
             ? { v: 1, unread: POISON.unread, posts: Array.from({ length: 4 }, () => ({ author: text, text, image: 'blobref:POISONIMG', createdAt: Date.now() })) }
             : actual.useFriendFeedDigest(preview),
-        useStudyProgress: (preview: boolean) => mode.poison
-            ? { title: text, chapterTitle: text, progress: POISON.progress, chapterNumber: POISON.numberA, chapterCount: POISON.numberB }
-            : actual.useStudyProgress(preview),
         useTrpgProgress: (preview: boolean) => mode.poison
             ? { title: text, themeLabel: '恐怖', health: POISON.numberA, sanity: POISON.numberB, gold: POISON.numberC, location: text, gmLine: text }
             : actual.useTrpgProgress(preview),
@@ -374,7 +330,6 @@ vi.mock('../components/launcher/widgetData/archive', async importOriginal => {
 const WIDGETS = [
     ['memoryNote', '../components/launcher/widgets/MemoryNoteWidget', ['2x2', '4x2'], '便利店门口'],
     ['friendFeedLatest', '../components/launcher/widgets/FriendFeedLatestWidget', ['2x2', '4x2', '4x4'], '橘子汽水'],
-    ['studyProgress', '../components/launcher/widgets/StudyProgressWidget', ['2x1', '2x2'], '认知心理学导论'],
     ['trpgProgress', '../components/launcher/widgets/TrpgProgressWidget', ['2x2', '4x2'], '雾港的失踪案'],
     ['guidebookProgress', '../components/launcher/widgets/GuidebookProgressWidget', ['2x2'], '64'],
     ['apiUsage', '../components/launcher/widgets/ApiUsageWidget', ['2x2'], '128'],

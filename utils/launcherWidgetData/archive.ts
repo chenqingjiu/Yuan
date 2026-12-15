@@ -4,7 +4,7 @@
  */
 import type { GuidebookSession } from '../../types';
 import type { MemoryNode } from '../memoryPalace/types';
-import type { ApiUsageDay, CourseWidgetDigest, GameWidgetDigest } from '../db';
+import type { ApiUsageDay, GameWidgetDigest } from '../db';
 import type { FriendFeedState } from '../friendFeed';
 import { friendUserInbox } from '../friendFeedInbox';
 import { syncedPostEnabled } from '../friendFeedActivity';
@@ -96,23 +96,6 @@ export function isFriendFeedWidgetDigest(value: unknown): value is FriendFeedWid
 /** 2×2 一条，4×2 两条，4×4 四条。 */
 export const friendFeedPostsForSize = (w: number, h: number) => (h >= 4 ? 4 : w >= 4 ? 2 : 1);
 
-// ─── 学习进度 ────────────────────────────────────────────
-
-export interface StudyProgressView {
-    title: string;
-    chapterTitle: string;
-    /** 0–100 */
-    progress: number;
-    /** 从 1 数 */
-    chapterNumber: number;
-    chapterCount: number;
-}
-
-export function studyProgressView(digest: CourseWidgetDigest): StudyProgressView {
-    const [, title, chapterTitle, progress, chapterIndex, chapterCount] = digest;
-    return { title, chapterTitle, progress, chapterNumber: chapterCount ? chapterIndex + 1 : 0, chapterCount };
-}
-
 // ─── 冒险进度 ────────────────────────────────────────────
 
 const GAME_THEME_LABELS: Record<string, string> = { fantasy: '奇幻', cyber: '赛博', horror: '恐怖', modern: '现代' };
@@ -186,8 +169,6 @@ export const PREVIEW_FRIEND_FEED: FriendFeedWidgetDigest = {
         { author: '橙子', text: '周末去海边吗？带上相机和野餐垫。', image: '', createdAt: Date.now() - 26 * 3_600_000 },
     ],
 };
-
-export const PREVIEW_STUDY: StudyProgressView = { title: '认知心理学导论', chapterTitle: '注意与知觉', progress: 45, chapterNumber: 4, chapterCount: 9 };
 
 export const PREVIEW_TRPG: TrpgProgressView = {
     title: '雾港的失踪案', themeLabel: '恐怖', health: 72, sanity: 58, gold: 120,
