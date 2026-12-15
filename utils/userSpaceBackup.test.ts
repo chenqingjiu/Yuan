@@ -580,23 +580,17 @@ it('restores inline images nested in each users local desktop settings', async (
     await importUserSpaces(zip);
     expect(localStorage.getItem('os_theme')).toBe(theme);
 });
-it('media backup restores feed images and saved voices without overwriting newer posts', async () => {
-    const token = await putSharedImage(new Blob(['feed-photo'], { type: 'image/png' }));
-    const feed = { version: 1, circles: [], posts: [{ id: 'p', authorId: 'user', authorName: '我', text: 'old text', createdAt: 123, circleId: 'public', audienceIds: [], comments: [], images: [{url: token, thumbnail: token}] }] };
+it('media backup restores saved voices without overwriting newer assets', async () => {
     const db = await openSpaceDB('default');
     await commitSpaceRows(db, { assets: [
-        { id: 'friend_feed_v1', data: JSON.stringify(feed) },
         { id: 'voice_msg_saved', data: { favorite: true, blob: new Blob(['favorite']) } },
         { id: 'voice_msg_temporary', data: { blob: new Blob(['temporary']) } },
     ] });
     const zip = await JSZip.loadAsync(await (await exportUserSpaces('media_only', 'current')).arrayBuffer());
     const manifest = JSON.parse(await zip.file('user-spaces.json')!.async('string'));
     const page = await zip.file(manifest.spaces[0].stores.assets[0])!.async('string');
-    expect(page).not.toContain('old text'); expect(page).not.toContain('voice_msg_temporary');
-    feed.posts[0].text = 'new text'; feed.posts[0].images = [];
-    await commitSpaceRows(db, { assets: [{ id: 'friend_feed_v1', data: JSON.stringify(feed) }] });
+    expect(page).not.toContain('voice_msg_temporary');
     await importUserSpaces(zip);
-    expect(JSON.parse(await DB.getAssetRaw('friend_feed_v1')).posts[0]).toMatchObject({ text: 'new text', images: [{ url: token }] });
     expect(await (await DB.getAssetRaw('voice_msg_saved')).blob.text()).toBe('favorite');
 });
 it('media restoration preserves text and metadata on camera messages', async () => {

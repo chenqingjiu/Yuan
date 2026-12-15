@@ -18,8 +18,6 @@ import {extractContent,safeResponseJson} from './safeApi';
 import {parseHomeReply} from './homeReplyParser';
 import {homeSocialRelationPrompt} from './homeSocialRelations';
 import {consumeHomeVisitReply} from './homeVisitReply';
-import {prepareFriendFeedMainTask, consumeFriendFeedMainReply} from './friendFeedMain';
-import {releaseFriendFeedEmotionTask,acknowledgeFriendFeedNotices} from './friendFeedEmotion';
 import type {HomeReply} from './homeReplyParser';
 export {parseHomeReply} from './homeReplyParser';
 export type {HomeReply} from './homeReplyParser';
@@ -136,14 +134,7 @@ export async function generateHomeReply(args:HomeReplyRequest):Promise<HomeReply
  const started=performance.now();
  const payload=await buildHomeConversationRequest(args);
  const messages=[...payload.fullMessages];
- let friendTask:Awaited<ReturnType<typeof prepareFriendFeedMainTask>>;
  try{
- if(!payload.flags.promptBuildSkipped){
-  try{const input=args.records.at(-1);
-   const disclosure=input?.source==='user'&&input.actor==='user'&&input.kind==='message'?{id:`home:${input.id}`,text:input.text}:undefined;
-   friendTask=await prepareFriendFeedMainTask(char.id,disclosure);if(friendTask)messages.push({role:'system',content:friendTask.prompt});}
-  catch(error){console.warn('[Friend feed] Home main task preparation failed',error);}
- }
  timingLog.info('上下文准备完成，启动主回复与情绪评估',{ms:Math.round(performance.now()-started)});
  if(signal.aborted)throw new DOMException('已取消','AbortError');
  args.onStage?.('等待角色回复');
@@ -157,16 +148,14 @@ export async function generateHomeReply(args:HomeReplyRequest):Promise<HomeReply
  if(!response.ok)throw Error(`暂时没有收到回复（${response.status}），可以重试`);
  const raw=extractContent(await safeResponseJson(response));
  signal.throwIfAborted();
- const cleaned=await consumeHomeVisitReply(char.id,await consumeFriendFeedMainReply(char.id,raw,[],friendTask?.id));
+ const cleaned=await consumeHomeVisitReply(char.id,raw);
  const result=parseHomeReply(cleaned,scene,selection=>timingLog.info('模型动作字段',selection));
  timingLog.info('回复动作解析',{availableActions:scene.actions.length,selected:result.actionIds??(result.actionId?[result.actionId]:[])});
  if(payload.amsg2ExpiredNoticeIds?.length){
   const {ActiveMsgStore}=await import('./activeMsgStore');
   await ActiveMsgStore.markExpiredNoticesNotified(char.id,payload.amsg2ExpiredNoticeIds).catch(error=>console.warn('[Home context] 排程回执确认失败',error));
  }
- if(friendTask)await acknowledgeFriendFeedNotices(char.id,friendTask.id);
  return result;
  }finally{
-  if(friendTask)await releaseFriendFeedEmotionTask(char.id,friendTask.id).catch(error=>console.warn('[Friend feed] Home task release failed',error));
  }
 }

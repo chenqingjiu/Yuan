@@ -5,7 +5,6 @@ import {BEAUTY_PREVIEW_AVATAR} from './beautyPreviewAssets';
 const base = {charId:'whitebox-preview',role:'assistant' as const,timestamp:1790386860000};
 const msg = (id:number,type:MessageType,content:string,metadata?:Record<string,unknown>,role:Message['role']='assistant'):Message => ({...base,id,type,content,metadata,role});
 export const CHAT_TYPE_SAMPLES = {
- friend_feed_share_card:msg(30,'friend_feed_share_card','[分享好友圈帖子]',{friendFeedShare:{version:1,postId:'sample-share',authorId:'user',authorName:'小雨',text:'在小巷里找到一家很小的咖啡店。\n窗边的位置刚好留给两个人。',sharedAt:1790386860000,comments:[{id:'reply',authorId:'whitebox-preview',authorName:'小白',text:'靠窗的那个位置，先替我占着。',createdAt:1790386860000}],originalComments:[],imagesEnabled:false,imageRefs:[],imageCount:0}},'user'),
  text:msg(1,'text','欢迎回家。今天也有想和你分享的小事。'),
  image:msg(2,'image',BEAUTY_PREVIEW_AVATAR),
  emoji:msg(3,'emoji',BEAUTY_PREVIEW_AVATAR),
@@ -33,7 +32,6 @@ export const CHAT_TYPE_SAMPLES = {
  contract_card:msg(231,'contract_card','一起读三天诗',{contractCard:{entryId:'preview-habit',title:'一起读三天诗',entryKind:'habit',action:'created',author:'user',targetCount:3}},'user'),
  life_card:msg(27,'life_card','今天走了很远',{module:'exercise',summary:'散步 30 分钟',dateStr:'2026-09-26',reviewStatus:'active'}),
  group_topic_card:msg(28,'group_topic_card','群聊回忆',{groupTopicBox:{title:'周末野餐',summary:'大家约好了带上各自拿手的食物。',groupName:'朋友们',messageCount:12}}),
- friend_feed_card:msg(29,'friend_feed_card','[好友圈记录] 你评论：那我带杯子过来。',{source:'friend_feed',friendFeedComment:{postId:'preview-coffee',commentId:'preview-comment',postAuthor:'小雨',postExcerpt:'今天终于把咖啡机研究明白了。先声明：上次的焦味不算。',comment:'那我带杯子过来。焦味的那杯先留给你。'}},'system'),
 // 秘密小纸条不在气泡里渲染，Sully-11 卡片只给内置客服角色用，装扮预览都用不到。
 } satisfies Record<Exclude<MessageType, 'secret_note' | 'sully_help_card'>, Message>;
 
@@ -55,7 +53,7 @@ export const CHAT_PREVIEW_SCENES:ChatPreviewScene[] = [
  scene('voice-loading','语音 · 加载',[msg(131,'text','<语音>晚安。</语音>')],{voiceLoading:true}),
  scene('voice-playing','语音 · 播放与字幕',[msg(132,'text','<语音>晚安，明天见。</语音>')],{voicePlaying:true,expanded:true}),
  scene('reply','引用与双语',[{...msg(140,'text','%%BILINGUAL%%\n[LANG_A]明天一起看海。[/LANG_A]\n[LANG_B]Let’s see the sea tomorrow.[/LANG_B]'),replyTo:{id:0,name:'我',content:'周末有什么安排？'}}]),
- ...Object.entries(CHAT_TYPE_SAMPLES).filter(([type])=>!['text','transfer','voice'].includes(type)).map(([type,message])=>scene(type,({friend_feed_share_card:'好友圈分享',friend_feed_card:'好友圈评论',image:'图片',emoji:'表情',collaboration_file:'协同文件',interaction:'互动',system:'系统提示',social_card:'动态分享',chat_forward:'聊天转发',xhs_card:'小红书',score_card:'写歌',music_card:'音乐',mcd_card:'麦当劳',luckin_card:'瑞幸',html_card:'HTML 卡片',news_card:'资讯',vr_card:'彼方',trpg_card:'跑团',sim_card:'人生体验',phone_card:'查手机',webpage_card:'网页',theater_card:'剧场',room_card:'小屋',life_card:'生活记录',contract_card:'时光契约',group_topic_card:'群聊话题'} as Record<string,string>)[type], [message])),
+ ...Object.entries(CHAT_TYPE_SAMPLES).filter(([type])=>!['text','transfer','voice'].includes(type)).map(([type,message])=>scene(type,({image:'图片',emoji:'表情',collaboration_file:'协同文件',interaction:'互动',system:'系统提示',social_card:'动态分享',chat_forward:'聊天转发',xhs_card:'小红书',score_card:'写歌',music_card:'音乐',mcd_card:'麦当劳',luckin_card:'瑞幸',html_card:'HTML 卡片',news_card:'资讯',vr_card:'彼方',trpg_card:'跑团',sim_card:'人生体验',phone_card:'查手机',webpage_card:'网页',theater_card:'剧场',room_card:'小屋',life_card:'生活记录',contract_card:'时光契约',group_topic_card:'群聊话题'} as Record<string,string>)[type], [message])),
  scene('quiz','答题报告',[score(150,'quiz_card',{score:9,total:10,scorePercent:90,courseTitle:'文学小测',chapterTitle:'第一章'})]),
  scene('whiteday','白色情人节',[score(152,'whiteday_card',{charName:'示例角色',score:8,total:10,passed:true,finalDialogue:'这份巧克力送给你。'})]),
  scene('like520','520 卡片',[score(153,'like520_card',{title:'喜欢你的每一天',charName:'示例角色',timestamp:base.timestamp,message:'想和你一起看好多次日落。'})]),

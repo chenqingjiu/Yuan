@@ -15,7 +15,6 @@ export enum AppID {
   Schedule = 'schedule',
   Room = 'room',
   CheckPhone = 'check_phone',
-  FriendFeed = 'friend_feed',
   Social = 'social',
   FAQ = 'faq',
   Game = 'game',
@@ -3718,7 +3717,7 @@ export interface GameSession {
     lastPlayedAt: number;
 }
 
-export type MessageType = 'contract_card' | 'friend_feed_share_card' | 'friend_feed_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'video' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'sim_card' | 'phone_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'fanwai_card' | 'location_card' | 'game_replay' | 'letter_card' | 'letter_reply_card';
+export type MessageType = 'contract_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'video' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'sim_card' | 'phone_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'fanwai_card' | 'location_card' | 'game_replay' | 'letter_card' | 'letter_reply_card';
 
 export interface Message {
     id: number;
@@ -3759,10 +3758,6 @@ export interface Emoji {
 }
 
 export interface FullBackupData {
-    /** 好友圈正文；文字备份单列，完整备份随 assets 保存。 */
-    friendFeed?: import('./utils/friendFeed').FriendFeedState;
-    /** Media-only patches never replace feed text or settings. */
-    friendFeedMedia?: import('./utils/activityBackup').FriendFeedMediaBackup;
     /** Text records stored in assets; restore only this allowlisted subset. */
     activityTextAssets?: import('./utils/activityBackup').ActivityTextAsset[];
     helpDeskHistory?: import('./utils/sullyHelpHistory').HelpRecord[];

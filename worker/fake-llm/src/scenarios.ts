@@ -134,17 +134,6 @@ interface Ctx {
     now: number;
 }
 
-/** 真实的哔哔待办 requestId 只在提示词里有，抄过来才能真落地；没有就用占位，App 只记一条警告。 */
-function friendFeedTag(ctx: Ctx): string {
-    const example = ctx.requestText.match(/\[\[FRIEND_FEED_REPLY:(\{.*?\})\]\]/);
-    let action: Record<string, unknown> = { requestId: 'fake-request', kind: 'comment', postId: 'fake-post', comment: '' };
-    if (example) {
-        try { action = JSON.parse(example[1]); } catch { /* 用占位 */ }
-    }
-    if (action.kind === 'comment' || !action.kind) action = { ...action, kind: 'comment', comment: '假模型路过，留个评论～' };
-    return `[[FRIEND_FEED_REPLY:${JSON.stringify(action)}]]`;
-}
-
 /**
  * taughtBy：提示词里出现这串才说明这一轮教了这个标签，合集场景才带上它。真模型不会写没教过的标签；
  * 判据取教学句里独有的那截，不取标签名本身：聊天历史里漏过一次的标签也会让标签名出现在请求里。
@@ -173,8 +162,6 @@ export const SIDE_EFFECT_TAGS: Record<string, { describe: string; line: (ctx: Ct
     sticker: { describe: '发表情包', line: () => '嘿嘿\n[[SEND_EMOJI: 开心]]\n表情发出去了' },
     // utils/applyAssistantPostProcessing.ts QUOTE：行首，引用用户原话
     quote: { describe: '引用用户的话', line: ctx => `[[QUOTE: ${userWords(ctx.lastUser) || '你好'}]]\n我在回你这句。` },
-    // utils/friendFeedReplyFormat.ts extractFriendFeedReplyTags
-    'friend-feed': { describe: '哔哔（好友圈）评论', line: friendFeedTag },
 };
 
 /** 回连标签：会让 App 再请求一轮模型，下一轮由 isFollowUpRound 认出来给收尾正文。 */

@@ -14,7 +14,7 @@ import { patchEmojiOriginal } from './emojiBackup';
 import { withSharedAssetLock, canCoordinateAssetDeletion } from './sharedAssetLock';
 import { readLocalCursor } from './localRead';
 import { getLocalDateKey, isRecordableLifeDate } from './localDate';
-import { applyFriendFeedMedia, collectFriendFeedMedia, isActivityTextAsset } from './activityBackup';
+import { isActivityTextAsset } from './activityBackup';
 import { isFontLibraryAsset } from './fontLibrary';
 import { HELP_HISTORY_KEY, helpTextHistory, restoreHelpMedia } from './sullyHelpBackup';
 import { reportDatabaseFailure } from './databaseHealth';
@@ -4398,15 +4398,6 @@ export const DB = {
       // Reject a broken privacy circle before writing any restored data; never silently drop protection.
       const userLocationSettings = !mediaOnly && data.userLocationSettings !== undefined
           ? validateUserLocationConfig(data.userLocationSettings) : undefined;
-      // Older media archives included entire text records from assets. Recover
-      // their pictures only; never roll a user's current history back with them.
-      if (mediaOnly && !data.friendFeedMedia) {
-          const legacy = data.friendFeed ?? (await readBackupField(data.assets))?.find(a => a.id === 'friend_feed_v1')?.data;
-          if (legacy) {
-              const { parseFriendFeed } = await import('./friendFeed');
-              data.friendFeedMedia = collectFriendFeedMedia(parseFriendFeed(typeof legacy === 'string' ? legacy : JSON.stringify(legacy)));
-          }
-      }
       const plannedSections = [
           userLocationSettings !== undefined,
           !mediaOnly && data.chatSubtitleByChar !== undefined,
@@ -4417,10 +4408,8 @@ export const DB = {
           data.savedEmojis !== undefined,
           !mediaOnly && data.emojiCategories !== undefined,
           data.assets !== undefined,
-          data.friendFeed !== undefined && !mediaOnly,
           data.activityTextAssets !== undefined && !mediaOnly,
           data.helpDeskHistory !== undefined && !mediaOnly,
-          data.friendFeedMedia !== undefined,
           data.savedJournalStickers !== undefined,
           data.galleryImages !== undefined,
           data.diaries !== undefined,
@@ -4761,7 +4750,7 @@ export const DB = {
           const records = (await loaded(data.activityTextAssets))!;
           // 旧版纯文字备份把字体库也放在这一节，照样收下；字体不算这一节的子集，不会因此删掉本机已有的字体。
           if (!Array.isArray(records) || records.some(a => !a || typeof a.id !== 'string'
-              || !(isActivityTextAsset(a.id) || isFontLibraryAsset(a.id)) || a.id === 'friend_feed_v1' || typeof a.data !== 'string')) {
+              || !(isActivityTextAsset(a.id) || isFontLibraryAsset(a.id)) || typeof a.data !== 'string')) {
               throw new Error('活动文字备份格式不正确');
           }
           // A present section replaces its own subset, including an empty one.
@@ -4769,23 +4758,11 @@ export const DB = {
           await withStore(STORE_ASSETS, store => {
               const keys = store.getAllKeys();
               keys.onsuccess = () => {
-                  for (const key of keys.result) if (typeof key === 'string' && key !== 'friend_feed_v1' && isActivityTextAsset(key)) store.delete(key);
+                  for (const key of keys.result) if (typeof key === 'string' && isActivityTextAsset(key)) store.delete(key);
                   for (const item of records) store.put(item);
               };
           });
           data.activityTextAssets = undefined;
-      });
-      await runSection('好友圈', data.friendFeed !== undefined && !mediaOnly, async () => {
-          const {FRIEND_FEED_KEY, parseFriendFeed} = await import('./friendFeed');
-          const state = parseFriendFeed(JSON.stringify(data.friendFeed));
-          await DB.saveAsset(FRIEND_FEED_KEY, JSON.stringify(state));
-      });
-      await runSection('哔哔图片', data.friendFeedMedia !== undefined, async () => {
-          const { FRIEND_FEED_KEY, parseFriendFeed } = await import('./friendFeed');
-          const current = parseFriendFeed(await DB.getAsset(FRIEND_FEED_KEY));
-          const state = applyFriendFeedMedia(current, data.friendFeedMedia!);
-          await DB.saveAsset(FRIEND_FEED_KEY, JSON.stringify(state));
-          data.friendFeedMedia = undefined;
       });
       await runSection('聊天收藏', data.contentFavoritesIndex != null, async () => {
           await DB.saveAssetRaw('content_favorites_index_v1', await readBackupField(data.contentFavoritesIndex)); // 旧版索引是裸数组，会被分片

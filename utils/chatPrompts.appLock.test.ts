@@ -47,7 +47,7 @@ describe('应用内锁的提示词注入', () => {
 
     it.each<[string, PromptBuildOptions]>([
         ['彼方', { scene: 'apps.vrFreeRoam' }],
-        ['替换了聊天规则的场景（3D 家园、协同、好友圈）', { scene: 'chat.private', appRules: '' }],
+        ['替换了聊天规则的场景（3D 家园、协同）', { scene: 'chat.private', appRules: '' }],
         ['主动消息模板', { forFirePack: true }],
     ])('%s：不注入', async (_label, options) => {
         const parts = await build(lockChar, options);

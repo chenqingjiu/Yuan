@@ -5,7 +5,6 @@ export const chatPreviewText = (message: Pick<Message, 'type' | 'content'>): str
     if (message.type === 'image') return '[图片]';
     if (message.type === 'video') return '[视频]';
     if (message.type === 'emoji') return '[表情]';
-    if (message.type === 'friend_feed_share_card') return '[分享好友圈帖子]';
     if (/^(blobref:|data:image\/|blob:)/i.test(message.content)) return '[图片]';
     // 双语消息只预览原文，分隔标记和译文留给私聊页解析。
     return message.content.split('%%BILINGUAL%%')[0].replace(/\[.*?\]/g, '').trim() || '[消息]';
@@ -20,7 +19,7 @@ export const isVisibleChatMessage = (message: Message, hideSystemLogs = false): 
     && message.metadata?.source !== 'home'
     && message.metadata?.source !== 'story_theater_memory'
     && !message.metadata?.proactiveHint
-    && !(hideSystemLogs && message.role === 'system' && message.type !== 'score_card' && message.type !== 'friend_feed_card'
+    && !(hideSystemLogs && message.role === 'system' && message.type !== 'score_card'
         && !(message.metadata?.source === 'companion' && message.metadata.companionKind === 'video'))
 );
 

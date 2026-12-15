@@ -7,15 +7,15 @@ const browser=await chromium.launch({channel:'msedge',headless:true});
 const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
 const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
 await context.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
-const headings=['彼方也要万圣节！','家里也要过万圣！','来哔哔，聊点日常'];
+const headings=['彼方也要万圣节！','家里也要过万圣！'];
 try{
     for(const [width,height] of [[390,844],[320,568],[1100,920]]){
         await page.setViewportSize({width,height});await page.goto('http://127.0.0.1:5177/test/fixtures/october-update.html');
-        for(let step=0;step<3;step++){
+        for(let step=0;step<2;step++){
             await page.getByRole('heading',{name:headings[step],exact:true}).waitFor();
             await page.waitForFunction(()=>[...document.images].every(i=>i.complete&&i.naturalWidth));
             const box=await page.getByRole('dialog').boundingBox();assert(box.x>=0&&box.y>=0&&box.x+box.width<=width&&box.y+box.height<=height);
-            const action=page.getByRole('button',{name:step===2?'知道啦':'下一页',exact:true});const a=await action.boundingBox();assert(a.y>=0&&a.y+a.height<=height);
+            const action=page.getByRole('button',{name:step===1?'知道啦':'下一页',exact:true});const a=await action.boundingBox();assert(a.y>=0&&a.y+a.height<=height);
             assert.equal(await page.getByRole('dialog').evaluate(d=>d.scrollWidth>d.clientWidth),false);
             assert.equal(await page.locator('.october-release-scroll').evaluate(d=>d.scrollWidth>d.clientWidth),false);
             assert.equal(await page.getByRole('dialog').getByRole('link').count(),0);
@@ -40,5 +40,5 @@ try{
         await page.getByRole('button',{name:'下一页',exact:true}).click();
         await page.keyboard.press('Escape');await page.getByText('已关闭预览',{exact:true}).waitFor();
     }
-    assert.deepEqual(errors,[]);writeFileSync(dir+'/result.json',JSON.stringify({passed:true,pages:3,viewports:3,errors},null,2));
+    assert.deepEqual(errors,[]);writeFileSync(dir+'/result.json',JSON.stringify({passed:true,pages:2,viewports:3,errors},null,2));
 }finally{await browser.close();}

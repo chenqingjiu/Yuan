@@ -262,7 +262,7 @@ describe('theme contrast & style inheritance boundaries', () => {
     const saved = bundled.replace(palette, oldRule) + personalCss;
     await act(async () => { root.render(React.createElement(BlobRefStyle, {css: saved})); });
     expect(host.querySelector('style')?.textContent).toBe(bundled + personalCss);
-    for (const kind of ['vr_card', 'friend_feed_card', 'friend_feed_share_card']) {
+    for (const kind of ['vr_card']) {
       const card = document.createElement('div');
       card.className = 'sully-chat-card';
       card.dataset.cardKind = kind;

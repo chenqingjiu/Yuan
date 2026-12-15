@@ -1,5 +1,4 @@
 import React from 'react';
-import BibiIcon from './components/os/BibiIcon';
 import { AppConfig, AppID } from './types';
 import { packageHas } from './utils/iosPackage';
 import {
@@ -51,7 +50,6 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   Schedule: ({ className }) => <SealCheck className={className} weight="regular" />,
   Room: ({ className }) => <House className={className} weight="regular" />,
   CheckPhone: ({ className }) => <DeviceMobileCamera className={className} weight="regular" />,
-  FriendFeed: ({ className }) => <BibiIcon variant="line" className={className} />,
   Social: ({ className }) => <Fire className={className} weight="regular" />,
   FAQ: ({ className }) => <Question className={className} weight="regular" />,
   Game: ({ className }) => <GameController className={className} weight="regular" />,
@@ -84,7 +82,6 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.GroupChat, name: '群聊', icon: 'GroupChat', color: 'violet' },
   { id: AppID.Room, name: '小小窝', icon: 'Room', color: 'rose' },
   { id: AppID.CheckPhone, name: '查手机', icon: 'CheckPhone', color: 'slate' },
-  { id: AppID.FriendFeed, name: '哔哔', icon: 'FriendFeed', color: 'emerald' },
   { id: AppID.Date, name: '见面', icon: 'Date', color: 'pink' },
   { id: AppID.User, name: '档案', icon: 'User', color: 'blue' },
   { id: AppID.LifeRecord, name: '生活记录', icon: 'LifeRecord', color: 'emerald' },

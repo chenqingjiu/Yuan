@@ -8,8 +8,8 @@ import {
 } from './browserBackGuard';
 
 describe('browser back guard history state', () => {
-    it('reuses one browser entry for post → feed → launcher, including a nested entry above it', async () => {
-        const pages = ['桌面','哔哔','帖子'];
+    it('reuses one browser entry for post → list → launcher, including a nested entry above it', async () => {
+        const pages = ['桌面','列表','帖子'];
         const stop = listenForAppBrowserBack(window, () => {pages.pop();});
         const depth = history.length;
         try {
@@ -17,7 +17,7 @@ describe('browser back guard history state', () => {
             history.back();
             await vi.waitFor(() => expect(history.state.sheet).toBeUndefined());
             expect(pages.at(-1)).toBe('帖子');
-            for (const destination of ['哔哔','桌面']) {
+            for (const destination of ['列表','桌面']) {
                 history.back();
                 await vi.waitFor(() => expect(pages.at(-1)).toBe(destination));
                 expect(isBrowserBackGuardState(history.state)).toBe(true);

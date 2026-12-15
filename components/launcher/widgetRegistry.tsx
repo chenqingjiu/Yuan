@@ -48,7 +48,6 @@ import TodaySpecialWidget from './widgets/TodaySpecialWidget';
 import WeatherWidget from './widgets/WeatherWidget';
 import SparkHotWidget from './widgets/SparkHotWidget';
 import MemoryNoteWidget from './widgets/MemoryNoteWidget';
-import FriendFeedLatestWidget from './widgets/FriendFeedLatestWidget';
 import TrpgProgressWidget from './widgets/TrpgProgressWidget';
 import ApiUsageWidget from './widgets/ApiUsageWidget';
 
@@ -96,7 +95,6 @@ const LAUNCHER_WIDGET_COMPONENTS: Readonly<Record<string, LauncherWidgetComponen
     weather: WeatherWidget,
     sparkHot: SparkHotWidget,
     memoryNote: MemoryNoteWidget,
-    friendFeedLatest: FriendFeedLatestWidget,
     trpgProgress: TrpgProgressWidget,
     apiUsage: ApiUsageWidget,
     // 新的内置组件在这里登记，写成 `kind: 组件`

@@ -5,22 +5,16 @@
  *   记录本身不读。缺摘要的旧记录（升级前的数据、旧备份恢复出来的）在这里补一次，之后保存时由 db.ts 维护。
  * - 记忆便利贴：置顶的走 charId_pinnedUntil 索引只取没过期的那几条；没有置顶时在 charId 索引上
  *   count 一下、按小时种子 advance 到某一条，只读到挑中的那条为止。
- * - 哔哔新动态：整份数据是一行 JSON，摘要存在同一行里。行本身还是要读出来（IndexedDB 不能只读一个字段），
- *   省掉的是整份解析校验和读全部角色。缺摘要时按哔哔自己的读法完整读一次，算好写回。
  * - API 用量：调用记录表里和整份记录并排存一条按天汇总，写记录的同一个事务里更新。缺汇总时让记录重写一遍补上。
  */
 import { DB, openDB, API_USAGE_DAILY_ID, WIDGET_DIGEST_INDEX, gameWidgetDigest, type ApiUsageDay, type GameWidgetDigest } from '../db';
 import type { GameSession } from '../../types';
 import type { MemoryNode } from '../memoryPalace/types';
-import { FRIEND_FEED_KEY, normalizePublicFriendFeed, parseFriendFeed } from '../friendFeed';
 import {
     EMPTY_API_USAGE,
-    friendFeedWidgetDigest,
-    isFriendFeedWidgetDigest,
     isShowableMemory,
     memoryHourSeed,
     seededOffset,
-    type FriendFeedWidgetDigest,
 } from '../launcherWidgetData/archive';
 
 const isDigestKey = (value: unknown): value is unknown[] => Array.isArray(value)
@@ -118,33 +112,6 @@ export async function readMemoryNote(charId: string, now: number): Promise<Memor
         tx.oncomplete = () => resolve(picked);
         tx.onerror = tx.onabort = () => reject(tx.error);
     });
-}
-
-const EMPTY_FEED_DIGEST: FriendFeedWidgetDigest = { v: 1, unread: 0, posts: [] };
-
-/** 哔哔的摘要。正常情况下写哔哔时已经算好；缺了就完整读一次、算好写回同一行。 */
-export async function readFriendFeedDigest(): Promise<FriendFeedWidgetDigest> {
-    const db = await openDB();
-    const row = await new Promise<{ id: string; data?: string; widgetDigest?: unknown } | undefined>((resolve, reject) => {
-        const request = db.transaction('assets', 'readonly').objectStore('assets').get(FRIEND_FEED_KEY);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-    });
-    if (!row) return EMPTY_FEED_DIGEST;
-    if (isFriendFeedWidgetDigest(row.widgetDigest)) return row.widgetDigest;
-    // 与 readFriendFeed 同一套读法：解析校验，再按当前角色把公共广场归一化
-    const state = parseFriendFeed(row.data ?? null);
-    normalizePublicFriendFeed(state, await DB.getAllCharacters());
-    const digest = friendFeedWidgetDigest(state);
-    await new Promise<void>(resolve => {
-        const tx = db.transaction('assets', 'readwrite');
-        const store = tx.objectStore('assets');
-        const current = store.get(FRIEND_FEED_KEY);
-        // 期间哔哔被别处改过就不写，下次写哔哔时自然带上新摘要
-        current.onsuccess = () => { if (current.result && current.result.data === row.data) store.put({ ...current.result, widgetDigest: digest }); };
-        tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
-    });
-    return digest;
 }
 
 /** 某一天（设备本地日期）的调用汇总。缺汇总时让调用记录原样重写一遍，写的同时会把汇总补上。 */

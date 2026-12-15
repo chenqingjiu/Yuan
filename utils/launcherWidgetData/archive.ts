@@ -1,14 +1,9 @@
 /**
- * 桌面组件「档案」一组（记忆便利贴、哔哔新动态、冒险进度、API 用量）的纯计算和静态预览示例数据。
+ * 桌面组件「档案」一组（记忆便利贴、冒险进度、API 用量）的纯计算和静态预览示例数据。
  * 不碰数据库；读法在 utils/launcherWidgetReads/archive.ts，取数 Hook 在 components/launcher/widgetData/archive.ts。
  */
 import type { MemoryNode } from '../memoryPalace/types';
 import type { ApiUsageDay, GameWidgetDigest } from '../db';
-import type { FriendFeedState } from '../friendFeed';
-import { friendUserInbox } from '../friendFeedInbox';
-import { syncedPostEnabled } from '../friendFeedActivity';
-import { resolveFriendFeedSettings } from '../friendFeedSettings';
-import { friendPostImages, friendPostText, isLocalFriendImage } from '../friendFeedImages';
 
 // ─── 记忆便利贴 ──────────────────────────────────────────
 
@@ -48,53 +43,6 @@ export function memoryNoteView(node: MemoryNode, now: number): MemoryNoteView {
     };
 }
 
-// ─── 哔哔新动态 ──────────────────────────────────────────
-
-export interface FriendFeedWidgetPost {
-    author: string;
-    text: string;
-    /** 第一张本机图片的令牌；远程图片（微博）不放，桌面不联网 */
-    image: string;
-    createdAt: number;
-}
-/**
- * 跟哔哔整份数据存在同一行（assets 的 friend_feed_v1 的 widgetDigest 字段），写哔哔的事务里顺手算。
- * 桌面只读这一份，省掉整份 JSON 的解析校验和读全部角色。改字段时把 v 加一，旧摘要会被当成缺失重算。
- */
-export interface FriendFeedWidgetDigest {
-    v: 1;
-    /** 给你的回复里还没看的条数，与哔哔收件箱同一口径 */
-    unread: number;
-    /** 最新的至多 4 条，新的在前 */
-    posts: FriendFeedWidgetPost[];
-}
-export const FRIEND_FEED_WIDGET_POSTS = 4;
-
-/** 与哔哔主页同一套可见规则：停用的同步来源不显示，开了「隐藏真实动态」时不显示同步和外部的帖子。 */
-export function friendFeedWidgetDigest(feed: FriendFeedState): FriendFeedWidgetDigest {
-    const hideReal = resolveFriendFeedSettings(feed.settings).hideRealPosts;
-    const posts = feed.posts
-        .filter(post => syncedPostEnabled(feed, post) && (!hideReal || !(post.synced || post.authorKind === 'external')))
-        .sort((a, b) => b.createdAt - a.createdAt)
-        .slice(0, FRIEND_FEED_WIDGET_POSTS)
-        .map(post => ({
-            author: post.authorName,
-            text: friendPostText(post).replace(/\s+/g, ' ').trim().slice(0, 140),
-            image: friendPostImages(post).map(image => image.url).find(isLocalFriendImage) || '',
-            createdAt: post.createdAt,
-        }));
-    return { v: 1, unread: friendUserInbox(feed).filter(row => !row.notice.read).length, posts };
-}
-
-export function isFriendFeedWidgetDigest(value: unknown): value is FriendFeedWidgetDigest {
-    const digest = value as FriendFeedWidgetDigest | undefined;
-    return !!digest && digest.v === 1 && Number.isInteger(digest.unread) && Array.isArray(digest.posts)
-        && digest.posts.every(p => p && typeof p.author === 'string' && typeof p.text === 'string' && typeof p.image === 'string' && Number.isFinite(p.createdAt));
-}
-
-/** 2×2 一条，4×2 两条，4×4 四条。 */
-export const friendFeedPostsForSize = (w: number, h: number) => (h >= 4 ? 4 : w >= 4 ? 2 : 1);
-
 // ─── 冒险进度 ────────────────────────────────────────────
 
 const GAME_THEME_LABELS: Record<string, string> = { fantasy: '奇幻', cyber: '赛博', horror: '恐怖', modern: '现代' };
@@ -132,17 +80,6 @@ export const PREVIEW_MEMORY_NOTE: MemoryNoteView = {
     pinned: true,
     createdAt: Date.UTC(2026, 9, 12),
     pinnedDaysLeft: 3,
-};
-
-export const PREVIEW_FRIEND_FEED: FriendFeedWidgetDigest = {
-    v: 1,
-    unread: 2,
-    posts: [
-        { author: '小明', text: '今天的晚霞像橘子汽水，拍了好多张还是没拍出来。', image: '', createdAt: Date.now() - 12 * 60_000 },
-        { author: '阿树', text: '新买的咖啡豆有一点莓果味，明早试试冷萃。', image: '', createdAt: Date.now() - 2 * 3_600_000 },
-        { author: '小明', text: '图书馆三楼靠窗的位置今天居然空着。', image: '', createdAt: Date.now() - 5 * 3_600_000 },
-        { author: '橙子', text: '周末去海边吗？带上相机和野餐垫。', image: '', createdAt: Date.now() - 26 * 3_600_000 },
-    ],
 };
 
 export const PREVIEW_TRPG: TrpgProgressView = {

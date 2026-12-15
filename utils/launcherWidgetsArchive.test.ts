@@ -1,5 +1,5 @@
 /**
- * 桌面组件「档案」一组：记忆便利贴、哔哔新动态、冒险进度、API 用量。
+ * 桌面组件「档案」一组：记忆便利贴、冒险进度、API 用量。
  * - 读法（fake-indexeddb 上真跑）：只读要显示的那一点，缺摘要的旧数据能补上，结果与「整表读再挑」一致。
  * - 纯函数：挑选、截句、按天汇总的边界。
  * - 组件：每个尺寸的静态预览同步出内容；喂毒药串时私人数据不进属性。
@@ -10,17 +10,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameSession } from '../types';
 import type { MemoryNode } from './memoryPalace/types';
 import { API_USAGE_DAILY_ID, DB, apiUsageByDay, firstSentence, gameWidgetDigest, openDB } from './db';
-import { FRIEND_FEED_KEY, mutateFriendFeed, type FriendPost } from './friendFeed';
 import { getLocalDateKey } from './localDate';
 import {
     readApiUsageDay,
-    readFriendFeedDigest,
     readLatestGameDigest,
     readMemoryNote,
 } from './launcherWidgetReads/archive';
 import {
-    friendFeedPostsForSize,
-    isFriendFeedWidgetDigest,
     memoryHourSeed,
     seededOffset,
     trpgProgressView,
@@ -117,36 +113,6 @@ describe('记忆便利贴', () => {
     });
 });
 
-describe('哔哔新动态：摘要和整份数据存在同一行', () => {
-    const post = (id: string, createdAt: number, over: Partial<FriendPost> = {}): FriendPost => ({
-        id, authorId: 'npc1', authorName: `作者${id}`, text: `内容${id}`, createdAt, circleId: 'public', audienceIds: [], comments: [], ...over,
-    });
-    it('写哔哔时顺手写摘要：最新 4 条、本机图、未读回复数', async () => {
-        await mutateFriendFeed(state => {
-            state.posts.push(post('p1', 1), post('p2', 2, { images: [{ url: 'blobref:img_1', thumbnail: 'blobref:img_1' } as any] }));
-            state.posts.push(post('p3', 3), post('p4', 4), post('p5', 5));
-            const mine = post('mine', 6, { authorId: 'user', authorName: '我' });
-            mine.comments.push({ id: 'cm1', authorId: 'npc1', authorName: '路人', text: '好看', createdAt: 7 });
-            state.posts.push(mine);
-            state.userInbox = [{ id: 'cm1', postId: 'mine', commentId: 'cm1', createdAt: 7, kind: 'post' }];
-        });
-        const row = await rawGet('assets', FRIEND_FEED_KEY);
-        expect(isFriendFeedWidgetDigest(row.widgetDigest)).toBe(true);
-        const digest = await readFriendFeedDigest();
-        expect(digest.unread).toBe(1);
-        expect(digest.posts.map(p => p.author)).toEqual(['我', '作者p5', '作者p4', '作者p3']);
-        await mutateFriendFeed(state => { state.posts = state.posts.filter(p => Number(p.id.slice(1)) <= 2); state.userInbox = []; });
-        expect((await readFriendFeedDigest()).posts.map(p => p.image)).toEqual(['blobref:img_1', '']);
-    });
-
-    it('恢复、导入这类直接写整行的路径没带摘要：读的时候完整算一次并写回', async () => {
-        await DB.saveAsset(FRIEND_FEED_KEY, JSON.stringify({ version: 1, circles: [], posts: [post('x', 10)] }));
-        expect((await rawGet('assets', FRIEND_FEED_KEY)).widgetDigest).toBeUndefined();
-        expect((await readFriendFeedDigest()).posts.map(p => p.text)).toEqual(['内容x']);
-        expect(isFriendFeedWidgetDigest((await rawGet('assets', FRIEND_FEED_KEY)).widgetDigest)).toBe(true);
-    });
-});
-
 describe('API 用量：按天汇总与调用记录同事务写', () => {
     const today = getLocalDateKey();
     it('次数、失败、Token 与调用记录页同一口径', async () => {
@@ -209,13 +175,12 @@ describe('老用户升级到 v75', () => {
 });
 
 describe('热路径守卫：摘要齐全时不读记录本身', () => {
-    it('跑团只走索引键；哔哔不解析整份、不读角色；API 用量不读整份记录', async () => {
+    it('跑团只走索引键；API 用量不读整份记录', async () => {
         await DB.saveGame(game('g', 1));
         await settle();
-        await mutateFriendFeed(() => {});
         await DB.appendApiCallLog({ id: 'z', timestamp: Date.now(), ok: true });
         // 先各读一次，让缺摘要的旧数据（别的用例留下的）补齐
-        await Promise.all([readLatestGameDigest(), readFriendFeedDigest(), readApiUsageDay('x')]);
+        await Promise.all([readLatestGameDigest(), readApiUsageDay('x')]);
 
         const getAll = vi.spyOn(IDBObjectStore.prototype, 'getAll');
         const storeCursor = vi.spyOn(IDBObjectStore.prototype, 'openCursor');
@@ -223,13 +188,12 @@ describe('热路径守卫：摘要齐全时不读记录本身', () => {
         const get = vi.spyOn(IDBObjectStore.prototype, 'get');
         const characters = vi.spyOn(DB, 'getAllCharacters');
         await readLatestGameDigest();
-        await readFriendFeedDigest();
         await readApiUsageDay('x');
         expect(getAll).not.toHaveBeenCalled();
         expect(storeCursor).not.toHaveBeenCalled();
         expect(indexCursor).not.toHaveBeenCalled();
         expect(characters).not.toHaveBeenCalled();
-        expect(get.mock.calls.map(call => call[0])).toEqual([FRIEND_FEED_KEY, API_USAGE_DAILY_ID]);
+        expect(get.mock.calls.map(call => call[0])).toEqual([API_USAGE_DAILY_ID]);
     });
 });
 
@@ -252,9 +216,6 @@ describe('纯函数', () => {
         const day = new Date(2026, 0, 2, 23, 59).getTime();
         const days = apiUsageByDay([{ timestamp: day, ok: true }, { timestamp: day + 2 * 60_000, ok: false }, null]);
         expect(days).toEqual({ '2026-01-02': { calls: 1, failures: 0, tokens: 0 }, '2026-01-03': { calls: 1, failures: 1, tokens: 0 } });
-    });
-    it('哔哔条数随尺寸', () => {
-        expect([friendFeedPostsForSize(2, 2), friendFeedPostsForSize(4, 2), friendFeedPostsForSize(4, 4)]).toEqual([1, 2, 4]);
     });
 });
 
@@ -288,9 +249,6 @@ vi.mock('../components/launcher/widgetData/archive', async importOriginal => {
         useMemoryNote: (char: any, preview: boolean) => mode.poison
             ? { status: 'ready', note: { content: text, pinned: true, createdAt: 1, pinnedDaysLeft: POISON.numberC } }
             : actual.useMemoryNote(char, preview),
-        useFriendFeedDigest: (preview: boolean) => mode.poison
-            ? { v: 1, unread: POISON.unread, posts: Array.from({ length: 4 }, () => ({ author: text, text, image: 'blobref:POISONIMG', createdAt: Date.now() })) }
-            : actual.useFriendFeedDigest(preview),
         useTrpgProgress: (preview: boolean) => mode.poison
             ? { title: text, themeLabel: '恐怖', health: POISON.numberA, sanity: POISON.numberB, gold: POISON.numberC, location: text, gmLine: text }
             : actual.useTrpgProgress(preview),
@@ -302,7 +260,6 @@ vi.mock('../components/launcher/widgetData/archive', async importOriginal => {
 
 const WIDGETS = [
     ['memoryNote', '../components/launcher/widgets/MemoryNoteWidget', ['2x2', '4x2'], '便利店门口'],
-    ['friendFeedLatest', '../components/launcher/widgets/FriendFeedLatestWidget', ['2x2', '4x2', '4x4'], '橘子汽水'],
     ['trpgProgress', '../components/launcher/widgets/TrpgProgressWidget', ['2x2', '4x2'], '雾港的失踪案'],
     ['apiUsage', '../components/launcher/widgets/ApiUsageWidget', ['2x2'], '128'],
 ] as const;

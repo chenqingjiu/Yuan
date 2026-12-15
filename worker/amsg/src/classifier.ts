@@ -26,7 +26,7 @@ import { sanitizeForNotification } from '../../../utils/sanitize';
 import { extractTransferCommands, parseTransferAmount } from '../../../utils/transferFormat';
 import { extractScheduleChangeDirectives } from '../../../utils/scheduleChangeParse';
 import { extractAppLockDirectives, type AppLockKind } from '../../../utils/appLockParse';
-import {extractFriendFeedReplyTags} from '../../../utils/friendFeedReplyFormat';
+import {extractTaggedJson} from '../../../utils/tagExtraction';
 
 export type ToolCall = {
   id: string;
@@ -50,7 +50,6 @@ export interface MusicActionSong {
 }
 
 export type Directive =
-  | { type: 'friend_feed_reply'; action: unknown }
   | { type: 'home_visit_reply'; action: unknown }
   | { type: 'poke' }
   | { type: 'transfer'; amount: number }
@@ -344,8 +343,7 @@ import { extractContractDirectives } from '../../../utils/contractDirective';
 
 export function classifyLLMOutput(text: string): ClassificationResult {
   const contracts = extractContractDirectives(text);
-  const social = extractFriendFeedReplyTags(contracts.text);
-  const visits = extractFriendFeedReplyTags(social.text,'HOME_VISIT_REPLY');
+  const visits = extractTaggedJson(contracts.text,'HOME_VISIT_REPLY');
   text = visits.text; // JSON action bodies are data, never tool instructions.
   // 1. 先扫数据标签. 任意一个命中就走 tool-request, 同一轮多个 SEARCH/RECALL 也一次性收集.
   const toolCalls: ToolCall[] = [];
@@ -370,8 +368,6 @@ export function classifyLLMOutput(text: string): ClassificationResult {
     for (const spec of DATA_TAGS) prefix = prefix.replace(spec.re, '');
     prefix = prefix.trim();
     if (contracts.actions.length) prefix += '\n' + contracts.actions.map(action => action.tag).join('\n');
-    if (social.actions.length) prefix += '\n' + social.actions.map(action =>
-      '[[FRIEND_FEED_REPLY:' + JSON.stringify(action) + ']]').join('\n');
     if (visits.actions.length) prefix += '\n' + visits.actions.map(action =>
       '[[HOME_VISIT_REPLY:' + JSON.stringify(action) + ']]').join('\n');
     const sanitizedPrefix = sanitizeForNotification(prefix);
@@ -379,8 +375,7 @@ export function classifyLLMOutput(text: string): ClassificationResult {
   }
 
   // 2. 没数据标签 → 扫副作用标签, 凑成 directives.
-  const directives: Directive[] = social.actions.map(action => ({type: 'friend_feed_reply', action}));
-  directives.push(...contracts.actions.map(action=>({type:'contract' as const, fields:action.fields})));
+  const directives: Directive[] = contracts.actions.map(action=>({type:'contract' as const, fields:action.fields}));
   directives.push(...visits.actions.map(action=>({type:'home_visit_reply' as const,action})));
 
   // 2.0 转账先走 utils/transferFormat —— 跟客户端 chatParser 共用同一份解析, 规范标签

@@ -338,13 +338,6 @@ describe('identifyNetworkRequestSource（多来源精确识别）', () => {
         });
 
         expect(identifyNetworkRequestSource({
-            url: 'https://proxy.friedsully.com/weibo',
-            method: 'POST',
-            body: JSON.stringify({ action: 'timeline' }),
-            endpoints: baseEndpoints,
-        }).source).toBe('好友圈 · 微博同步 (timeline)');
-
-        expect(identifyNetworkRequestSource({
             url: 'https://proxy.friedsully.com/mcp/luckin',
             method: 'POST',
             body: JSON.stringify({ jsonrpc: '2.0', method: 'tools/call', params: { name: 'search_menu' } }),

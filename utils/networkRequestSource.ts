@@ -43,7 +43,6 @@ export interface NetworkRequestIdentity {
         | 'audio'
         | 'backup'
         | 'mcp'
-        | 'weibo'
         | 'xhs'
         | 'realtime'
         | 'bifang'
@@ -415,7 +414,6 @@ interface SafeBodyHints {
     model?: string;
     jsonRpcMethod?: string;
     mcpToolName?: string;
-    weiboAction?: string;
     embeddingBatchSize?: number;
 }
 
@@ -433,9 +431,6 @@ const inspectRequestBodySafe = (body: unknown): SafeBodyHints => {
             if (parsed.method === 'tools/call' && typeof parsed.params?.name === 'string') {
                 hints.mcpToolName = parsed.params.name.trim().slice(0, 80);
             }
-        }
-        if (typeof parsed.action === 'string' && /^[a-z0-9_-]{1,40}$/i.test(parsed.action)) {
-            hints.weiboAction = parsed.action;
         }
         if (Array.isArray(parsed.input)) {
             hints.embeddingBatchSize = parsed.input.length;
@@ -787,21 +782,6 @@ export const identifyNetworkRequestSource = (input: IdentifyNetworkRequestInput)
                 ? `音乐 App → 自定义音乐服务 (${parsed.host})`
                 : describeProxyWorkerConfig(parsed.origin, endpoints),
             impactHint: '仅影响音乐搜索、歌单或播放直链获取，不影响聊天及其他系统功能。',
-        };
-    }
-
-    if (pathname === '/weibo' || pathname === '/weibo-image') {
-        const isImg = pathname === '/weibo-image';
-        const targetImgHost = isImg ? safeParseUrl(parsed.searchParams.get('url') || '')?.host : undefined;
-        const actionSuffix = !isImg && bodyHints.weiboAction ? ` (${bodyHints.weiboAction})` : '';
-        return {
-            source: isImg ? '好友圈 · 微博图片代理' : `好友圈 · 微博同步${actionSuffix}`,
-            category: 'weibo',
-            via: 'proxy-worker',
-            upstreamTarget: targetImgHost || 'weibo.com',
-            operation: isImg ? '读取微博配图 (/weibo-image)' : `微博只读桥接 (/weibo${actionSuffix})`,
-            configSource: describeProxyWorkerConfig(parsed.origin, endpoints),
-            impactHint: '仅影响好友圈（哔哔）的微博动态或配图同步。',
         };
     }
 

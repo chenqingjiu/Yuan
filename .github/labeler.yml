@@ -143,16 +143,6 @@ PWA:
           - 'presets/appearance/**'
           - 'presets/chat/**'
 
-'scope: friendFeed':
-  - changed-files:
-      - any-glob-to-any-file:
-          - 'apps/FriendFeed*'
-          - 'apps/friendFeed*'
-          - 'apps/useFriendFeedPullRefresh.ts'
-          - 'components/chat/FriendFeed*'
-          - 'utils/friendFeed*'
-          - 'worker/weibo*'
-
 'scope: room3d':
   - changed-files:
       - any-glob-to-any-file:

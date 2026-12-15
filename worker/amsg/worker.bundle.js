@@ -13010,9 +13010,8 @@ var SULLY_HELP_COMMAND = new RegExp([
   `${open}\\s*${open}\\s*${find}\\s*${close}\\s*${close}`
 ].join("|"), "gim");
 
-// utils/friendFeedReplyFormat.ts
-var FRIEND_FEED_MAIN_PROMPT_PREFIX = "\u3010\u987A\u4FBF\u56DE\u597D\u53CB\u5708\u3011";
-function extractFriendFeedReplyTags(raw, namespace = "FRIEND_FEED_REPLY") {
+// utils/tagExtraction.ts
+function extractTaggedJson(raw, namespace) {
   const marker = new RegExp("\\[\\[" + namespace + "\\s*:", "gi");
   const actions = [];
   let text2 = "", cursor = 0, match;
@@ -13236,7 +13235,7 @@ var stripLeakedSourceTags = (t) => t.replace(
 var stripTimestamps = (t) => t.replace(/\[\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\]\s*/g, "").replace(/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s*/gm, "").replace(/（[上下]午\d{1,2}[：:]\d{2}）/g, "").replace(/\(\d{1,2}:\d{2}\s*[AP]M\)/gi, "");
 var stripChineseDate = (t) => t.replace(/\[\d{4}[-/年]\d{1,2}[-/月]\d{1,2}.*?\]/g, "");
 var stripRoleNamePrefix = (t) => t.replace(/^[\w一-龥]+:\s*/, "");
-var stripBusinessTagsForBubble = (t) => extractFriendFeedReplyTags(extractFriendFeedReplyTags(t).text, "HOME_VISIT_REPLY").text.replace(/\[\[(?:ACTION|RECALL|SEARCH|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END|MUSIC_ACTION)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[\s*[记記][录錄]\s*[:：][\s\S]*?\]\]/g, "").replace(/\[schedule_message[^\]]*\]/g, "");
+var stripBusinessTagsForBubble = (t) => extractTaggedJson(t, "HOME_VISIT_REPLY").text.replace(/\[\[(?:ACTION|RECALL|SEARCH|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END|MUSIC_ACTION)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[\s*[记記][录錄]\s*[:：][\s\S]*?\]\]/g, "").replace(/\[schedule_message[^\]]*\]/g, "");
 var stripBusinessTagsForNotification = (t) => stripBusinessTagsForBubble(t).replace(/\[\[(?:READ_NOTE|XHS_[A-Z_]+|LIFE|NEWS_CARD)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[XHS_[A-Z_]+\]\]/g, "");
 var stripAllDoubleBracketTags = (t) => t.replace(/\[\[[\s\S]*?\]\]/g, "");
 var stripQuotes = (t) => t.replace(/\[\[(?:QU[OA]TE|引用)[：:][\s\S]*?\]\]/g, "").replace(/\[(?:QU[OA]TE|引用)[：:][^\]]*\]/g, "").replace(/\[回复\s*[""“][^""”]*?[""”](?:\.{0,3})\]\s*[：:]?\s*/g, "").replace(/\[[^\[\]\n「」]{0,24}引用了[^\[\]\n「」]{0,24}「[^」\n]*?」[^\[\]\n]{0,24}\]\s*/g, "");
@@ -13972,8 +13971,7 @@ function parseDiaryShort(m, type) {
 }
 function classifyLLMOutput(text2) {
   const contracts = extractContractDirectives(text2);
-  const social = extractFriendFeedReplyTags(contracts.text);
-  const visits = extractFriendFeedReplyTags(social.text, "HOME_VISIT_REPLY");
+  const visits = extractTaggedJson(contracts.text, "HOME_VISIT_REPLY");
   text2 = visits.text;
   const toolCalls = [];
   for (const spec of DATA_TAGS) {
@@ -13993,13 +13991,11 @@ function classifyLLMOutput(text2) {
     for (const spec of DATA_TAGS) prefix = prefix.replace(spec.re, "");
     prefix = prefix.trim();
     if (contracts.actions.length) prefix += "\n" + contracts.actions.map((action) => action.tag).join("\n");
-    if (social.actions.length) prefix += "\n" + social.actions.map((action) => "[[FRIEND_FEED_REPLY:" + JSON.stringify(action) + "]]").join("\n");
     if (visits.actions.length) prefix += "\n" + visits.actions.map((action) => "[[HOME_VISIT_REPLY:" + JSON.stringify(action) + "]]").join("\n");
     const sanitizedPrefix = sanitizeForNotification(prefix);
     return { kind: "tool-request", prefix, sanitizedPrefix, toolCalls };
   }
-  const directives = social.actions.map((action) => ({ type: "friend_feed_reply", action }));
-  directives.push(...contracts.actions.map((action) => ({ type: "contract", fields: action.fields })));
+  const directives = contracts.actions.map((action) => ({ type: "contract", fields: action.fields }));
   directives.push(...visits.actions.map((action) => ({ type: "home_visit_reply", action })));
   const { text: textAfterTransfers, events: transferEvents } = extractTransferCommands(visits.text);
   for (const ev of transferEvents) {
@@ -17201,8 +17197,7 @@ var WORLDBOOK_SCENE_CATEGORIES = [
     label: "\u7EBF\u4E0A\u79C1\u804A",
     subs: [
       { id: "chat.private", label: "\u79C1\u804A" },
-      { id: "chat.collaboration", label: "\u534F\u540C\u5DE5\u4F5C" },
-      { id: "chat.qqBridge", label: "QQ \u6865", hidden: true }
+      { id: "chat.collaboration", label: "\u534F\u540C\u5DE5\u4F5C" }
     ]
   },
   {
@@ -17242,7 +17237,6 @@ var WORLDBOOK_SCENE_CATEGORIES = [
       { id: "apps.storyTheater", label: "\u89C1\u9762\xB7\u5267\u60C5", appManaged: true },
       { id: "apps.trpg", label: "\u8DD1\u56E2" },
       { id: "apps.spark", label: "Spark" },
-      { id: "apps.friendFeed", label: "\u54D4\u54D4" },
       { id: "apps.checkPhone", label: "\u67E5\u624B\u673A" },
       { id: "apps.personaSim", label: "\u4EBA\u683C\u6A21\u62DF" },
       { id: "apps.dream", label: "\u68A6\u5883" },
@@ -17250,23 +17244,17 @@ var WORLDBOOK_SCENE_CATEGORIES = [
       { id: "apps.scheduleTheater", label: "\u65E5\u7A0B\u5C0F\u5267\u573A" },
       { id: "apps.timeContract", label: "\u65F6\u5149\u5951\u7EA6" },
       { id: "apps.journal", label: "\u4EA4\u6362\u65E5\u8BB0" },
-      { id: "apps.study", label: "\u81EA\u4E60\u5BA4" },
       { id: "apps.songwriting", label: "\u5199\u6B4C" },
-      { id: "apps.guidebook", label: "\u653B\u7565\u672C" },
-      { id: "apps.novel", label: "\u7B14\u53CB\u4F1A" },
-      { id: "apps.lifeSim", label: "\u90FD\u5E02\u4EBA\u751F" },
       { id: "apps.freeRoam", label: "\u81EA\u7531\u6D3B\u52A8" },
       { id: "apps.vrFreeRoam", label: "\u5F7C\u65B9\xB7\u81EA\u7531\u6D3B\u52A8" },
       { id: "apps.vrTheater", label: "\u5F7C\u65B9\xB7\u5267\u9662" },
       { id: "apps.vrChipNote", label: "\u5F7C\u65B9\xB7\u82AF\u7247\u968F\u7B14" },
-      { id: "apps.worldHome", label: "\u5BB6\u56ED" },
       { id: "apps.memoryDive", label: "\u8BB0\u5FC6\u6F5C\u884C" },
       { id: "apps.like520", label: "\u7279\u522B\u65F6\u5149\xB7520" },
       { id: "apps.qixi", label: "\u7279\u522B\u65F6\u5149\xB7\u4E03\u5915" },
       { id: "apps.valentine", label: "\u7279\u522B\u65F6\u5149\xB7\u60C5\u4EBA\u8282" },
       { id: "apps.whiteDay", label: "\u7279\u522B\u65F6\u5149\xB7\u767D\u8272\u60C5\u4EBA\u8282" },
-      { id: "apps.bank", label: "\u5B58\u94B1\u7F50", hidden: true },
-      { id: "apps.handbook", label: "\u624B\u8D26", hidden: true }
+      { id: "apps.bank", label: "\u5B58\u94B1\u7F50", hidden: true }
     ]
   },
   {
@@ -20905,8 +20893,7 @@ var takeEmotionEvalSpec = (metadata) => {
 };
 var EMOTION_EVAL_RIDE_ALONG_MS = 1e4;
 var runAmsgEmotionEval = async (spec, api, chatMessages, charName, timeoutMs = EMOTION_EVAL_TIMEOUT_MS, signal) => {
-  const emotionMessages = chatMessages.filter((message) => !(message.role === "system" && typeof message.content === "string" && message.content.startsWith(FRIEND_FEED_MAIN_PROMPT_PREFIX)));
-  const result = await requestEmotionEval(api, restoreEvalPrompt(spec.prompt, emotionMessages, charName), timeoutMs, signal);
+  const result = await requestEmotionEval(api, restoreEvalPrompt(spec.prompt, chatMessages, charName), timeoutMs, signal);
   return result.raw ? { ...result, raw: tagHomeSecretEval(result.raw, spec.homeSecretRequestId) } : result;
 };
 

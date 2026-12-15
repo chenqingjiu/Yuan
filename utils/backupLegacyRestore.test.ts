@@ -414,40 +414,34 @@ describe('懒加载与一次读全写出的库完全一致', () => {
         }
         const exported = await DB.exportFullData() as Record<string, any>;
         const arrayFields = Object.keys(exported).filter(key => Array.isArray(exported[key]) && exported[key].length > 0);
-        expect(arrayFields.length).toBeGreaterThan(40);
+        expect(arrayFields.length).toBeGreaterThanOrEqual(40);
         const { bytes, manifest } = await pack(exported);
         for (const field of arrayFields) expect(manifest.stores[field].parts, field).toBeGreaterThan(1);
 
         const { eager, lazy } = await restoreBothWays(bytes);
         expect(lazy).toEqual(eager);
-        expect(Object.values(eager).filter(rows => rows.length > 0).length).toBeGreaterThan(40);
+        expect(Object.values(eager).filter(rows => rows.length > 0).length).toBeGreaterThanOrEqual(40);
     });
 
     it('媒体补图包：只带角色媒体、图片消息和资源，贴回本机已有的记录', async () => {
-        const post = (text: string, images: any[]) => ({ id: 'p1', authorId: 'user', authorName: '小明', text, createdAt: 1, circleId: 'circle', audienceIds: [], comments: [], images });
-        const feed = (text: string, images: any[]) => JSON.stringify({ version: 1, circles: [], posts: [post(text, images)] });
-        const picture = { url: 'blobref:img_feed', thumbnail: 'blobref:img_feed' };
         const { bytes } = await pack({
             collaborationBackupMode: 'media_only',
             mediaAssets: [{ charId: 'c1', avatar: PNG_DATA_URL }, { charId: 'c2', avatar: PNG_DATA_URL }, { charId: 'ghost', avatar: PNG_DATA_URL }],
             messages: [{ id: 2, charId: 'c1', role: 'user', type: 'image', content: PNG_DATA_URL }, { id: 3, charId: 'c1', role: 'user', type: 'emoji', content: PNG_DATA_URL }, { id: 4, charId: 'c2', role: 'user', type: 'image', content: PNG_DATA_URL }],
-            // 旧的媒体包没有 friendFeedMedia，哔哔图片要从 assets 里的整份正文中取。
-            assets: [{ id: 'friend_feed_v1', data: feed('备份里的旧正文', [picture]) }, { id: 'wallpaper', data: PNG_DATA_URL }, { id: 'icon_chat', data: PNG_DATA_URL }],
+            assets: [{ id: 'wallpaper', data: PNG_DATA_URL }, { id: 'icon_chat', data: PNG_DATA_URL }],
             customThemes: [{ id: 't1', name: '主题一' }, { id: 't2', name: '主题二' }, { id: 't3', name: '主题三' }],
         });
         const { eager, lazy } = await restoreBothWays(bytes, async () => {
             await seedStore('characters', [{ id: 'c1', name: '本机角色甲', systemPrompt: '文字不动' }, { id: 'c2', name: '本机角色乙' }]);
             await seedStore('messages', [{ id: 1, charId: 'c1', role: 'user', type: 'text', content: '本机文字消息' }]);
-            await seedStore('assets', [{ id: 'old-asset', data: '本机原有资源' }, { id: 'friend_feed_v1', data: feed('本机更新的正文', []) }]);
+            await seedStore('assets', [{ id: 'old-asset', data: '本机原有资源' }]);
         });
         expect(lazy).toEqual(eager);
         expect(lazy.characters).toEqual([{ id: 'c1', name: '本机角色甲', systemPrompt: '文字不动', avatar: PNG_DATA_URL }, { id: 'c2', name: '本机角色乙', avatar: PNG_DATA_URL }]);
         // 三条媒体消息在本机都没有匹配项。
         expect(lazy.messages.map(row => row.id)).toEqual([1]);
-        expect(lazy.assets.map(row => row.id).sort()).toEqual(['friend_feed_v1', 'icon_chat', 'old-asset', 'wallpaper']);
+        expect(lazy.assets.map(row => row.id).sort()).toEqual(['icon_chat', 'old-asset', 'wallpaper']);
         expect(lazy.themes).toHaveLength(3);
-        // 哔哔只补图片，正文留本机的。
-        expect(JSON.parse(lazy.assets.find(row => row.id === 'friend_feed_v1')!.data).posts[0]).toMatchObject({ text: '本机更新的正文', images: [picture] });
     });
 
     it('文字备份：活动文字、旧版裸数组收藏索引、剧院几张逐条写入的表', async () => {

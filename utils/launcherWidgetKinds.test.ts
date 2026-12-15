@@ -77,7 +77,6 @@ describe('内置种类表', () => {
             'lastCall|最近通话|call|2x1,2x2||character||',
             'groupLatest|群聊最新|group_chat|2x2,2x1,4x2||group||',
             'phoneSnoop|TA 的手机动态|check_phone|2x2,4x2||character||',
-            'friendFeedLatest|哔哔新动态|friend_feed|2x2,4x2,4x4||||',
             'dateResume|继续见面|date|2x2,4x2||character||',
             'userCard|我的名片|user|2x1,2x2||||',
             'bankToday|今日预算|bank|2x1,2x2||||',

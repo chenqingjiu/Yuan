@@ -5,7 +5,6 @@ import { planResponse, SIDE_EFFECT_TAGS, DATA_TAGS, LOCK_TAGS, type ReplyPlan } 
 import { classifyLLMOutput } from '../../amsg/src/classifier';
 import { extractTransferCommands } from '../../../utils/transferFormat';
 import { extractScheduleChangeDirectives } from '../../../utils/scheduleChangeParse';
-import { extractFriendFeedReplyTags } from '../../../utils/friendFeedReplyFormat';
 import { extractFireScheduleTextCalls } from '../../../utils/amsgFireSchedule';
 import { sanitizeIntoSegments } from '../../../utils/sanitize';
 import { ChatParser } from '../../../utils/chatParser';
@@ -38,7 +37,6 @@ describe('副作用场景喂给云端分类器（worker/amsg/src/classifier.ts�
     const expected: Record<string, string> = {
         poke: 'poke', transfer: 'transfer', 'add-event': 'add_event', 'schedule-message': 'schedule_message',
         'change-schedule': 'change_schedule', music: 'music_action', news: 'news_card', life: 'life_record',
-        'friend-feed': 'friend_feed_reply',
     };
 
     it.each(Object.entries(expected))('tag-%s → %s 指令', (tag, type) => {
@@ -105,13 +103,6 @@ describe('副作用场景喂给前端各自的解析器', () => {
         const calls = extractFireScheduleTextCalls(contentOf('fake/tag-amsg-schedule'));
         expect(calls).toHaveLength(1);
         expect(calls[0].args).toMatchObject({ send_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2} 09:00$/) });
-    });
-
-    it('哔哔：从提示词里抄到真实 requestId 和 postId', () => {
-        const prompt = '在正常回复末尾输出 [[FRIEND_FEED_REPLY:{"requestId":"ffr_1","kind":"comment","postId":"p_9","comment":"1–2000字评论"}]]。';
-        const { plan } = planResponse({ model: 'fake/tag-friend-feed', messages: [{ role: 'system', content: prompt }, { role: 'user', content: '在吗' }] });
-        const { actions } = extractFriendFeedReplyTags((plan as ReplyPlan).content);
-        expect(actions).toEqual([expect.objectContaining({ requestId: 'ffr_1', postId: 'p_9', kind: 'comment' })]);
     });
 
     it('表情包：splitResponse 切出单独的表情段', () => {

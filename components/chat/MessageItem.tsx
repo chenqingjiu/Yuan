@@ -43,10 +43,8 @@ import {SERIF, resolveThinkingChainStyle, type ThinkingChainStyleId, type Thinki
 export {THINKING_CHAIN_PRESETS,resolveThinkingChainStyle} from '../../utils/psycheAppearance';
 export type {ThinkingChainStyleId,ThinkingChainStyleSpec} from '../../utils/psycheAppearance';
 import {ChatCardSurface} from './ChatCardSurface';
-import {FriendFeedNote} from './FriendFeedNote';
 import { ChatTranslationText } from './ChatSubtitleLayer';
 import type { ChatTranslationStyle } from '../../utils/chatTranslationStyle';
-import FriendFeedShareCard from './FriendFeedShareCard';
 import LetterEnvelope from '../letter/LetterEnvelope';
 import LetterReplyView from '../letter/LetterReplyView';
 import LocationMapThumb from './LocationMapThumb';
@@ -1923,16 +1921,6 @@ const MessageItem = React.memo(({
         );
     }
 
-    if (m.type === 'friend_feed_card' && m.metadata?.friendFeedComment) {
-        return <div className={`w-full relative ${selectionMode ? 'pl-8' : ''}`} {...interactionProps}>
-            {selectionMode && <button type="button" aria-label="选择好友圈记录" aria-pressed={isSelected}
-                className="absolute left-1 top-2 text-xs" onClick={event => {event.stopPropagation(); onToggleSelect(m.id);}}>
-                {isSelected ? '☑' : '□'}
-            </button>}
-            <FriendFeedNote note={m.metadata.friendFeedComment}/>
-        </div>;
-    }
-
     // --- SYSTEM MESSAGE RENDERING ---
     if (isSystem) {
         const isCallSummary = m.metadata?.source === 'call-end-popup';
@@ -3035,9 +3023,6 @@ const MessageItem = React.memo(({
         return commonLayout(<HtmlCard html={html} />);
     }
 
-    if (m.type === 'friend_feed_share_card' && m.metadata?.friendFeedShare) {
-        return commonLayout(<FriendFeedShareCard share={m.metadata.friendFeedShare}/>);
-    }
     if (m.type === 'social_card' && m.metadata?.post) {
         const post = m.metadata.post;
         // If the saved image is a raw twemoji codepoint (eg "2728"), convert it to the actual emoji character;

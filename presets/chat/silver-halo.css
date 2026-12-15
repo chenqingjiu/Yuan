@@ -280,8 +280,8 @@
 .sully-chat-root .sully-chat-card-face :is(small,.uppercase,.italic,.border-t):not(:where(.sully-chat-card-media *)) {
     color: var(--halo-card-caption) !important;
 }
-.sully-chat-root :is([data-card-kind="chat_forward"],[data-card-kind="collaboration_file"],[data-card-kind="friend_feed_share_card"],
-    [data-card-kind="friend_feed_card"],[data-card-kind="music_card"],[data-card-kind="webpage_card"],[data-card-kind="xhs_card"],
+.sully-chat-root :is([data-card-kind="chat_forward"],[data-card-kind="collaboration_file"],
+    [data-card-kind="music_card"],[data-card-kind="webpage_card"],[data-card-kind="xhs_card"],
     [data-card-kind="social_card"],[data-card-kind="news_card"],[data-card-kind="world_card"],[data-card-kind="room_card"],
     [data-card-kind="novel_card"],[data-card-kind="mcd_card"],[data-card-kind="luckin_card"],[data-card-kind="life_card"],
     [data-card-kind="group_topic_card"],[data-card-kind="sully_help_card"],[data-card-kind="score_card"])
@@ -317,8 +317,7 @@
 .sully-chat-root .sully-collaboration-file > .border-t { padding-right: 32px; }
 .sully-chat-root .sully-collaboration-file-detail { margin-top: 2px; font-size: 9px; line-height: 1.25; }
 .sully-chat-root .sully-collaboration-file-name { font-size: 12px; }
-.sully-chat-root .sully-chat-card-face:where(.sully-chat-packet,.friend-feed-note) { padding: 8px 12px; }
-.sully-chat-root .sully-chat-card-face.friend-feed-share-card { padding-inline: 12px; }
+.sully-chat-root .sully-chat-card-face.sully-chat-packet { padding: 8px 12px; }
 .sully-chat-root .sully-chat-card-face :is(.text-red-600,.text-red-700) { color: #924456 !important; }
 .sully-chat-root [data-card-kind="html_card"] .sully-html-source-bar { font-family: var(--halo-serif); color: #494c60; }
 .sully-chat-root [data-card-kind="html_card"] .sully-html-source-bar:has([aria-expanded="true"]) { background: #eeedf4; }

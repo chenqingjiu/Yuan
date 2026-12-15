@@ -120,7 +120,6 @@ export const STORAGE_CATEGORY_LABELS = {
     bank: '存钱罐',
     lifeRecord: '生活记录',
     social: 'Spark',
-    friendFeed: '哔哔',
     xhs: '小红书',
     hotNews: '热点',
     user: '档案',
@@ -220,7 +219,7 @@ export function categoryOfStore(storeName: string): StorageCategoryKey {
 
 /**
  * assets 表的 key 前缀 → 类别。这张表里住着好几个 App 的东西（聊天语音、语音缓存、
- * 生成的歌、哔哔的整份数据……），只按表名算会全部记成外观素材。
+ * 生成的歌……），只按表名算会全部记成外观素材。
  * 只列占地方的和能说清归属的；没列的 key 算「外观与系统素材」，所以这张表不用列全。
  */
 const ASSET_KEY_CATEGORY: [prefix: string, category: StorageCategoryKey][] = [
@@ -231,7 +230,6 @@ const ASSET_KEY_CATEGORY: [prefix: string, category: StorageCategoryKey][] = [
     ['companion-', 'characters'],       // 陪伴模式的启动 / 触摸语音，key 里带角色 id
     ['voice_favorite', 'favorites'],
     ['content_favorite', 'favorites'],
-    ['friend_feed', 'friendFeed'],
     ['sully-11-history', 'help'],
     ['mp_hwm_', 'memory'],
     ['spark_', 'social'],
@@ -337,7 +335,7 @@ export const SAMPLE_LIMIT = 300;
 export const BLOB_FULL_SCAN_LIMIT = 20000;
 /**
  * 走全量上限的表。assets 也在里面：它的大头是语音 Blob，量起来同样便宜；而且里面有
- * 「整份数据就一条」的大记录（哔哔、设置镜像），跳着采样要么漏掉、要么被放大十几倍。
+ * 「整份数据就一条」的大记录（设置镜像），跳着采样要么漏掉、要么被放大十几倍。
  */
 const FULL_SCAN_STORES = new Set([MIXED_BLOB_STORE, 'assets']);
 

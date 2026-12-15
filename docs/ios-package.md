@@ -44,7 +44,6 @@ AI 生成的 HTML 卡片、协同工作作品、美化装扮、桌面的自制�
 | 彼方 · 信号坠落处诗集 | 同上，且活动已结束 |
 | 网易云音乐音源 | 非官方接口播放有版权的音乐（5.2.3）；改用本地导入的音频 |
 | 小红书自由活动、小红书图库 | 用用户的登录凭据在第三方平台自动发帖评论，无官方接口（5.2.2） |
-| 哔哔的微博接入 | 同上；哔哔本体保留 |
 | 美化投稿 | 投稿有作者账号，但没有删除账号的途径（5.1.1(v)）；凭码领取与装扮库浏览保留，装扮库补举报入口 |
 | 打赏入口（赞赏码） | 给开发者的打赏须走应用内购买（3.1.1） |
 | 主屏图标编辑器 | 注入网页图标对原生应用无效 |
@@ -79,7 +78,6 @@ AI 生成的 HTML 卡片、协同工作作品、美化装扮、桌面的自制�
 | 桌面坐标布局 | 小红书两个 App 带着原来的页号和格子写回存储，回到网页版优先占回原位 | `mergeLayoutForSave`（`utils/launcherLayout.ts`） |
 | 悬浮球快捷导航 | 只写改动的那一格，其余格子按存储原值写回 | `setNavigationBallSlot`（`utils/navigationBall.ts`） |
 | 音乐播放队列 | 网易云歌留在原位置，本地歌那几格换成现在的；没在放本地歌时仍指向原来那首 | `saveState`（`context/MusicContext.tsx`） |
-| 哔哔接话任务 | 挂在微博帖子上的任务不因「帖子看不到」被标记结束 | `prepareFriendFeedEmotionTask`（`utils/friendFeedEmotion.ts`） |
 | 彼方自动活动排除项 | 「恢复全部可去」不清掉邮局的排除项 | `VRActivityRestrictions`（`apps/vrWorld/VRActivityPicker.tsx`） |
 | 实时感知里的小红书配置 | 保存时不写这两项；存储与备份导出用原值 | `gateXhsForPackage`、`updateRealtimeConfig` |
 

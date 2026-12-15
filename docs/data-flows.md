@@ -46,7 +46,7 @@
 
 ### 主代理 `proxy.friedsully.com`
 
-线上 Worker 名为 `sully-n`（`docs/friend-feed-weibo.md:87`），代码在 `worker/index.js`。由 CI 的 `scripts/deploy-proxy-worker.mjs` 部署，部署时只替换脚本正文，面板上的环境变量、密钥、日志设置原样保留（`scripts/deploy-proxy-worker.mjs:3-11`、`:170-179`）。所以 `worker/wrangler.proxy.toml:6-7` 写的日志关闭不代表线上状态。
+线上 Worker 名为 `sully-n`，代码在 `worker/index.js`。由 CI 的 `scripts/deploy-proxy-worker.mjs` 部署，部署时只替换脚本正文，面板上的环境变量、密钥、日志设置原样保留（`scripts/deploy-proxy-worker.mjs:3-11`、`:170-179`）。所以 `worker/wrangler.proxy.toml:6-7` 写的日志关闭不代表线上状态。
 
 整体行为：
 
@@ -75,7 +75,7 @@
 | `/cf-api` | 一键部署主动消息后端（没开中转或中转失败时） | 用户的 Cloudflare API Token；上传的 Worker 里带新生成的主密钥、VAPID 私钥、服务端令牌 | Cloudflare API | 无 |
 | `/amsg-bundle` | 一键部署 | 不带用户数据 | GitHub raw | 120 秒缓存 |
 
-代码位置：路由在 `worker/index.js:164-277`（微博）、`:897-1152` 与 `:4458-4562`（网易云）、`:1163-2782`（小红书）、`:2785-2858`（WebDAV）、`:2868-2996`（一键部署）、`:3001-3131`（链接）、`:3136-3204`（GitHub）、`:3207-3408`（Notion、飞书）、`:4118-4374`（作曲与语音）、`:4380-4420`（点单）、`:4564-4602`（搜索）。客户端调用处在 `utils/elevenLabsTts.ts:304-326`、`utils/elevenLabsStream.ts:85-88`、`utils/fishAudioTts.ts:322`、`utils/speechToText.ts:279-310`、`utils/aceStepApi.ts:26`、`utils/realtimeFetchCore.ts:80-89`、`:149-155`、`:405-410`、`utils/mcdMcpClient.ts:20`、`utils/luckinMcpClient.ts:25`、`context/MusicContext.tsx:108`、`:243-246`、`utils/friendFeedWeibo.ts:95-119`、`utils/realtimeContext.ts:115-125`、`utils/xhsMcpClient.ts:153-158`、`apps/Chat.tsx:285-292`、`utils/webpageExtractor.ts:80`、`utils/webdavClient.ts:46-47`、`utils/githubClient.ts:114-118`、`utils/cfProvision.ts:426-439`。
+代码位置：路由在 `worker/index.js:897-1152` 与 `:4458-4562`（网易云）、`:1163-2782`（小红书）、`:2785-2858`（WebDAV）、`:2868-2996`（一键部署）、`:3001-3131`（链接）、`:3136-3204`（GitHub）、`:3207-3408`（Notion、飞书）、`:4118-4374`（作曲与语音）、`:4380-4420`（点单）、`:4564-4602`（搜索）。客户端调用处在 `utils/elevenLabsTts.ts:304-326`、`utils/elevenLabsStream.ts:85-88`、`utils/fishAudioTts.ts:322`、`utils/speechToText.ts:279-310`、`utils/aceStepApi.ts:26`、`utils/realtimeFetchCore.ts:80-89`、`:149-155`、`:405-410`、`utils/mcdMcpClient.ts:20`、`utils/luckinMcpClient.ts:25`、`context/MusicContext.tsx:108`、`:243-246`、`utils/realtimeContext.ts:115-125`、`utils/xhsMcpClient.ts:153-158`、`apps/Chat.tsx:285-292`、`utils/webpageExtractor.ts:80`、`utils/webdavClient.ts:46-47`、`utils/githubClient.ts:114-118`、`utils/cfProvision.ts:426-439`。
 
 几个细节：
 
@@ -327,7 +327,6 @@ ElevenLabs、Fish Audio、MiniMax（识别）、Replicate、Brave Search、Notio
 | Firecrawl | 用户填了 Key | 要抓取的链接、Key | `utils/firecrawl.ts:89-94` |
 | Brave Search（浏览器 App） | 实验开关加用户 Key | 搜索词、Key | `apps/BrowserApp.tsx:243-247` |
 | Open Food Facts（`world.openfoodfacts.org`） | 用户在生活记录「饮食」主动扫描或输入商品条码查询时 | 商品条码数字（EAN/UPC URL 路径）；`credentials: 'omit'`，不带账号身份或饮食记录 | `utils/foodBarcodeApi.ts` |
-| 微博图片 CDN | 好友圈显示微博图片 | IP | `utils/friendFeedWeibo.ts:65` |
 
 定位的规则：默认关闭；落在用户设置的隐藏地点圈内时不发任何地图请求；三家地图都由设备直连，不经 Worker 或代理；原始坐标不进提示词，模型只看到地名文字（`docs/user-location.md`）。
 

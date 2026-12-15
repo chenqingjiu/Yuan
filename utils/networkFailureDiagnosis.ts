@@ -665,7 +665,6 @@ export const shouldLogHttpStatusError = (input: {
         category === 'music'
         || category === 'replicate'
         || category === 'beauty'
-        || category === 'weibo'
         || category === 'xhs'
         || category === 'bifang'
         || category === 'webpage'
@@ -693,7 +692,7 @@ export const isSilentHttpStatusError = (input: {
     ambientMeta?: ApiCallMeta;
 }): boolean => {
     const { category, operation } = input.identity;
-    if (category === 'realtime' || category === 'weibo' || category === 'xhs' || category === 'bifang' || category === 'webpage') {
+    if (category === 'realtime' || category === 'xhs' || category === 'bifang' || category === 'webpage') {
         return !input.explicitMeta?.appName;
     }
     if (category === 'amsg2') {

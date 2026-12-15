@@ -709,7 +709,6 @@ const WIDGET_ADD_KIND_LABELS: Readonly<Record<string, string>> = {
     lastCall: '最近通话',
     groupLatest: '群聊最新',
     phoneSnoop: 'TA 的手机动态',
-    friendFeedLatest: '哔哔新动态',
     dateResume: '继续见面',
     userCard: '我的名片',
     bankToday: '今日预算',

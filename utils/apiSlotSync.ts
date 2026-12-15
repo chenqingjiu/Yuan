@@ -21,7 +21,6 @@ import { DB, openDB, openSpaceDB } from './db';
 import { isUserSpaceDeleting, listUserSpaces, SESSION_SPACE_ID } from './userSpaces';
 
 const CHECK_PHONE_LS_KEY = 'check_phone_api';
-const FRIEND_FEED_ASSET_ID = 'friend_feed_api';
 
 export function isSlotActivelyBoundToPreset(
   slot: Partial<DialogueApiConfig> | null | undefined,
@@ -135,16 +134,7 @@ export async function collectPresetUsageSummary(
   // 当前空间 IndexedDB 中的独立 App 配置
   try {
     const db = await openDB();
-    const [friendAsset, vrRow] = await Promise.all([
-      idbGet<{ id: string; data?: string }>(db, 'assets', FRIEND_FEED_ASSET_ID).catch(() => undefined),
-      idbGet<{ id: string; config?: DialogueApiConfig | null }>(db, 'vr_settings', 'api').catch(() => undefined),
-    ]);
-    if (friendAsset?.data) {
-      try {
-        const parsed = JSON.parse(friendAsset.data) as DialogueApiConfig | null;
-        if (isSlotActivelyBoundToPreset(parsed, presetId)) labels.push('哔哔');
-      } catch { /* ignore */ }
-    }
+    const vrRow = await idbGet<{ id: string; config?: DialogueApiConfig | null }>(db, 'vr_settings', 'api').catch(() => undefined);
     if (isSlotActivelyBoundToPreset(vrRow?.config, presetId)) labels.push('彼方');
   } catch {
     // 测试或无 IDB 环境静默跳过
@@ -165,17 +155,11 @@ export async function collectPresetUsageSummary(
     for (const space of otherSpaces) {
       try {
         const db = await openSpaceDB(space.id);
-        const [chars, friendAsset, vrRow] = await Promise.all([
+        const [chars, vrRow] = await Promise.all([
           idbGetAll<CharacterProfile>(db, 'characters').catch(() => []),
-          idbGet<{ id: string; data?: string }>(db, 'assets', FRIEND_FEED_ASSET_ID).catch(() => undefined),
           idbGet<{ id: string; config?: DialogueApiConfig | null }>(db, 'vr_settings', 'api').catch(() => undefined),
         ]);
         otherSpacesCount += chars.filter((c) => isSlotActivelyBoundToPreset(c.dialogueApi, presetId)).length;
-        if (friendAsset?.data) {
-          try {
-            if (isSlotActivelyBoundToPreset(JSON.parse(friendAsset.data), presetId)) otherSpacesCount += 1;
-          } catch { /* ignore */ }
-        }
         if (isSlotActivelyBoundToPreset(vrRow?.config, presetId)) otherSpacesCount += 1;
       } catch { /* ignore single space error */ }
 
@@ -234,16 +218,6 @@ async function refreshSpaceIdbSnapshots(spaceId: string, preset: ApiPreset): Pro
     if (dirtyChars.length > 0) {
       await idbPutMany(db, 'characters', dirtyChars);
       if (spaceId === SESSION_SPACE_ID) updatedCurrentChars = nextChars;
-    }
-
-    const friendAsset = await idbGet<{ id: string; data?: string }>(db, 'assets', FRIEND_FEED_ASSET_ID).catch(() => undefined);
-    if (friendAsset?.data) {
-      try {
-        const parsed = JSON.parse(friendAsset.data) as DialogueApiConfig | null;
-        if (isSlotActivelyBoundToPreset(parsed, preset.id)) {
-          await idbPutMany(db, 'assets', [{ id: FRIEND_FEED_ASSET_ID, data: JSON.stringify(nextSlot) }]);
-        }
-      } catch { /* ignore */ }
     }
 
     const vrRow = await idbGet<{ id: string; config?: DialogueApiConfig | null }>(db, 'vr_settings', 'api').catch(() => undefined);
@@ -374,19 +348,6 @@ export async function autoBindLegacyStorageSlotsOnce(presets: readonly ApiPreset
     if (dirtyChars.length > 0) {
       await idbPutMany(db, 'characters', dirtyChars);
       updatedCharacters = nextChars;
-    }
-
-    const friendAsset = await idbGet<{ id: string; data?: string }>(db, 'assets', FRIEND_FEED_ASSET_ID).catch(() => undefined);
-    if (friendAsset?.data) {
-      try {
-        const parsed = JSON.parse(friendAsset.data) as DialogueApiConfig | null;
-        if (parsed && !parsed.presetId && !isBlankApiSlot(parsed)) {
-          const bound = autoBindUniquePreset(parsed, presets);
-          if (bound?.boundPresetId) {
-            await idbPutMany(db, 'assets', [{ id: FRIEND_FEED_ASSET_ID, data: JSON.stringify(bound.slot) }]);
-          }
-        }
-      } catch { /* ignore */ }
     }
 
     const vrRow = await idbGet<{ id: string; config?: DialogueApiConfig | null }>(db, 'vr_settings', 'api').catch(() => undefined);

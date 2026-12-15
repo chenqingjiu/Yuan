@@ -68,7 +68,6 @@ import { listLockableApps, type AppLockExecResult } from './appLock';
 import { applyAppLockDirectives } from './appLockActions';
 import { trackAppLockResults } from './appLockAnalytics';
 import { extractAppLockDirectives, formatAppLockTag, type AppLockKind } from './appLockParse';
-import {consumeFriendFeedMainReply} from './friendFeedMain';
 import {consumeHomeVisitReply} from './homeVisitReply';
 import { buildDuplicateToolMessage, buildToolResultMessage, neverRan, toolCallFingerprint, type ToolCallRecord } from './agenticToolFeedback';
 import { TOOL_ROUND_PLACEHOLDER } from './amsg2ToolLoop';
@@ -340,7 +339,6 @@ async function xhsReplyComment(conf: { mcpUrl: string }, feedId: string, xsecTok
  * discriminator, 其他字段是 flat 而不是 nested payload (减少 push body 嵌套).
  */
 export type PostProcessDirective =
-    | { type: 'friend_feed_reply'; action: unknown }
     | { type: 'home_visit_reply'; action: unknown }
     | { type: 'poke' }
     | { type: 'transfer'; amount: number }
@@ -385,7 +383,6 @@ function reconstructDirectiveTags(directives: PostProcessDirective[] | undefined
     const parts: string[] = [];
     for (const d of directives) {
         switch (d.type) {
-            case 'friend_feed_reply':
             case 'home_visit_reply':
                 // Consumed through the structured side-action path, never reconstructed into a bubble.
                 break;
@@ -862,8 +859,6 @@ export async function applyAssistantPostProcessing(
     rawAiContent = detachContracts(replayedTagPrefix + splitInlineThinking(rawAiContent).content);
     rawAiContent = await replyStep(() => consumeHomeVisitReply(char.id, rawAiContent,
         (directives || []).flatMap(d=>d.type==='home_visit_reply'?[d.action]:[])));
-    rawAiContent = await replyStep(() => consumeFriendFeedMainReply(char.id, rawAiContent,
-        (directives || []).flatMap(d => d.type === 'friend_feed_reply' ? [d.action] : [])));
     let aiContent = rawAiContent;
     aiContent = normalizeAiContent(aiContent);
     aiContent = stripDisabledMonthlyRecall(aiContent, char);
@@ -1999,7 +1994,7 @@ export async function applyAssistantPostProcessing(
         }
         updateTokenUsage(roundData, historyMsgCount, calls.map(c => c.function.name).join('+'));
         const roundContent = roundData.choices?.[0]?.message?.content || '';
-        aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, detachContracts(roundContent)))));
+        aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, detachContracts(roundContent))));
         // 首轮在 Step 1 剥过的，后面几轮同样要剥；历史里的占位符偶尔会被模型照抄进正文。
         aiContent = stripDisabledMonthlyRecall(aiContent, char).split(TOOL_ROUND_PLACEHOLDER).join('').trim();
         if (diaryCarry) {

@@ -1,7 +1,7 @@
 /**
- * 桌面组件「档案」一组的取数 Hook：记忆便利贴、哔哔新动态、冒险进度、API 用量。
+ * 桌面组件「档案」一组的取数 Hook：记忆便利贴、冒险进度、API 用量。
  * 读法都在 utils/launcherWidgetReads/archive.ts，只读要显示的那一点；这里只管什么时候读。
- * 有专门信号的跟信号走（记忆变了、哔哔变了），其余挂载时读一次、窗口回到前台再读一次。
+ * 有专门信号的跟信号走（记忆变了），其余挂载时读一次、窗口回到前台再读一次。
  * staticPreview 时不读库，直接给 utils/launcherWidgetData/archive.ts 里的示例数据。
  */
 import { useEffect, useMemo, useState } from 'react';
@@ -9,22 +9,18 @@ import { useOS } from '../../../context/OSContext';
 import type { CharacterProfile } from '../../../types';
 import type { ApiUsageDay } from '../../../utils/db';
 import { MEMORY_NODES_CHANGED } from '../../../utils/memoryPalace/nodeChanges';
-import { subscribeFriendFeed } from '../../../utils/friendFeed';
 import { useLocalDateKey } from '../../../hooks/useLocalDateKey';
 import {
     readApiUsageDay,
-    readFriendFeedDigest,
     readLatestGameDigest,
     readMemoryNote,
 } from '../../../utils/launcherWidgetReads/archive';
 import {
     PREVIEW_API_USAGE,
-    PREVIEW_FRIEND_FEED,
     PREVIEW_MEMORY_NOTE,
     PREVIEW_TRPG,
     memoryNoteView,
     trpgProgressView,
-    type FriendFeedWidgetDigest,
     type MemoryNoteView,
     type TrpgProgressView,
 } from '../../../utils/launcherWidgetData/archive';
@@ -87,12 +83,6 @@ export function useMemoryNote(char: CharacterProfile | null, staticPreview: bool
     if (!enabled) return { status: 'off' };
     if (note === undefined) return { status: 'loading' };
     return note ? { status: 'ready', note } : { status: 'empty' };
-}
-
-/** 哔哔的最新动态和未读回复。哔哔写入会派发信号（含别的标签页），窗口回到前台也重读。 */
-export function useFriendFeedDigest(staticPreview: boolean): FriendFeedWidgetDigest | undefined {
-    const digest = useWidgetRead(staticPreview ? null : 'feed', readFriendFeedDigest, subscribeFriendFeed);
-    return staticPreview ? PREVIEW_FRIEND_FEED : digest;
 }
 
 /** 最近玩的一局跑团。返回 null = 还没开过局。 */

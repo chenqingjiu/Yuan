@@ -22,7 +22,6 @@ export type IosOmittedFeature =
   | 'signalPoetry' // 彼方 · 信号坠落处诗集
   | 'neteaseMusic' // 网易云音乐音源
   | 'xiaohongshu' // 小红书自由活动与图库
-  | 'weibo' // 好友圈的微博接入
   | 'beautySubmission' // 美化投稿
   | 'tipping' // 打赏入口
   | 'builtInStoryPreset' // 内置剧情预设
