@@ -41,7 +41,7 @@ export interface CharCloudPurgePlan {
   credPurposes: readonly LlmCredentialPurpose[];
   /** 撤掉还在飞的记忆宫殿门牌整理（任务行 + 它那份一次性输入）。 */
   inFlightPlateJob: boolean;
-  /** 撤掉还在飞的云端生成（日程 / 人格模拟 / 梦境），本机登记表里的记录一并删掉。 */
+  /** 撤掉还在飞的云端生成（日程 / 梦境），本机登记表里的记录一并删掉。 */
   inFlightCloudGen?: boolean;
 }
 

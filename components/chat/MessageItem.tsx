@@ -15,7 +15,6 @@ import type { ChatSendPhase } from '../../utils/chatSendProgress';
 import { createPortal } from 'react-dom';
 const AivenFishSaleReceipt = React.lazy(() => import('../../apps/vrWorld/AivenFishSaleReceipt').then(module => ({ default: module.AivenFishSaleReceipt })));
 import { Message, ChatTheme, type OSTheme, type LetterRecord, type LetterPaperThemeId } from '../../types';
-import { phoneFieldToText } from '../../utils/phoneEvidence';
 import { VALID_INTERJECTION_TAGS, cleanVoiceMarkupForDisplay } from '../../utils/minimaxTts';
 import { stripFishCuesForDisplay } from '../../utils/fishAudioTts';
 import { formatStatCount } from '../../utils/videoParser';
@@ -2620,48 +2619,6 @@ const MessageItem = React.memo(({
         return commonLayout(card);
     }
 
-    if (m.type === 'sim_card') {
-        const sc: any = m.metadata?.simCard || {};
-        const timeStr = new Date(m.timestamp).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-        const accent = '#b89bff';
-        const card = (
-            <div className="w-64">
-                <div className="sully-chat-card-face relative rounded-2xl overflow-hidden border shadow-[0_8px_28px_rgba(40,30,70,0.45)]"
-                    style={{ borderColor: 'rgba(184,155,255,0.3)', background: 'linear-gradient(160deg,#221c33 0%,#171327 55%,#100d1c 100%)' }}>
-                    <div className="absolute -top-7 -right-5 w-24 h-24 rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle,rgba(184,155,255,.4),transparent 70%)' }} />
-                    <div className="absolute inset-0 pointer-events-none opacity-50" style={{ backgroundImage: 'radial-gradient(1px 1px at 22% 24%,#c9b8ec,transparent),radial-gradient(1px 1px at 62% 18%,#e7c9f0,transparent),radial-gradient(1px 1px at 42% 36%,#bcd0f0,transparent)' }} />
-                    {/* 头部 */}
-                    <div className="relative px-3 pt-2.5 pb-2 flex items-center gap-2 border-b" style={{ borderColor: 'rgba(184,155,255,0.18)' }}>
-                        <span className="text-base leading-none" style={{ color: accent, filter: 'drop-shadow(0 1px 4px rgba(184,155,255,.5))' }}>✦</span>
-                        <div className="flex-1 min-w-0">
-                            <div className="text-[9px] tracking-[0.25em] font-bold uppercase" style={{ color: accent }}>体验卡 · {sc.mode === 'event' ? '事件' : '日常'}</div>
-                            <div className="text-[12px] text-white/90 font-semibold truncate" style={{ fontFamily: "'Shippori Mincho','Noto Sans SC',serif" }}>{sc.title || '一段回忆'}</div>
-                        </div>
-                        <span className="text-[9px] text-white/35">{timeStr}</span>
-                    </div>
-                    {/* 正文 */}
-                    <div className="relative px-3 py-2.5">
-                        {sc.theme && (
-                            <span className="inline-block text-[9px] px-2 py-0.5 rounded-full mb-2" style={{ color: accent, background: 'rgba(184,155,255,0.14)' }}>{sc.theme}</span>
-                        )}
-                        {sc.summary && (
-                            <p className="text-[12px] leading-[1.7] text-white/70 whitespace-pre-wrap max-h-44 overflow-y-auto no-scrollbar" style={{ fontFamily: "'Shippori Mincho','Noto Sans SC',serif" }}>
-                                {sc.summary}
-                            </p>
-                        )}
-                        {sc.ending && <div className="mt-2 text-[10px] text-white/40">结局 · {sc.ending}</div>}
-                    </div>
-                    {/* 页脚 */}
-                    <div className="relative px-3 py-1.5 border-t flex items-center justify-between" style={{ borderColor: 'rgba(184,155,255,0.18)' }}>
-                        <span className="text-[9px] italic text-white/35">你真实经历过的一天</span>
-                        <span className="text-[9px] font-bold tracking-wide" style={{ color: accent }}>＋ 收藏为回忆</span>
-                    </div>
-                </div>
-            </div>
-        );
-        return commonLayout(card);
-    }
-
     if (m.type === 'group_topic_card') {
         const box: any = m.metadata?.groupTopicBox || {};
         const card = (
@@ -2680,129 +2637,6 @@ const MessageItem = React.memo(({
                 <div className="px-4 py-2 border-t border-violet-100 text-[9px] text-violet-400 flex justify-between">
                     <span>{box.groupName || '群聊'} · 共同经历</span>
                     <span>{box.messageCount ? `${box.messageCount} 条原文` : ''}</span>
-                </div>
-            </div>
-        );
-        return commonLayout(card);
-    }
-
-    if (m.type === 'phone_card') {
-        const rawPhoneCard: any = m.metadata?.phoneCard || {};
-        const pc: any = {
-            ...rawPhoneCard,
-            kind: phoneFieldToText(rawPhoneCard.kind),
-            service: phoneFieldToText(rawPhoneCard.service),
-            serviceName: phoneFieldToText(rawPhoneCard.serviceName),
-            title: phoneFieldToText(rawPhoneCard.title),
-            detail: phoneFieldToText(rawPhoneCard.detail),
-            value: phoneFieldToText(rawPhoneCard.value),
-            app: phoneFieldToText(rawPhoneCard.app),
-            by: phoneFieldToText(rawPhoneCard.by),
-            contactName: phoneFieldToText(rawPhoneCard.contactName),
-            action: phoneFieldToText(rawPhoneCard.action),
-        };
-        const timeStr = new Date(m.timestamp).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-
-        // 智能体卡片（偷看到 TA 在玩 AI：助手 / 树洞 / 酒馆）
-        if (typeof pc.kind === 'string' && pc.kind.startsWith('ai_')) {
-            const svc = pc.service || pc.kind.replace('ai_', '');
-            const meta: Record<string, { label: string; accent: string; bg: string; glyph: string }> = {
-                assistant: { label: 'AI 助手', accent: '#34d399', bg: 'linear-gradient(150deg,#0e2a22 0%,#0b1f1a 55%,#0a1512 100%)', glyph: '🤖' },
-                claude: { label: '深度对话', accent: '#a78bfa', bg: 'linear-gradient(150deg,#1e1830 0%,#171228 55%,#100c1c 100%)', glyph: '✻' },
-                tavern: { label: '酒馆', accent: '#fb7185', bg: 'linear-gradient(150deg,#2a1620 0%,#1d1018 55%,#130a0f 100%)', glyph: '🎭' },
-            };
-            const mm = meta[svc] || meta.assistant;
-            const card = (
-                <div className="w-64">
-                    {/* 用原生 <details> 折叠：默认收起，点头部展开（无需 React state，避免在分支里用 hook） */}
-                    <details className="sully-chat-card-face group relative rounded-2xl overflow-hidden border shadow-[0_8px_24px_rgba(10,12,20,0.5)] [&_summary]:list-none [&::-webkit-details-marker]:hidden"
-                        style={{ borderColor: `${mm.accent}44`, background: mm.bg }}>
-                        <div className="absolute -top-8 -right-6 w-28 h-28 rounded-full blur-2xl pointer-events-none" style={{ background: `radial-gradient(circle, ${mm.accent}55, transparent 70%)` }} />
-                        <summary className="relative px-3 pt-2.5 pb-2 flex items-center gap-2 border-b cursor-pointer select-none" style={{ borderColor: `${mm.accent}22` }}>
-                            <span className="w-6 h-6 rounded-lg flex items-center justify-center text-[13px] shrink-0" style={{ background: `${mm.accent}22` }}>{mm.glyph}</span>
-                            <div className="flex-1 min-w-0">
-                                <div className="text-[9px] tracking-[0.22em] font-bold uppercase" style={{ color: mm.accent }}>智能体 · {mm.label}</div>
-                                <div className="text-[12px] text-white/90 font-semibold truncate">{pc.serviceName ? `${pc.serviceName} · ${pc.title || ''}` : (pc.title || '一段对话')}</div>
-                            </div>
-                            <span className="shrink-0 text-[12px] font-bold leading-none transition-transform group-open:rotate-90" style={{ color: mm.accent }}>›</span>
-                        </summary>
-                        <div className="relative px-3 py-2.5">
-                            <p className="text-[12px] leading-[1.7] text-white/65 whitespace-pre-wrap max-h-40 overflow-y-auto no-scrollbar">{pc.detail || ''}</p>
-                        </div>
-                        <div className="relative px-3 py-1.5 border-t flex items-center justify-between" style={{ borderColor: `${mm.accent}1e` }}>
-                            <span className="text-[9px] italic text-white/35">TA 自己手机上的 AI · {timeStr}</span>
-                            <span className="text-[9px] font-bold tracking-wide" style={{ color: mm.accent }}>来自查手机</span>
-                        </div>
-                    </details>
-                </div>
-            );
-            return commonLayout(card);
-        }
-
-        // 人际关系变动卡片（用户在查手机里删/拉黑了角色的好友）
-        if (pc.kind === 'relationship') {
-            const isBlock = pc.action === 'blocked';
-            const rAccent = isBlock ? '#fca5a5' : '#fb7185';
-            const card = (
-                <div className="w-64">
-                    <div className="sully-chat-card-face relative rounded-2xl overflow-hidden border shadow-[0_8px_24px_rgba(45,20,30,0.45)]"
-                        style={{ borderColor: 'rgba(251,113,133,0.3)', background: 'linear-gradient(160deg,#2a1620 0%,#1d1018 55%,#130a0f 100%)' }}>
-                        <div className="absolute -top-7 -right-5 w-24 h-24 rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle,rgba(251,113,133,.3),transparent 70%)' }} />
-                        <div className="relative px-3 pt-2.5 pb-2 flex items-center gap-2 border-b" style={{ borderColor: 'rgba(251,113,133,0.18)' }}>
-                            <span className="text-sm leading-none">{isBlock ? '🚫' : '💔'}</span>
-                            <div className="flex-1 min-w-0">
-                                <div className="text-[9px] tracking-[0.25em] font-bold uppercase" style={{ color: rAccent }}>人际关系 · 关系变动</div>
-                                <div className="text-[12px] text-white/90 font-semibold truncate">{pc.title || '好友关系变动'}</div>
-                            </div>
-                            <span className="text-[9px] text-white/35">{timeStr}</span>
-                        </div>
-                        <div className="relative px-3 py-2.5">
-                            <p className="text-[12px] leading-[1.6] text-white/70 whitespace-pre-wrap">
-                                <span className="font-semibold" style={{ color: rAccent }}>{pc.by || '对方'}</span> 把你和
-                                <span className="font-semibold text-white/90">「{pc.contactName || '某人'}」</span>
-                                的好友关系{isBlock ? '拉黑' : '删除'}了。
-                            </p>
-                        </div>
-                        <div className="relative px-3 py-1.5 border-t flex items-center justify-between" style={{ borderColor: 'rgba(251,113,133,0.16)' }}>
-                            <span className="text-[9px] italic text-white/40">你察觉到是 TA 动的手</span>
-                            <span className="text-[9px] font-bold tracking-wide" style={{ color: rAccent }}>来自查手机</span>
-                        </div>
-                    </div>
-                </div>
-            );
-            return commonLayout(card);
-        }
-
-        const accent = '#7dd3fc';
-        const isChat = pc.kind === 'chat';
-        const card = (
-            <div className="w-64">
-                <div className="sully-chat-card-face relative rounded-2xl overflow-hidden border shadow-[0_8px_24px_rgba(20,30,45,0.4)]"
-                    style={{ borderColor: 'rgba(125,211,252,0.28)', background: 'linear-gradient(160deg,#10202b 0%,#0d1822 55%,#0a1019 100%)' }}>
-                    <div className="absolute -top-7 -right-5 w-24 h-24 rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle,rgba(125,211,252,.3),transparent 70%)' }} />
-                    {/* 头部 */}
-                    <div className="relative px-3 pt-2.5 pb-2 flex items-center gap-2 border-b" style={{ borderColor: 'rgba(125,211,252,0.16)' }}>
-                        <span className="text-sm leading-none" style={{ color: accent }}>🔍</span>
-                        <div className="flex-1 min-w-0">
-                            <div className="text-[9px] tracking-[0.25em] font-bold uppercase" style={{ color: accent }}>查手机 · {pc.app || '手机'}</div>
-                            <div className="text-[12px] text-white/90 font-semibold truncate">{pc.title || '一条痕迹'}</div>
-                        </div>
-                        <span className="text-[9px] text-white/35">{timeStr}</span>
-                    </div>
-                    {/* 正文 */}
-                    <div className="relative px-3 py-2.5">
-                        {pc.value && (
-                            <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full mb-1.5" style={{ color: accent, background: 'rgba(125,211,252,0.14)' }}>{pc.value}</span>
-                        )}
-                        {pc.detail && (
-                            <p className="text-[12px] leading-[1.6] text-white/65 whitespace-pre-wrap max-h-40 overflow-y-auto no-scrollbar">{pc.detail}</p>
-                        )}
-                    </div>
-                    {/* 页脚 */}
-                    <div className="relative px-3 py-1.5 border-t flex items-center justify-between" style={{ borderColor: 'rgba(125,211,252,0.16)' }}>
-                        <span className="text-[9px] italic text-white/35">{isChat ? 'TA 手机里的一段对话' : 'TA 手机里的一条记录'}</span>
-                        <span className="text-[9px] font-bold tracking-wide" style={{ color: accent }}>来自查手机</span>
-                    </div>
                 </div>
             </div>
         );

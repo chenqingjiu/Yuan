@@ -94,7 +94,6 @@ describe('CompanionHome touch request boundaries', () => {
     const source = readFileSync(path.resolve(__dirname, '../components/os/CompanionHome.tsx'), 'utf8');
 
     expect(source).toContain('data-testid="companion-context-hud"');
-    expect(source).toContain('data-testid="companion-hud-thought"');
     expect(source).toContain('data-testid="companion-hud-chat"');
     expect(source).toContain('data-testid="companion-hud-schedule"');
     expect(source).toContain('DB.getRecentMessagesWithCount(character.id, 1');
@@ -107,7 +106,6 @@ describe('CompanionHome touch request boundaries', () => {
   it('routes the three context tiles to distinct character destinations', () => {
     const source = readFileSync(path.resolve(__dirname, '../components/os/CompanionHome.tsx'), 'utf8');
 
-    expect(source).toContain('onClick={() => openApp(AppID.CheckPhone)} className="min-w-0 border-r');
     expect(source).toContain('onClick={() => openApp(AppID.Chat)} className="min-w-0 border-r');
     expect(source).toContain('data-testid="companion-hud-schedule"');
   });

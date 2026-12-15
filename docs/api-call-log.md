@@ -17,7 +17,7 @@
    - `cloud-proactive`：云端定时主动消息，含面板排程、角色自排提醒、离开后消息、纯动作回执，以及模型已执行但判定不发送或因对话重叠避让而跳过的轮次（`utils/activeMsgRuntime.ts` + `utils/amsgFireSkipResultApply.ts`）
    - `cloud-plate-consolidate`：记忆宫殿云端后台门牌整理（`utils/memoryPalace/roomPlateCloud.ts` + `worker/amsg/src/plateFire.ts`）
    - `cloud-diagnostic`：主动消息诊断复现测试（`utils/activeMsgRuntime.ts` + `worker/amsg/src/reproduction.ts`）
-   - `cloud-generation`：云端生成（本机拼好请求、Worker 代跑），日程 / 人格模拟 / 梦境（`utils/cloudGen/submit.ts` + `utils/cloudGen/results.ts` + `worker/amsg/src/cloudGenFire.ts`）。用途和归属沿用入口本机请求的 `__sullyMeta`；没能开跑、撤回后在本机生成的那次标「已顶替」，本机那次另记一笔
+   - `cloud-generation`：云端生成（本机拼好请求、Worker 代跑），日程 / 梦境（`utils/cloudGen/submit.ts` + `utils/cloudGen/results.ts` + `worker/amsg/src/cloudGenFire.ts`）。用途和归属沿用入口本机请求的 `__sullyMeta`；没能开跑、撤回后在本机生成的那次标「已顶替」，本机那次另记一笔
 
 私聊表情通过独立识图 API 获取描述时记为「表情识图」，图库「一键起名」使用全局主 API，每次提交一组图片记一条「表情看图起名」调用。对话模型直接接收表情图片时仍是原来的聊天请求。
 

@@ -41,7 +41,6 @@ export const MIRRORED_KEYS: readonly string[] = [
     'os_cloud_backup_config',            // 丢了连"从云端恢复"都要重新配
     'os_dream_collection',               // 梦境盲盒收藏册（账号级图鉴，纯积累不可再生）
     'world_custom_styles',               // 家园自定义文风收藏
-    'check_phone_api',                   // 查手机独立 API
     'push_vapid_v1',                     // VAPID 密钥对，须与浏览器既有推送订阅匹配
     'chat_archive_prompts',
     'chat_active_archive_prompt_id',

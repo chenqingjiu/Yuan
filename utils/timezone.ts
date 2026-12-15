@@ -108,7 +108,7 @@ export const tzAwarenessNote = (tz?: string): string => {
 };
 
 /**
- * 「距离上次互动多久」统一口径（供 buildCoreContext 注入，查手机/人际关系等无内联消息流的
+ * 「距离上次互动多久」统一口径（供 buildCoreContext 注入，无内联消息流的
  * 路径共用同一份措辞，替代各 App 各写一份的 getTimeGapHint）。
  * 纯时长，与时区无关（间隔是绝对差值）。lastTs 为空返回空串。
  * 聊天内联那份（ChatPrompts.getTimeGapHint）刻意保留：它贴在最后一条消息后、带深夜判断，位置语义更好。

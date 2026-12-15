@@ -70,7 +70,6 @@
 //   characters sprites ← 角色立绘上传
 //   characters chatBackground        ← 聊天页的背景图上传（Chat）
 //   characters vrState.chibi.img     ← 手办柜 / 彼方
-//   characters phoneState.contacts[].avatar ← 查手机通讯录（值是角色头像的副本）
 //   characters specialMomentRecords.*.image ← 活动留存的大图（白色情人节明信片、520 定妆照）
 //   characters specialMomentRecords.*.customData.chatCard.charAvatar ← 活动留存的聊天卡片
 //   social_posts authorAvatar / comments[].authorAvatar ← 社交发帖（值是角色 / 我方头像副本）
@@ -547,7 +546,7 @@ export async function optimizeResourceStorage(
                     }
                 }
             }
-            // 聊天页背景。读写端都已改成认令牌（Chat / ChatModals / CheckPhone / PersonaSim），
+            // 聊天页背景。读写端都已改成认令牌（Chat / ChatModals），
             // 这里收存量。
             for (const key of ['chatBackground'] as const) {
                 const token = await convert((c as any)[key]);
@@ -559,14 +558,6 @@ export async function optimizeResourceStorage(
             if (vrChibi) {
                 const token = await convert(vrChibi.img);
                 if (token) { vrChibi.img = token; changed = true; }
-            }
-            // 「查手机」通讯录里的联系人头像，值是角色头像的副本。
-            const contacts = (c as any).phoneState?.contacts;
-            if (Array.isArray(contacts)) {
-                for (const contact of contacts) {
-                    const token = await convert(contact?.avatar);
-                    if (token) { contact.avatar = token; changed = true; }
-                }
             }
             // 活动留存记录里的聊天卡片头像。**只走这一条精确路径**，绝不能对
             // specialMomentRecords 整体深度遍历——隔壁 like520 的 customData.charChibi.dataUrl

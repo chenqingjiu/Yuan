@@ -53,13 +53,7 @@ it('distinguishes room and 3D room shortcuts', async () => {
 it('exposes other App sections, then characters, and returns without accidentally saving', async () => {
   const onSelect = vi.fn();
   await act(async () => root.render(React.createElement(NavigationSlotPicker, { slot: 0, characters: [{ id: 'c', name: 'Sully' }], onSelect, onClose: vi.fn() })));
-  await search('查手机'); await click('查手机'); expect(host.textContent).toContain('10 个分区'); expect(onSelect).not.toHaveBeenCalled();
-  await search('通讯录'); await click('通讯录'); expect(host.textContent).toContain('选择角色');
-  await click('Sully'); expect(onSelect.mock.lastCall?.[0]).toMatchObject({ appId: AppID.CheckPhone, entryId: 'contacts', characterId: 'c' });
-  onSelect.mockClear();
-  await act(async () => (host.querySelector('[aria-label="返回选择上一级"]') as HTMLButtonElement).click());
-  expect(host.textContent).toContain('10 个分区'); expect(onSelect).not.toHaveBeenCalled();
-  await act(async () => (host.querySelector('[aria-label="返回选择上一级"]') as HTMLButtonElement).click());
+  await search('日程'); await click('时光契约'); expect(host.textContent).toContain('分区'); expect(onSelect).not.toHaveBeenCalled();
   await search('记忆宫殿'); await click('记忆宫殿'); await click('像素家园'); await click('Sully');
   expect(onSelect.mock.lastCall?.[0]).toMatchObject({ appId: AppID.MemoryPalace, entryId: 'pixelHome', characterId: 'c' });
 });

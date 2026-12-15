@@ -6,14 +6,13 @@ import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
-import type { CharacterProfile, PhoneEvidence, UserImpression } from '../types';
+import type { CharacterProfile, UserImpression } from '../types';
 import { openDB } from './db';
 import { readFirstPrivateMessageAt, readLatestMessageBySource } from './launcherWidgetReads/social';
 import {
     chatDaysSince,
     formatCallDuration,
     impressionView,
-    latestPhoneRecords,
     relativeDaysText,
     resolveWidgetGroup,
     summarizeUnread,
@@ -105,12 +104,6 @@ describe('纯函数', () => {
         expect(resolveWidgetGroup([], 'g1')).toBeNull();
     });
 
-    it('latestPhoneRecords：按时间新的在前取前几条', () => {
-        const rec = (id: string, timestamp: number) => ({ id, type: 'chat', title: id, detail: '', timestamp }) as PhoneEvidence;
-        expect(latestPhoneRecords([rec('a', 1), rec('b', 3), rec('c', 2)], 2).map(r => r.id)).toEqual(['b', 'c']);
-        expect(latestPhoneRecords(undefined, 2)).toEqual([]);
-    });
-
 });
 
 describe('索引读法', () => {
@@ -151,7 +144,6 @@ const WIDGETS = [
     ['unreadSummary', '../components/launcher/widgets/UnreadSummaryWidget', ['2x2', '4x2'], '小雨', [String(POISON.unread)]],
     ['lastCall', '../components/launcher/widgets/LastCallWidget', ['2x1', '2x2'], '12:34', ['1:23:45']],
     ['groupLatest', '../components/launcher/widgets/GroupLatestWidget', ['2x2', '2x1', '4x2'], '明天几点集合呀', [POISON.text]],
-    ['phoneSnoop', '../components/launcher/widgets/PhoneSnoopWidget', ['2x2', '4x2'], '和室友的聊天', [POISON.text]],
     ['userCard', '../components/launcher/widgets/UserCardWidget', ['2x1', '2x2'], '今天也在认真生活', [POISON.name]],
 ] as const;
 
@@ -186,7 +178,6 @@ describe('私人数据只在文本节点里', () => {
                 mbti_analysis: { type: 'ISFJ', reasoning: POISON.text, dimensions: { e_i: 0, s_n: 0, t_f: 0, j_p: 0 } },
                 personality_core: { observed_traits: [POISON.text], interaction_style: '', summary: POISON.text },
             }),
-            phoneState: { records: [{ id: 'r1', type: 'chat', title: POISON.text, detail: POISON.text, timestamp: Date.now() }], contacts: [{ id: 'p1' }] },
         }],
         unreadMessages: { c1: POISON.unread },
         groups: [{ id: 'g1', name: POISON.name, members: [], createdAt: 0 }],

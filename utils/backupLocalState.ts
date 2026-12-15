@@ -10,9 +10,7 @@
  * 导出与导入两侧都会自动带上，不必再改备份主流程。
  *
  * 刻意**不收录**以下几类（已由既有逻辑覆盖，重复收录会互相覆盖）：
- *   - `sullyos_` 前缀          —— exportSystem 已有前缀扫描（含拾光角色一句话、
- *                                  查手机反查记录/权限/冷却等）
- *   - `check_phone_api`        —— 走 checkPhoneApi 访问器显式备份
+ *   - `sullyos_` 前缀          —— exportSystem 已有前缀扫描（含拾光角色一句话等）
  *   - `os_realtime_config`     —— 作为 realtimeConfig 备份
  *   - `os_fanwai_stories_v1`
  *     `os_collected_letters_v1` —— 只是 IndexedDB 丢写时的**本机镜像**，非权威源；
@@ -219,7 +217,7 @@ export const LOCAL_STATE_ENTRIES: LocalStateEntry[] = [
     },
     {
         // 权威定义：utils/emotionApply.ts:21 `lastInnerStateKey()`（`sully_last_innerstate_${charId}`）
-        // 角色最后一次内心独白，瞬时产物的缓存，供查手机首页等读取
+        // 角色最后一次内心独白，瞬时产物的缓存
         key: 'sully_last_innerstate_',
         prefix: true,
         label: '角色·最后一次内心独白缓存',
@@ -319,12 +317,6 @@ export const LOCAL_STATE_ENTRIES: LocalStateEntry[] = [
         // 权威定义：components/os/CompanionHome.tsx:437
         key: 'sully-companion-wardrobe-discovery-v1',
         label: '陪伴桌面·衣橱功能发现标记',
-        content: false,
-    },
-    {
-        // 权威定义：apps/CheckPhone.tsx:332,334
-        key: 'cp_tavern_style',
-        label: '查手机·酒馆界面风格',
         content: false,
     },
 ];

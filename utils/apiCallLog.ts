@@ -45,7 +45,7 @@ export interface ApiCallMeta {
  *   - `cloud-proactive`：云端定时触发的主动消息 / 离开后消息 / 见面离开提醒（含模型判定不发的轮次）
  *   - `cloud-plate-consolidate`：门牌整理（记忆宫殿的后台活儿，用的是副 API）
  *   - `cloud-diagnostic`：主动消息 2.0 面板的云端诊断复现测试
- *   - `cloud-generation`：云端生成（本机拼好请求、Worker 代跑），日程 / 人格模拟 / 梦境
+ *   - `cloud-generation`：云端生成（本机拼好请求、Worker 代跑），日程 / 梦境
  */
 export type ApiCallRoute =
     | 'cloud-instant-chat'
@@ -197,7 +197,6 @@ const FALLBACK_APP_LABELS: Record<string, string> = {
     character: '神经链接',
     settings: '设置',
     call: '电话',
-    checkphone: '查手机',
     bank: '银行',
     browser: '浏览器',
     gallery: '相册',
@@ -213,7 +212,6 @@ const FALLBACK_APP_LABELS: Record<string, string> = {
     memorypalace: '记忆宫殿',
     collaboration: '协同工作',
     dreamtheater: '潜意识剧场',
-    personasim: '人格模拟',
     'special-moments': '特别时刻',
 };
 
@@ -568,7 +566,7 @@ export function buildPromptBreakdown(body: unknown): PromptBlockStat[] | undefin
             }
         }
         if (userCount) {
-            // 记忆提取/日程生成/查手机等大量调用点是「单条 user 提示词」形态——
+            // 记忆提取/日程生成等大量调用点是「单条 user 提示词」形态——
             // 标成"聊天历史"纯属误导，改用首行摘要让人一眼看出是什么任务。
             const soloPrompt = messages.length === 1 && userCount === 1;
             const firstLine = soloPrompt

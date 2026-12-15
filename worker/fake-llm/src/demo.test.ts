@@ -53,7 +53,7 @@ describe('辅助请求的默认回复', () => {
 
     it('调试用的其他 fake/* 模型保留「假模型」字样', () => {
         const withMarker = kinds.filter(kind => AUX_KINDS[kind].reply(...args(kind), false).includes('假模型'));
-        expect(withMarker).toEqual(expect.arrayContaining(['emotion', 'schedule', 'persona-sim', 'dream', 'vision', 'thinking-translate', 'translate']));
+        expect(withMarker).toEqual(expect.arrayContaining(['emotion', 'schedule', 'dream', 'vision', 'thinking-translate', 'translate']));
     });
 
     it('按请求的模型名选措辞：fake/demo 用演示措辞，其他 fake/* 用调试措辞', () => {

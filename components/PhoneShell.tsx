@@ -45,7 +45,6 @@ const LifeRecordApp = lazyApp(() => import('../apps/LifeRecordApp'));
 const JournalApp = lazyApp(() => import('../apps/JournalApp'));
 const ScheduleApp = lazyApp(() => import('../apps/ScheduleApp'));
 const RoomApp = lazyApp(() => import('../apps/RoomApp'));
-const CheckPhone = lazyApp(() => import('../apps/CheckPhone'));
 const SocialApp = lazyApp(() => import('../apps/SocialApp'));
 const FAQApp = lazyApp(() => import('../apps/FAQApp'));
 const GameApp = lazyApp(() => import('../apps/GameApp'));
@@ -70,7 +69,7 @@ const SpecialMomentsApp = lazyApp(() => import('./ValentineEvent').then(m => ({ 
 // 仅供「桌面稳定后的空闲串行预热」。严格 await 前一个再取下一个，且任何用户操作都会停止队列。
 // 高频 App 在前；低端设备/省流量/2G 由 shouldUseIdleAppPreload 整体跳过。
 const APP_IDLE_PRELOAD_ORDER: PreloadableLazy[] = [
-  Chat, Character, Settings, Appearance, GroupChat, RoomApp, CheckPhone,
+  Chat, Character, Settings, Appearance, GroupChat, RoomApp,
   JournalApp, ScheduleApp, SocialApp, MusicApp, CallApp, Gallery, UserApp, LifeRecordApp,
   GameApp, BankApp, WorldbookApp, MemoryPalaceApp,
   VRWorldApp, SongwritingApp, FAQApp, HotNewsApp,
@@ -91,7 +90,7 @@ const APP_BY_ID: Partial<Record<AppID, PreloadableLazy>> = {
   [AppID.GroupChat]: GroupChat, [AppID.ThemeMaker]: ThemeMaker, [AppID.Appearance]: Appearance,
   [AppID.Gallery]: Gallery, [AppID.User]: UserApp, [AppID.LifeRecord]: LifeRecordApp,
   [AppID.Journal]: JournalApp, [AppID.Schedule]: ScheduleApp, [AppID.Room]: RoomApp,
-  [AppID.CheckPhone]: CheckPhone, [AppID.Social]: SocialApp,
+  [AppID.Social]: SocialApp,
   [AppID.FAQ]: FAQApp, [AppID.Game]: GameApp, [AppID.GameHub]: GameHubApp, [AppID.Worldbook]: WorldbookApp,
   [AppID.Fanwai]: FanwaiApp, [AppID.Bank]: BankApp, [AppID.XhsStock]: XhsStockApp,
   [AppID.XhsFreeRoam]: XhsFreeRoamApp, [AppID.Songwriting]: SongwritingApp,
@@ -124,7 +123,6 @@ import AppLockScreen from './os/AppLockScreen';
 import { findAppLock, useAppLocks } from '../utils/appLock';
 import GlobalMiniPlayer from './os/GlobalMiniPlayer';
 import NavigationBall from './os/NavigationBall';
-import PersonaSimIndicator from './os/PersonaSimIndicator';
 import DreamSimIndicator from './os/DreamSimIndicator';
 import CloudGenIndicator from './os/CloudGenIndicator';
 import CloudGenSheet from './os/CloudGenSheet';
@@ -1003,7 +1001,6 @@ const PhoneShell: React.FC = () => {
       case AppID.Journal: return <JournalApp />; 
       case AppID.Schedule: return <ScheduleApp />;
       case AppID.Room: return <RoomApp />; 
-      case AppID.CheckPhone: return <CheckPhone />;
       case AppID.Social: return <SocialApp />;
       case AppID.FAQ: return <FAQApp />; 
       case AppID.Game: return <GameApp />; 
@@ -1140,9 +1137,6 @@ const PhoneShell: React.FC = () => {
           <GlobalMiniPlayer />
           <NavigationBall />
           {!isLocked && <SARModuleMonitor />}
-
-          {/* Overlays: 人格模拟生成全局指示条 */}
-          <PersonaSimIndicator />
 
           {/* Overlays: 梦境生成全局指示条 */}
           <DreamSimIndicator />

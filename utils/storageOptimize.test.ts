@@ -373,11 +373,10 @@ describe('优化资源存储（一次性批量迁移）', () => {
         expect(c.savedDateState.currentSprite).toBeUndefined();
     });
 
-    it('彼方 Q 版形象、查手机通讯录头像、活动卡片头像都转', async () => {
+    it('彼方 Q 版形象、活动卡片头像都转', async () => {
         await DB.saveCharacter({
             id: 'c-misc', name: '杂项角色',
             vrState: { chibi: { img: TINY_PNG } },
-            phoneState: { contacts: [{ id: 'ct1', name: '甲', avatar: TINY_JPEG }, { id: 'ct2', name: '乙', avatar: TINY_PNG }] },
             specialMomentRecords: { qixi_2026_x: { customData: { chatCard: { charAvatar: TINY_JPEG } } } },
         } as any);
 
@@ -385,8 +384,6 @@ describe('优化资源存储（一次性批量迁移）', () => {
 
         const c: any = (await DB.getAllCharacters()).find(x => x.id === 'c-misc')!;
         expect(isBlobRef(c.vrState.chibi.img)).toBe(true);
-        expect(isBlobRef(c.phoneState.contacts[0].avatar)).toBe(true);
-        expect(isBlobRef(c.phoneState.contacts[1].avatar)).toBe(true);
         expect(isBlobRef(c.specialMomentRecords.qixi_2026_x.customData.chatCard.charAvatar)).toBe(true);
     });
 
@@ -1819,7 +1816,6 @@ describe('全库对账：收录字段各摆一份，优化后一条 base64 都�
             sprites: { normal: tinyImage('sprite-normal') },
             dateSkinSets: [{ id: 'sk1', name: '泳装', sprites: { happy: tinyImage('skin-happy') } }],
             vrState: { chibi: { img: tinyImage('char-chibi') } },
-            phoneState: { contacts: [{ id: 'ct1', name: '甲', avatar: tinyImage('contact') }] },
             companionAvatar: {
                 version: 1, source: 'upload', imageRef: tinyImage('companion'),
                 imageWardrobe: [{ id: 'w1', imageRef: tinyImage('companion-alt') }],

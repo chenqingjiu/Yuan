@@ -227,7 +227,7 @@
     --halo-card-text: #383b4b; --halo-card-title: #282c40; --halo-card-caption: #5b5d72;
     --halo-card-rule: #a5a2b542; --halo-card-inset: #b8b6c51a;
 }
-.sully-chat-root :is([data-card-kind="collaboration_file"],[data-card-kind="vr_card"],[data-card-kind="sim_card"],[data-card-kind="phone_card"],
+.sully-chat-root :is([data-card-kind="collaboration_file"],[data-card-kind="vr_card"],
     [data-card-kind="theater_card"],[data-card-kind="trpg_card"]), .sully-chat-root .sully-chat-packet {
     --halo-card-art: var(--halo-pay); --halo-card-slice: 40% 10%; --halo-card-edge: 10px 11px;
     --halo-card-width: calc(clamp(178px,56cqw,240px) * var(--halo-scale));

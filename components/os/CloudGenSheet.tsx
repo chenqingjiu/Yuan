@@ -23,7 +23,7 @@ export const isPushDeliverable = (status: Pick<ActiveMsg2PushStatus, 'hasSubscri
 export const cloudGenSheetCopy = (willNotify: boolean): string =>
     `这次请求交给了你的主动消息 2.0 后台，在云端生成。现在可以暂时退出应用，生成不会中断。${willNotify ? '生成完毕会弹出消息通知。' : '生成完毕后，回到应用就能看到。'}`;
 
-// 「云端生成」小条点开后的说明页。PhoneShell 上只挂这一份，日程小条和人格模拟、梦境的胶囊都打开它。
+// 「云端生成」小条点开后的说明页。PhoneShell 上只挂这一份，日程小条和梦境的胶囊都打开它。
 const CloudGenSheet: React.FC = () => {
     const [req, setReq] = useState<CloudGenSheetRequest | null>(getCloudGenSheet);
     // null = 还没查完：先按「回到应用就能看到」说，查明收得到再改口，免得许下送不到的通知。

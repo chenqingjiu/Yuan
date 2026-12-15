@@ -381,15 +381,6 @@ describe('theme contrast & style inheritance boundaries', () => {
       metadata: { scoreCard: { type: 'like520_card', title: '我们的下午' } },
     };
 
-    const phoneMsg: Message = {
-      id: 3,
-      charId: 'c1',
-      role: 'assistant',
-      type: 'phone_card',
-      content: '',
-      timestamp: 3,
-    };
-
     for (const css of [acidOrbit.parts.css, lavender.parts.css, nocturneCss]) {
       await act(async () => {
         root.render(
@@ -406,16 +397,6 @@ describe('theme contrast & style inheritance boundaries', () => {
               ChatCardSurface,
               { message: like520Msg },
               React.createElement('div', { 'data-testid': 'l520-art', style: { backgroundColor: 'rgb(253, 246, 227)' } }, '520'),
-            ),
-            React.createElement(
-              ChatCardSurface,
-              { message: phoneMsg },
-              React.createElement(
-                'details',
-                { 'data-testid': 'phone-details', style: { backgroundColor: 'rgb(16, 12, 28)' } },
-                React.createElement('summary', { 'data-testid': 'phone-summary' }, '折叠详情'),
-                React.createElement('pre', { 'data-testid': 'phone-pre' }, '日志'),
-              ),
             ),
             React.createElement(
               'div',
@@ -442,14 +423,6 @@ describe('theme contrast & style inheritance boundaries', () => {
       const l520Art = host.querySelector('[data-testid="l520-art"]') as HTMLElement;
       expect(getComputedStyle(qixiArt).backgroundColor).toBe('rgb(36, 20, 58)');
       expect(getComputedStyle(l520Art).backgroundColor).toBe('rgb(253, 246, 227)');
-
-      const phoneDetails = host.querySelector('[data-testid="phone-details"]') as HTMLElement;
-      const phoneSummary = host.querySelector('[data-testid="phone-summary"]') as HTMLElement;
-      const phonePre = host.querySelector('[data-testid="phone-pre"]') as HTMLElement;
-      expect(['rgba(0, 0, 0, 0)', 'transparent']).toContain(getComputedStyle(phoneDetails).backgroundColor);
-      expect(resolveW3cCascade(css, phoneDetails, ['background-image'])).toBe('none');
-      expect(resolveW3cCascade(css, phoneSummary, ['color'])).toBeDefined();
-      expect(resolveW3cCascade(css, phonePre, ['color'])).toBeDefined();
 
       if (css !== nocturneCss) {
         const actionTile = host.querySelector('[data-testid="action-tile"]') as HTMLElement;

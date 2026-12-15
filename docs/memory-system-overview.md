@@ -97,7 +97,7 @@
 - **手动**：从完整私聊库取最近 `contextLimit` 条，包括已归档原文；不再先用宫殿水位线截断。
 - 用户设置的额外起点只能收窄有效范围，过期起点自动失效。
 - ChatApp 的 `loadCharacterContextRange` / `computeContextRangeSnapshot` 保持原设计；其他入口直接复用。统一载荷层还会把 UI 提供的 `recentMsgsHint` 与实际可见消息取交集，防止召回、世界书扫描或识图旁路读到范围外原文。`utils/contextEntryParity.test.ts` 对照 ChatApp 与家园聊天的最终原文列表验证一致性。
-- 需要读取角色近期原文的 AI 功能调用 `loadCharacterContextMessages`；已有完整候选快照时调用 `selectCharacterContextMessages`。聊天、通话、查手机、日程、彼方、小屋、桌面互动、活动和主动消息等采用同一边界。
+- 需要读取角色近期原文的 AI 功能调用 `loadCharacterContextMessages`；已有完整候选快照时调用 `selectCharacterContextMessages`。聊天、通话、日程、彼方、小屋、桌面互动、活动和主动消息等采用同一边界。
 - 某个功能明确只需近期片段或设有独立取样条数时，在上述范围**以内**取样，不能借此读取被用户隐藏的原文。剧情本身的独立历史和群聊公共历史仍有各自的范围规则。
 - 浏览历史、导出、去重检查、手动总结等操作访问原始记录，不受 AI 可见范围限制。
 - ChatApp 主回复在加载范围后及最终请求组装后检查是否仍有有效 user/assistant 消息。自适应范围为空可以是一键归档后的正常状态，不据此读取已归档原文，也不把通话前的旧输入当作待回复消息。确无输入时只提示再发一条消息，不要求用户维护上下文设置，不改水位或记忆。本地聊天和即时对话上云共用此保护，避免 system-only 请求触发上游 `contents is not specified`。实现见 `utils/chatRequestGuard.ts`。

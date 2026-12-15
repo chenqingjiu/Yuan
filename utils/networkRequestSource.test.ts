@@ -27,7 +27,6 @@ const baseEndpoints: ConfiguredEndpointSnapshot = {
         { name: '主力 Claude 渠道', baseUrl: 'https://open.selart.cc/v1' },
         { name: '备用 Gemini', baseUrl: 'https://gemini-proxy.example.com/v1' },
     ],
-    checkPhoneApiBaseUrl: 'https://checkphone-llm.example.com/v1',
     embeddingBaseUrl: 'https://api.siliconflow.cn/v1',
     lightLlmBaseUrl: 'https://light-llm.example.com/v1',
     rerankBaseUrl: 'https://rerank.example.com/v1',

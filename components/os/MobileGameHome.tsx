@@ -129,7 +129,6 @@ const QUICK_ENTRIES: { id: AppID; cn: string }[] = [
 ];
 
 const GRID_CARDS: { id: AppID; cn: string; en: string }[] = [
-    { id: AppID.CheckPhone, cn: '查手机', en: 'PHONE' },
     { id: AppID.VRWorld, cn: '彼方', en: 'KANATA' },
     { id: AppID.Bank, cn: '存钱罐', en: 'PIGGYBANK' },
     { id: AppID.Schedule, cn: '日程', en: 'SCHEDULE' },

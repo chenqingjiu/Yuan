@@ -19,7 +19,6 @@ import {
     CHANGELOG_2026_05_27,
     CHANGELOG_2026_06_05,
     CHANGELOG_2026_06_14,
-    CHANGELOG_2026_06_21,
     CHANGELOG_2026_06_26,
     CHANGELOG_2026_07_10,
     CHANGELOG_2026_08_03,
@@ -204,18 +203,10 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     {
         id: CHANGELOG_2026_06_26,
         title: '2026 年 6 月 26 日 · 梦境盲盒',
-        subtitle: '小屋梦境系统（进屋刷新 · 集齐 13 款梦境盲盒）· 查手机联系人模式 + 智能体（char 的小手机）· 日程窥得更细 · 时间感知归位神经链接 · TTS 新增鱼声 API',
+        subtitle: '小屋梦境系统（进屋刷新 · 集齐 13 款梦境盲盒）· 日程窥得更细 · 时间感知归位神经链接 · TTS 新增鱼声 API',
         date: '2026-06-26',
         src: 'changelogs/2026-6-26.html',
         accent: 'from-indigo-100 to-violet-100 border-indigo-200',
-    },
-    {
-        id: CHANGELOG_2026_06_21,
-        title: '2026 年 6 月 21 日 · 查手机翻新',
-        subtitle: '查手机 UI 翻新 + 新增「人格模拟」（可指定一场 Screenlife 演出，设置里可选是否发送给角色）· 外观新增手游风 · 小红书 Lite 可直接分享帖子给角色',
-        date: '2026-06-21',
-        src: 'changelogs/2026-6-21.html',
-        accent: 'from-violet-100 to-fuchsia-100 border-violet-200',
     },
     {
         id: CHANGELOG_2026_06_14,

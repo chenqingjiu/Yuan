@@ -31,7 +31,6 @@ const OtomeCompanionChrome: React.FC<OtomeCompanionChromeProps> = ({
     .format(new Date())
     .replace('/', '.');
   const rightBookmarks = [
-    { key: AppID.CheckPhone, label: '心声', eyebrow: 'NOTE', Icon: Icons.CheckPhone, action: () => openApp(AppID.CheckPhone) },
     { key: 'wardrobe', label: '衣橱', eyebrow: 'LOOK', Icon: TShirt, action: openWardrobe, testId: 'companion-otome-wardrobe-button' },
     { key: AppID.Call, label: '通话', eyebrow: 'CALL', Icon: Icons.Call, action: () => openApp(AppID.Call) },
   ];

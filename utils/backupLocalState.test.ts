@@ -87,7 +87,6 @@ const SAMPLE: Record<string, string> = {
     'sully_music_cfg_v1': '{"workerUrl":"https://m.example.com","quality":"lossless"}',
     'sully_firecrawl_api_key_v1': 'fc-xxxx',
     'sully_video_parse_key_v1': 'vp-xxxx',
-    'cp_tavern_style': 'tavern',
 };
 
 describe('backupLocalState', () => {
@@ -201,7 +200,6 @@ describe('backupLocalState', () => {
             'sully-call-setup-guide-v2',
             // 其它
             'sully-companion-wardrobe-discovery-v1',
-            'cp_tavern_style',
         ];
         for (const key of expected) {
             expect(isRegisteredLocalStateKey(key), key).toBe(true);
@@ -213,7 +211,6 @@ describe('backupLocalState', () => {
         // 若在此重复登记，导入顺序不同会导致同一份数据被写两遍甚至写坏。
         for (const key of [
             'os_realtime_config',
-            'check_phone_api',
             'sullyos_shelf_persona_v1',
             'os_fanwai_stories_v1',
             'os_collected_letters_v1',

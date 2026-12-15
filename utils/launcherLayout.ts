@@ -708,7 +708,6 @@ const WIDGET_ADD_KIND_LABELS: Readonly<Record<string, string>> = {
     unreadSummary: '未读消息',
     lastCall: '最近通话',
     groupLatest: '群聊最新',
-    phoneSnoop: 'TA 的手机动态',
     userCard: '我的名片',
     bankToday: '今日预算',
     bankGoals: '存钱目标',

@@ -100,8 +100,6 @@ function summarizeGroupMsgContent(m: Message): string {
         case 'html_card': return meta.groupGameRecap ? String(m.content || '').slice(0, GROUP_MSG_TEXT_CAP) : '[HTML卡片]';
         case 'news_card': return '[新闻卡片]';
         case 'trpg_card': return `[TRPG游戏片段${meta.trpg?.gameTitle ? '：《' + meta.trpg.gameTitle + '》' : ''}]`;
-        case 'sim_card': return `[一段回忆${meta.simCard?.theme ? '：' + meta.simCard.theme : ''}]`;
-        case 'phone_card': return `[手机内容${meta.phoneCard?.title ? '：' + meta.phoneCard.title : ''}]`;
         case 'group_topic_card': return `[群聊公共话题盒${meta.groupTopicBox?.title ? '：' + meta.groupTopicBox.title : ''}] ${meta.groupTopicBox?.summary ? groupTopicSummaryText(meta.groupTopicBox) : m.content || ''}`;
         default: {
             const c = typeof m.content === 'string' ? m.content : '';
@@ -1447,19 +1445,6 @@ ${voiceActingGuide()}`;
                     const trimmed = plain.length > 4000 ? `${plain.slice(0, 4000)}…` : plain;
                     const fwTitle = (typeof fw.title === 'string' && fw.title.trim()) || (typeof m.content === 'string' ? m.content : '一篇番外');
                     content = `${timeStr}（${userProfile?.name || '用户'}把一篇以你为主角的小说《${fwTitle}》转给了你，你收下后已经读完了。下面是小说的全文——聊到时可以自然地引用里面的细节和句子，但别整段复述，也别把小说里的事当成你真实经历过的现实。）\n${trimmed}`;
-                }
-                else if ((m.type as string) === 'sim_card') {
-                    // sim_card：用户把一段「人格模拟」演出作为真实回忆送给你。
-                    // 框定为「你真实经历过的一段过往」，让你可以在聊天中自然地拥有它带来的心情与记忆。
-                    const body = typeof m.content === 'string' ? m.content : '';
-                    content = `${timeStr}（这是你真实经历过的一段过往，由用户珍藏并交还给你——当成自己的亲身记忆来对待，它带来的情绪与体会都是真的，聊到时可自然提及，但不必逐字复述。）\n${body}`;
-                }
-                else if ((m.type as string) === 'phone_card') {
-                    // phone_card：你自己手机里的内容（聊天/订单/外卖/朋友圈/智能体等数字痕迹）。
-                    // 框定为「你刚看了眼自己手机、这是里面的隐私」——不暗示用户在偷看，且带一点"未必愿意被看到"的私密感。
-                    const pc: any = m.metadata?.phoneCard || {};
-                    const body = typeof m.content === 'string' ? m.content : '';
-                    content = `${timeStr}（你刚刚看了眼手机，这是你${pc.app || '手机'}里的内容——这些是你自己的隐私，不一定愿意让其他人看到。当成手机里确实有的东西即可，聊到再自然提及，不必主动说起。）\n${body}`;
                 }
                 else if ((m.type as string) === 'theater_card') {
                     // theater_card：用户「窥视」了你某个时段的行为小剧场。那段演出就是你当时真实在做的事，

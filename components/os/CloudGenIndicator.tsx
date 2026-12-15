@@ -6,8 +6,8 @@ import { isCloudGenHintOff, openCloudGenSheet, subscribeCloudGenSheet } from '..
 import { loadCloudGenLander } from '../../utils/cloudGen/landers';
 import { trackCloudGenHint } from '../../utils/cloudGen/analytics';
 
-/** 人格模拟、梦境写好后的「… · 进入」用各自原来的胶囊（PersonaSimIndicator / DreamSimIndicator），这里只管日程的。 */
-const OWN_READY_PILL_PURPOSES: ReadonlySet<CloudGenPurpose> = new Set<CloudGenPurpose>(['persona-sim', 'dream']);
+/** 梦境写好后的「… · 进入」用原来的胶囊（DreamSimIndicator），这里只管日程的。 */
+const OWN_READY_PILL_PURPOSES: ReadonlySet<CloudGenPurpose> = new Set<CloudGenPurpose>(['dream']);
 
 /** 「云端生成」提示停留多久后自己往上收起。 */
 export const CLOUD_GEN_HINT_MS = 3000;

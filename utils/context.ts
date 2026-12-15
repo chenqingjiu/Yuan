@@ -268,7 +268,7 @@ export const ContextBuilder = {
         // skipTimeAwareness：由调用方传入，彻底抑制时间注入。
         if (char.timeAwarenessEnabled === false || timeOptions?.skipTimeAwareness) return '';
         // 自定义时区（异国恋等）：开启后这里的"当前时间"按角色所在时区折算，并附时差提示，
-        // 让查手机/人际关系/通话等所有直连 buildCoreContext 的路径都拿到正确的本地时间。
+        // 让通话等所有直连 buildCoreContext 的路径都拿到正确的本地时间。
         const charTz = resolveCharTimeZone(char);
         const now = nowInTimeZone(charTz);
         const h = now.getHours();
@@ -294,7 +294,7 @@ export const ContextBuilder = {
         ).trim() : '';
         if (userClock) context += `${userClock}\n`;
         // 距离上次联系多久（统一口径）：传了 lastInteractionTs 才注入。
-        // 让查手机/人际关系等无内联消息流的路径，也像聊天一样知道「用户多久没联系我了」。
+        // 让无内联消息流的路径也像聊天一样知道「用户多久没联系我了」。
         const gapNote = interactionGapNote(timeOptions?.lastInteractionTs);
         if (gapNote) context += gapNote;
         context += `\n`;
@@ -670,7 +670,7 @@ const renderCoreContext = async (
         context += `- 核心性格/指令:\n${characterInstructions(char)}\n\n`;
 
         // 1a. 真实时间感知 (Time Awareness) — 跟随 timeAwarenessEnabled 设置，默认开启。
-        // 统一在 buildCoreContext 注入，让所有调用方（私聊/查手机/人际关系/通话/约会…）都知道"现在"。
+        // 统一在 buildCoreContext 注入，让所有调用方（私聊/通话等）都知道"现在"。
         // deferVolatile 时不在这里输出（时间精确到分钟、每轮都变，会打断 prompt 前缀缓存），
         // 改由调用方经 buildVolatileCoreState 放到消息数组末尾。
         if (!layout?.deferVolatile) {

@@ -7,7 +7,6 @@ import type { CloudGenLander, CloudGenPurpose } from '../types';
 
 const LOADERS: Record<CloudGenPurpose, () => Promise<{ lander: CloudGenLander }>> = {
   schedule: () => import('./schedule'),
-  'persona-sim': () => import('./personaSim'),
   dream: () => import('./dream'),
 };
 

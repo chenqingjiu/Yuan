@@ -34,11 +34,11 @@ import {
 
 const REF = { version: 1, namespace: 'amsg:attachments', key: 'k', taskUuid: 'tu', occurrenceMs: 1, expiresAt: 2 };
 const okResult = (jobId = 'job-1') => ({
-  resultKind: 'cloud-gen', v: 1, jobId, purpose: 'persona-sim', charId: 'c1', ok: true, attachment: REF,
+  resultKind: 'cloud-gen', v: 1, jobId, purpose: 'dream', charId: 'c1', ok: true, attachment: REF,
   usage: { promptTokens: 100, completionTokens: 900, backendModel: 'served' },
 });
 const record = (overrides: Record<string, unknown> = {}) => ({
-  jobId: 'job-1', purpose: 'persona-sim' as const, charId: 'c1', charName: '小明', uuid: 'tu',
+  jobId: 'job-1', purpose: 'dream' as const, charId: 'c1', charName: '小明', uuid: 'tu',
   submittedAt: Date.now(), snapshotAt: Date.now(), status: 'running' as const, notify: true, context: { theme: '雨天' },
   ...overrides,
 });
@@ -68,7 +68,7 @@ describe('成功结果', () => {
       model: 'served',
     });
     expect(rec).toMatchObject({ jobId: 'job-1', context: { theme: '雨天' } });
-    expect(info).toMatchObject({ jobId: 'job-1', purpose: 'persona-sim', charId: 'c1' });
+    expect(info).toMatchObject({ jobId: 'job-1', purpose: 'dream', charId: 'c1' });
     expect(getCloudGenJobById('job-1')?.status).toBe('landed');
     expect(h.settleCloudApiCall).toHaveBeenCalledWith(expect.objectContaining({ id: 'cloud-job-1', ok: true, promptTokens: 100 }));
   });
@@ -152,7 +152,7 @@ describe('点名兜底', () => {
   it('跑太久的去问云端：行没了标失败，还在排队的留着', async () => {
     const old = Date.now() - CLOUD_GEN_STALE_MS - 1000;
     putCloudGenJob(record({ jobId: 'gone', uuid: 'u-gone', submittedAt: old }));
-    putCloudGenJob(record({ jobId: 'queued', uuid: 'u-queued', purpose: 'dream', submittedAt: old }));
+    putCloudGenJob(record({ jobId: 'queued', uuid: 'u-queued', purpose: 'schedule', submittedAt: old }));
     h.getRemoteTaskStatus.mockImplementation(async (uuid: string) => ({ state: uuid === 'u-gone' ? 'gone' : 'pending' }));
     await sweepStaleCloudGenJobs();
     expect(getCloudGenJobById('gone')).toMatchObject({ status: 'failed', error: { code: 'lost' } });
@@ -175,7 +175,7 @@ describe('埋点：用时、期间离开过、失败与丢弃原因', () => {
     const submittedAt = Date.now();
     putCloudGenJob(record({ submittedAt }));
     await applyCloudGenResult(okResult(), { createdAt: submittedAt + 200_000 });
-    expect(tracked()).toEqual([{ 功能: '人格模拟', 结果: '已落地', 云端用时: '3-5分钟', 期间离开过: '否' }]);
+    expect(tracked()).toEqual([{ 功能: '梦境', 结果: '已落地', 云端用时: '3-5分钟', 期间离开过: '否' }]);
   });
 
   it('推送直达没带落账时刻：页面一直开着按现在算，离开过就报未知', async () => {
@@ -185,8 +185,8 @@ describe('埋点：用时、期间离开过、失败与丢弃原因', () => {
     markRunningCloudGenJobsLeft();
     await applyCloudGenResult(okResult('job-2'));
     expect(tracked()).toEqual([
-      { 功能: '人格模拟', 结果: '已落地', 云端用时: '1分钟内', 期间离开过: '否' },
-      { 功能: '人格模拟', 结果: '已落地', 云端用时: '未知', 期间离开过: '是' },
+      { 功能: '梦境', 结果: '已落地', 云端用时: '1分钟内', 期间离开过: '否' },
+      { 功能: '梦境', 结果: '已落地', 云端用时: '未知', 期间离开过: '是' },
     ]);
   });
 
@@ -206,14 +206,14 @@ describe('埋点：用时、期间离开过、失败与丢弃原因', () => {
 
   it('查不到登记直接丢掉的那份也报：已丢弃 / 查不到登记，不带离开过', async () => {
     await applyCloudGenResult(okResult('stranger'), { createdAt: Date.now() });
-    expect(tracked()).toEqual([{ 功能: '人格模拟', 结果: '已丢弃', 云端用时: '未知', 原因: '查不到登记' }]);
+    expect(tracked()).toEqual([{ 功能: '梦境', 结果: '已丢弃', 云端用时: '未知', 原因: '查不到登记' }]);
   });
 
   it('落地函数说不要了 → 已丢弃 / 现场变了', async () => {
     putCloudGenJob(record());
     h.lander.land.mockResolvedValue('discarded');
     await applyCloudGenResult(okResult());
-    expect(tracked()).toEqual([{ 功能: '人格模拟', 结果: '已丢弃', 云端用时: '1分钟内', 期间离开过: '否', 原因: '现场变了' }]);
+    expect(tracked()).toEqual([{ 功能: '梦境', 结果: '已丢弃', 云端用时: '1分钟内', 期间离开过: '否', 原因: '现场变了' }]);
   });
 
   it('云端报失败：码按白名单映射，毒药串只会报出「其他」', async () => {
@@ -223,8 +223,8 @@ describe('埋点：用时、期间离开过、失败与丢弃原因', () => {
     putCloudGenJob(record({ jobId: 'job-2', charId: 'c2' }));
     await applyCloudGenResult({ ...okResult('job-2'), ok: false, attachment: undefined, error: { code: 'LLM_CALL_FAILED', message: '429' } });
     expect(tracked()).toEqual([
-      { 功能: '人格模拟', 结果: '失败', 云端用时: '1分钟内', 期间离开过: '否', 原因: '其他' },
-      { 功能: '人格模拟', 结果: '失败', 云端用时: '1分钟内', 期间离开过: '否', 原因: '模型报错' },
+      { 功能: '梦境', 结果: '失败', 云端用时: '1分钟内', 期间离开过: '否', 原因: '其他' },
+      { 功能: '梦境', 结果: '失败', 云端用时: '1分钟内', 期间离开过: '否', 原因: '模型报错' },
     ]);
     expect(JSON.stringify(h.trackEvent.mock.calls)).not.toMatch(/POISON|https|429|小明|c1/);
   });
@@ -233,6 +233,6 @@ describe('埋点：用时、期间离开过、失败与丢弃原因', () => {
     putCloudGenJob(record({ uuid: 'u-gone', submittedAt: Date.now() - CLOUD_GEN_STALE_MS - 1000 }));
     h.getRemoteTaskStatus.mockResolvedValue({ state: 'gone' });
     await sweepStaleCloudGenJobs();
-    expect(tracked()).toEqual([{ 功能: '人格模拟', 结果: '失败', 云端用时: '未知', 期间离开过: '是', 原因: '任务丢失' }]);
+    expect(tracked()).toEqual([{ 功能: '梦境', 结果: '失败', 云端用时: '未知', 期间离开过: '是', 原因: '任务丢失' }]);
   });
 });

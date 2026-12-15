@@ -1,7 +1,7 @@
 /**
  * 「云端生成」小条点开后的说明页，以及按功能的「本功能不再提醒」。
  *
- * 小条有两处来源：没有自己进度条的功能（日程）由 CloudGenIndicator 显示；人格模拟、梦境沿用
+ * 小条有两处来源：没有自己进度条的功能（日程）由 CloudGenIndicator 显示；梦境沿用
  * 各自的顶部胶囊，云端生成时改写文案。两处点开都调 openCloudGenSheet，说明页只有 PhoneShell
  * 上挂的那一份。不再提醒是这台设备上的偏好，按功能记，不进备份（见 types.ts 的 isCloudGenStorageKey）。
  */

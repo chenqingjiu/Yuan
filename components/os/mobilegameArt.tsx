@@ -75,18 +75,6 @@ const House: React.FC = () => (
     </svg>
 );
 
-// 手机 · 查手机
-const Smartphone: React.FC = () => (
-    <svg viewBox="0 0 64 64" className="w-full h-full">
-        <defs><linearGradient id="mg-sp" x1="0" y1="0" x2="0.5" y2="1"><stop offset="0" stopColor={A.peri1} /><stop offset="1" stopColor={A.peri2} /></linearGradient></defs>
-        <rect x="20" y="10" width="24" height="44" rx="7" fill="url(#mg-sp)" stroke={A.periLine} strokeWidth="1.8" />
-        <rect x="24" y="16" width="16" height="28" rx="3" fill={A.gloss} opacity="0.9" />
-        <path d="M26 18 l9 0 -11 15 0 -11 z" fill={A.peri1} opacity="0.7" />
-        <circle cx="32" cy="49" r="2" fill={A.gloss} opacity="0.95" />
-        <Sparkle x={47} y={16} s={4.5} c={A.pink1} />
-    </svg>
-);
-
 // 日记本（带爱心）
 const Diary: React.FC = () => (
     <svg viewBox="0 0 64 64" className="w-full h-full">
@@ -162,7 +150,6 @@ const MG_ART: Partial<Record<AppID, React.FC>> = {
     [AppID.MemoryPalace]: Brain,
     [AppID.Call]: Phone,
     [AppID.Room]: House,
-    [AppID.CheckPhone]: Smartphone,
     [AppID.User]: Folder,
     [AppID.LifeRecord]: Diary,
     [AppID.Bank]: Jar,

@@ -22,7 +22,7 @@ export const CLOUD_GEN_RESULT_KIND = 'cloud-gen';
 /**
  * 代跑输入的 client_state 命名空间。
  *
- * 不和门牌整理共用 `amsg:job`：代跑输入装的是整份上下文（人格模拟一份就几十 KB），而
+ * 不和门牌整理共用 `amsg:job`：代跑输入装的是整份上下文（日程一份就几十 KB），而
  * beforeFire 每次都要把整个命名空间读出来解密（上游没有按 key 点名的接口），挤在一起会
  * 让每次门牌整理都替它付解密的钱。Worker 给它配 clientStateTtl，跑完即删，TTL 兜底。
  */
@@ -44,15 +44,15 @@ export const CLOUD_GEN_PURPOSE_META_KEY = 'amsgCloudGenPurpose';
 export const CLOUD_GEN_TOTAL_TIMEOUT_MS = 600_000;
 
 /** 接入代跑的功能。新增一项要同步 Worker bundle（结果和凭据行都按它认）。 */
-export const CLOUD_GEN_PURPOSES = ['schedule', 'persona-sim', 'dream'] as const;
+export const CLOUD_GEN_PURPOSES = ['schedule', 'dream'] as const;
 export type CloudGenPurpose = typeof CLOUD_GEN_PURPOSES[number];
 
 export const isCloudGenPurpose = (value: unknown): value is CloudGenPurpose =>
   typeof value === 'string' && (CLOUD_GEN_PURPOSES as readonly string[]).includes(value);
 
 /**
- * 分组串行键：同一角色同一用途一组。不同用途分开排，一次 24000 token 的人格模拟就挡不住
- * 日程；同组同时只该有一份在飞（客户端在飞登记表把关），否则后一份会被租约挡下、等 cron。
+ * 分组串行键：同一角色同一用途一组。不同用途分开排，一次 24000 token 的日程生成就挡不住
+ * 梦境；同组同时只该有一份在飞（客户端在飞登记表把关），否则后一份会被租约挡下、等 cron。
  */
 export const cloudGenSerializeKey = (charId: string, purpose: string): string =>
   `${charId}#${CLOUD_GEN_KIND}#${purpose}`;
@@ -115,7 +115,7 @@ export function parseCloudGenJobInput(raw: unknown): CloudGenJobInput | null {
 
 // ─── 附件里的原始结果 ─────────────────────────────────
 
-/** 模型这一次回了什么。存成附件，不进推送正文（人格模拟一份就超过推送上限）。 */
+/** 模型这一次回了什么。存成附件，不进推送正文（日程一份就超过推送上限）。 */
 export interface CloudGenOutput {
   v: 1;
   content: string;

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 回归守卫：「云端生成」小条和说明页。
 //   1. 只认 Worker 确认收下（acceptedAt）的任务：上传那几秒里切走照样会断，不能叫人放心离开。
-//   2. 「本功能不再提醒」之后在飞的不再提示；人格模拟、梦境有自己的胶囊，这里不重复显示。
+//   2. 「本功能不再提醒」之后在飞的不再提示；梦境有自己的胶囊，这里不重复显示。
 //   3. 同一功能几位角色合成一颗胶囊；落地后点「进入」交给落地函数打开，再收走记录；失败的直接收走。
 //   4. 说明页只有「这次会发通知」且「这台设备收得到」时才说会弹通知。
 //   5. 埋点：点开说明、不再提醒、进入各报一次「云端生成提示」；页面进后台时在飞的记上「离开过」。
@@ -36,17 +36,16 @@ describe('pickCloudGenPill', () => {
     expect(pickCloudGenPill([job({ jobId: 'a', acceptedAt: 1 })], noneOff)?.label).toBe('云端生成 · 日程');
   });
 
-  it('选了不再提醒的功能不显示；人格模拟、梦境写好后用各自原来的胶囊', () => {
+  it('选了不再提醒的功能不显示；梦境写好后用原来的胶囊', () => {
     expect(pickCloudGenPill([job({ jobId: 'a', acceptedAt: 1 })], (p) => p === 'schedule')).toBeNull();
     expect(pickCloudGenPill([job({ jobId: 'b', status: 'landed', settledAt: 5 })], (p) => p === 'schedule')).toBeNull();
     expect(pickCloudGenPill([
       job({ jobId: 'd', purpose: 'dream', acceptedAt: 1, status: 'landed', settledAt: 2 }),
-      job({ jobId: 'p', purpose: 'persona-sim', acceptedAt: 1, status: 'landed', settledAt: 3 }),
     ], noneOff)).toBeNull();
   });
 
-  it('在飞的提示三个功能共用一颗，几个功能同时在跑就并列写出来', () => {
-    expect(pickCloudGenPill([job({ jobId: 'p', purpose: 'persona-sim', acceptedAt: 1 })], noneOff)?.label).toBe('云端生成 · 人格模拟');
+  it('在飞的提示所有功能共用一颗，几个功能同时在跑就并列写出来', () => {
+    expect(pickCloudGenPill([job({ jobId: 'p', acceptedAt: 1 })], noneOff)?.label).toBe('云端生成 · 日程');
     expect(pickCloudGenPill([
       job({ jobId: 's', acceptedAt: 1 }),
       job({ jobId: 'd', purpose: 'dream', charId: 'x', acceptedAt: 1 }),
@@ -180,9 +179,9 @@ describe('CloudGenSheet', () => {
   it('推送状态读不出来时不承诺通知', async () => {
     push.getPushStatus.mockRejectedValue(new Error('读不到'));
     await render(React.createElement(CloudGenSheet));
-    await act(async () => { openCloudGenSheet({ purpose: 'persona-sim', notify: true }); });
+    await act(async () => { openCloudGenSheet({ purpose: 'dream', notify: true }); });
     await flush();
-    expect(host.textContent).toContain('云端生成 · 人格模拟');
+    expect(host.textContent).toContain('云端生成 · 梦境');
     expect(host.textContent).toContain('回到应用就能看到');
   });
 

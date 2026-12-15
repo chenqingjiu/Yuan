@@ -196,17 +196,7 @@ describe('落地规则', () => {
         expect(isScheduleRetryBackedOff(char.id, getScheduleDateKey(char))).toBe(true);
     });
 
-    it('开始时间已过的串门申请只丢这一项，日程照常保存', async () => {
-        await DB.saveAsset(HOME_VISITS_KEY, JSON.stringify({ version: 1, visits: [] }));
-        const host = makeChar('visit-host', { home3D: { version: 1, activeRoomId: 'r', rooms: [{ id: 'r', name: '客厅', level: 0, x: 0, z: 0, items: [] }] } } as any);
-        const guest = makeChar('visit-guest', { phoneState: { contacts: [{ kind: 'real', linkedCharId: host.id, status: 'friend', affinity: 80 }] } } as any);
-        await DB.saveCharacter(host);
-        await DB.saveCharacter(guest);
-        const payload = { ...PAYLOAD, homeVisits: [{ hostId: host.id, startTime: '08:00', endTime: '09:00', purpose: '串门' }] };
-        expect(await lander.land(reply(payload), record(guest.id, { date: getScheduleDateKey(guest), force: true, homePrompt: false }), info(guest.id))).toBe('landed');
-        expect((await DB.getDailySchedule(guest.id, getScheduleDateKey(guest)))?.slots).toHaveLength(2);
-        expect(await readHomeVisits()).toEqual([]);
-    });
+
 });
 
 describe('生成闸门按角色', () => {

@@ -23,7 +23,7 @@ import {
 //  在小屋里偷看一场角色已经忘记的梦。梦不写实、不连贯、允许中度幻觉，
 //  以拼贴诗 / 电影字幕 / 碎片记忆呈现——留白与沉默本身就是演出。
 //  输入：ContextBuilder(false) + 记忆宫殿(若启用) + 最近上下文(默认500/按角色设置)
-//  输出：一场梦境演出 + 一个情绪 buff（参考查手机 PersonaSim 演出）
+//  输出：一场梦境演出 + 一个情绪 buff
 // ============================================================
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -660,7 +660,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
             script: s,
         };
 
-        // 情绪 buff —— 与 PersonaSim 一致，仅在该角色开启了日程/情绪系统时写入
+        // 情绪 buff —— 仅在该角色开启了日程/情绪系统时写入
         const scheduleOn = isScheduleFeatureOn(char);
         const newBuff: CharacterBuff | null = (scheduleOn && s.buff?.label) ? {
             id: `buff_${Date.now()}`,

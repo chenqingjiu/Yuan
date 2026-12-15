@@ -61,8 +61,6 @@ export const WORLDBOOK_SCENE_CATEGORIES = [
         id: 'apps', label: '其他 App 玩法', subs: [
             { id: 'apps.trpg', label: '跑团' },
             { id: 'apps.spark', label: 'Spark' },
-            { id: 'apps.checkPhone', label: '查手机' },
-            { id: 'apps.personaSim', label: '人格模拟' },
             { id: 'apps.dream', label: '梦境' },
             { id: 'apps.schedule', label: '日程' },
             { id: 'apps.scheduleTheater', label: '日程小剧场' },

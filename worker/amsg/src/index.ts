@@ -3538,7 +3538,7 @@ export const amsgSerializeKey = (task: { metadata?: Record<string, unknown> | nu
   const charId = typeof task.metadata?.charId === 'string' ? task.metadata.charId : null;
   if (!charId) return null;
   const kind = readTaskKind(task.metadata);
-  // 代跑再按用途分组：一次人格模拟不该挡住同一角色的日程。
+  // 代跑再按用途分组：一次梦境生成不该挡住同一角色的日程。
   if (kind === CLOUD_GEN_KIND) return cloudGenSerializeKey(charId, String(task.metadata?.[CLOUD_GEN_PURPOSE_META_KEY] ?? ''));
   return kind ? `${charId}#${kind}` : charId;
 };
@@ -4054,7 +4054,7 @@ export default {
           // instant 任务（即时对话、后台任务都是）。报的同样是这份代码有没有，不是版本号。
           instantBackground: true,
           // 这份代码认不认识代跑任务（amsgKind: 'cloud-gen'，见 cloudGenFire.ts）。前端据此决定
-          // 日程、人格模拟、梦境能不能交云端生成；报的是这份代码有没有，不是版本号。
+          // 日程、梦境能不能交云端生成；报的是这份代码有没有，不是版本号。
           cloudGen: true,
           thirdPartyPush: true,
           diagnosticReproduction: 1,

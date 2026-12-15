@@ -81,15 +81,6 @@ export const AUX_KINDS = {
         match: has('请根据以上信息，写一段**进化后的内心独白**'),
         reply: (_t, _u, demo) => say(demo, '假模型的内心独白：聊了一会儿，心情还不错。', '这是演示模式的示例内心独白。'),
     },
-    'persona-sim': {
-        describe: '查手机 · 人格模拟（本地或云端代跑）',
-        // apps/PersonaSim.tsx；最后一拍必须是 end
-        match: has('### [导演任务：手机人生演出 Screenlife]'),
-        reply: (_t, _u, demo) => JSON.stringify({
-            title: say(demo, '假模型演出', '演示'), summary: say(demo, '测试用的一小段', '演示模式的示例片段'),
-            beats: [{ kind: 'thought', monologue: say(demo, '这是假模型的演出。', '这是演示模式的示例内容。') }, { kind: 'end' }],
-        }),
-    },
     dream: {
         describe: '潜意识剧场 · 梦境（本地或云端代跑）',
         // apps/DreamTheater.tsx；强制原型时照抄，只有 deepsleep 可以没有碎片

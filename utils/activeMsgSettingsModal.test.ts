@@ -733,9 +733,9 @@ describe('主动消息 2.0 引导与面板', () => {
   });
 
   // 回归守卫：saveGlobalConfig 只做浅合并，改一个功能的开关时必须把整份 cloudGen 写回，
-  // 只写 { cloudGen: { dream } } 会把日程、人格模拟已经关掉的开关冲回默认值。
+  // 只写 { cloudGen: { dream } } 会把日程已经关掉的开关冲回默认值。
   it('云端生成按功能的开关：改一项时整份 cloudGen 写回，别的功能原样保留', async () => {
-    client.getGlobalConfig.mockResolvedValue({ ...connected, cloudGen: { schedule: { enabled: false }, 'persona-sim': { notify: false } } });
+    client.getGlobalConfig.mockResolvedValue({ ...connected, cloudGen: { schedule: { enabled: false } } });
     await render();
     await click('云端生成');
     expect(button('私聊云端生成')?.getAttribute('aria-checked')).toBe('true');
@@ -746,12 +746,12 @@ describe('主动消息 2.0 引导与面板', () => {
     vi.mocked(ActiveMsgStore.saveGlobalConfig).mockClear();
     await click('梦境完成时通知');
     expect(ActiveMsgStore.saveGlobalConfig).toHaveBeenCalledWith({
-      cloudGen: { schedule: { enabled: false }, 'persona-sim': { notify: false }, dream: { notify: false } },
+      cloudGen: { schedule: { enabled: false }, dream: { notify: false } },
     });
     expect(button('梦境完成时通知')?.getAttribute('aria-checked')).toBe('false');
     await click('日程云端生成');
     expect(ActiveMsgStore.saveGlobalConfig).toHaveBeenLastCalledWith({
-      cloudGen: { schedule: { enabled: true }, 'persona-sim': { notify: false }, dream: { notify: false } },
+      cloudGen: { schedule: { enabled: true }, dream: { notify: false } },
     });
   });
 
@@ -773,8 +773,7 @@ describe('主动消息 2.0 引导与面板', () => {
     await render(true, 'overview');
     expect(host.querySelector('[aria-label="即时对话总开关"]')).toBeNull();
     expect(button('私聊云端生成')?.getAttribute('aria-checked')).toBe('false');
-    expect(button('人格模拟云端生成')?.getAttribute('aria-checked')).toBe('true');
-    expect(host.textContent).toContain('云端生成（日程 / 人格模拟 / 梦境）');
+    expect(host.textContent).toContain('云端生成（日程 / 梦境）');
     expect(host.textContent).not.toContain('即时对话总开关');
   });
 });

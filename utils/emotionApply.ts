@@ -19,7 +19,7 @@ const announceEmotionFailed = (charData: CharacterProfile, reason: string): void
 };
 
 // 角色「最后一次内心独白(InnerState)」的轻量缓存（localStorage）。
-// innerState 是瞬时产物，这里在情绪评估落地的共用点顺手缓存一份，供别处（如查手机首页）读取，
+// innerState 是瞬时产物，这里在情绪评估落地的共用点顺手缓存一份，供别处读取，
 // 不额外动 CharacterProfile / DB schema。
 export {getLastInnerState, lastInnerStateKey} from './emotionState';
 import {lastInnerStateKey} from './emotionState';

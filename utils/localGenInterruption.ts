@@ -18,13 +18,7 @@ const PURPOSES_BY_LABEL = {
         'MCP tools 兼容重试', 'Claude 中转兼容重试', '点单后补充回复', '瑞幸点单回复', '瑞幸点单续写', '麦当劳点餐回复',
     ],
     日程: ['生成当日日程', '进化意识流'],
-    人格模拟: ['生成人格模拟剧本'],
     梦境: ['梦境剧本生成'],
-    查手机: [
-        '查手机AI生成', '生成聊天记录', '扫描通讯录联系人', '生成通话记录', '生成购物订单', '生成外卖记录',
-        '生成朋友圈动态', '生成手机应用数据', '生成TA的AI会话', 'AI会话摘要', 'TA的AI助手回复', 'TA的AI会话续写',
-        '酒馆角色卡开场', '联系人私聊回复', '跨角色私聊互动',
-    ],
     记忆提取: ['记忆提取', '群记忆提取'],
     记忆压缩: ['事件压缩', '事件压缩-二次压缩'],
     记忆消化: ['记忆消化'],
@@ -44,8 +38,6 @@ const LABEL_BY_PURPOSE = new Map<string, KnownLabel>(
 
 export function localGenPurposeLabel(purpose: unknown): LocalGenLabel {
     if (typeof purpose !== 'string') return '其他';
-    // 查手机自定义应用把应用名拼在用途后面，只认前缀。
-    if (purpose.startsWith('生成自定义应用·')) return '查手机';
     return LABEL_BY_PURPOSE.get(purpose) ?? '其他';
 }
 

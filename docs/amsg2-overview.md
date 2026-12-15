@@ -41,7 +41,7 @@
 | 带破坏性的 MCP 工具 | 默认不上云；用户在 MCP 设置里打开「允许云端执行」后，即时对话和定时任务都能调用，不经确认 | 本地执行前会弹窗确认，云端没法弹窗 |
 | 离开后消息补发次数 | 云端一次离开只发一次；本地离开得久最多补 3 次，补发时天气热搜按生成那一刻现取、时钟按当时 | 见 `away-message.md`「两条路」 |
 | 云端生成（代跑）不走流式 | 本机在主 API 开了流式时把请求升级成流式传输，代跑在 Worker 上以非流式发出；提示词和参数一致，结果等价，但遇到会掐断空闲长连接的网关时云端可能失败 | 上游调模型只有非流式，结果本来就是整份回程 |
-| 云端生成（代跑）单次模型调用最长 5 分钟（暂时） | 本机请求不限时；Worker 上单轮模型调用由上游封顶 5 分钟（`agentic-fire.js` 里的 `Math.min(300_000, …)`），整条任务 10 分钟。输出长、模型慢的入口（人格模拟一次 24000 token）可能撞线，撞线按生成失败处理 | 暂时登记：这个上限能不能放宽、按次放宽还是整体调高，待上游核实后再定。DO alarm 单次墙钟 15 分钟 |
+| 云端生成（代跑）单次模型调用最长 5 分钟（暂时） | 本机请求不限时；Worker 上单轮模型调用由上游封顶 5 分钟（`agentic-fire.js` 里的 `Math.min(300_000, …)`），整条任务 10 分钟。输出长、模型慢的入口可能撞线，撞线按生成失败处理 | 暂时登记：这个上限能不能放宽、按次放宽还是整体调高，待上游核实后再定。DO alarm 单次墙钟 15 分钟 |
 | 离开后消息的本地版不带工具 | 不带 MCP、不带工具，也不教用不了的工具；没开 2.0 时不教 `[schedule_message]`；自述日志里的连发计数行为空 | 本地版没有工具循环，教了也执行不了；本地 `[schedule_message]` 没有任何上限，不往新地方扩；没开 2.0 就没有连发上限体系 |
 
 已知的云端缺陷（不算有意差异，待补）：
@@ -62,7 +62,7 @@
   - Worker 太旧，或者绑定没接上（`worker-outdated`）；
   - 这一刻连不上 Worker（`worker-unreachable`）；
   - 这一轮用到了只能在本机跑的东西：瑞幸 / 麦当劳小程序、Worker 连不上的 MCP 服务器（`mcp-worker-unreachable`）或小红书服务器（`xhs-worker-unreachable`）、遇到旧 Worker 或没探到版本的 SAR 模块。
-- 云端生成（日程、人格模拟、梦境的代跑）转本机的情况在 `utils/cloudGen/types.ts` 的 `CloudGenLocalReason`：Worker 太旧（`worker-unsupported`）、这一刻问不到（`worker-unreachable`）、消息里有非纯文本内容（`unsupported-content`）、交任务时确定失败（`submit-failed`）、任务建了但起跳器没叫醒（`kick-failed`，先撤回再转本机）。没开 2.0、这个功能的云端生成关着、这套 API 没配齐，按用户的选择走本机。每种都留日志，Worker 类的进埋点「云端生成」。
+- 云端生成（日程、梦境的代跑）转本机的情况在 `utils/cloudGen/types.ts` 的 `CloudGenLocalReason`：Worker 太旧（`worker-unsupported`）、这一刻问不到（`worker-unreachable`）、消息里有非纯文本内容（`unsupported-content`）、交任务时确定失败（`submit-failed`）、任务建了但起跳器没叫醒（`kick-failed`，先撤回再转本机）。没开 2.0、这个功能的云端生成关着、这套 API 没配齐，按用户的选择走本机。每种都留日志，Worker 类的进埋点「云端生成」。
 - 用户想上云却没上成的几种（Worker 太旧、连不上、SAR 遇到旧 Worker 或没探到版本、MCP 或小红书服务器连不上），输入框上方会弹提示条（`components/chat/InstantChatRouteNotice.tsx`）。点单小程序这类本来就该在本地的不弹。
 - 新增转本地的情况要登记到上面这张清单，并且同样要标明、要留 trace。没登记的回退按 bug 处理。
 

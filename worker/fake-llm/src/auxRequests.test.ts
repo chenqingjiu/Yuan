@@ -5,7 +5,6 @@ import { planResponse, type ReplyPlan } from './scenarios';
 import { parseEmotionEvalOutput } from '../../../utils/emotionApply';
 import { safeParseJsonArray } from '../../../utils/memoryPalace/jsonUtils';
 import { parsePlateLlmReply, PLATE_USER_TURN } from '../../../utils/memoryPalace/roomPlateCore';
-import { validatePersonaScriptResponse } from '../../../utils/personaSimLog';
 import { validateDreamResponse } from '../../../utils/dreamScript';
 import { extractJson } from '../../../utils/safeApi';
 
@@ -26,7 +25,6 @@ const MARKERS: Array<[AuxKind, string, string]> = [
     ['schedule', 'utils/scheduleGenerator.ts', '## Task: 生成角色的今日日程 + 意识流独白'],
     ['schedule', 'utils/scheduleGenerator.ts', '## Task: 生成角色的今日思绪 + 意识流独白'],
     ['schedule-narrative', 'utils/scheduleGenerator.ts', '请根据以上信息，写一段**进化后的内心独白**'],
-    ['persona-sim', 'apps/PersonaSim.tsx', '### [导演任务：手机人生演出 Screenlife]'],
     ['dream', 'apps/DreamTheater.tsx', '### [导演任务：梦境演出 Dream Theater]'],
     ['vision', 'utils/visionApi.ts', '请准确、具体地描述图片中实际可见的内容'],
     ['format-fix', 'utils/chatTurnGeneration.ts', '你是私聊气泡的格式校对员'],
@@ -97,8 +95,7 @@ describe('默认回复过得了 App 的真实解析器', () => {
         expect(extractJson(reply('personality'))).toMatchObject({ style: 'emotional' });
         expect(extractJson(reply('schedule')).slots).toHaveLength(1);
     });
-    it('人格模拟、梦境：通过各自的校验', () => {
-        expect(validatePersonaScriptResponse(completion(reply('persona-sim'))).beats.at(-1)).toEqual({ kind: 'end' });
+    it('梦境：通过校验', () => {
         expect(validateDreamResponse(completion(reply('dream'))).fragments.length).toBeGreaterThan(0);
         expect(JSON.parse(AUX_KINDS.dream.reply('archetype 字段必须为 "ocean"')).archetype).toBe('ocean');
     });

@@ -168,7 +168,6 @@ export function cloneCharacterForSpace(source: CharacterProfile, id: string): Ch
     delete copy.groupId;
     if (copy.activeMsg2Config) { copy.activeMsg2Config = { ...copy.activeMsg2Config, enabled: false, tasks: [] }; delete copy.activeMsg2Config.lastSyncedAt; delete copy.activeMsg2Config.lastError; }
     if (copy.musicProfile) { copy.musicProfile.reviews = []; copy.musicProfile.recentPlays = []; delete copy.musicProfile.currentListening; }
-    if (copy.phoneState) copy.phoneState = { customApps: copy.phoneState.customApps, sendToChat: copy.phoneState.sendToChat, allowFictionalContacts: copy.phoneState.allowFictionalContacts, ...(copy.phoneState.aiAgent?.cards ? { aiAgent: { cards: copy.phoneState.aiAgent.cards, sessions: [] } } : {}), records: [] };
     if (copy.vrState) {
         copy.vrState.enabled = false;
         for (const key of ['novelBookmarks', 'lastNovelId', 'currentRoom', 'lastActiveAt', 'sarModule', 'sarActivity'] as const) delete copy.vrState[key];

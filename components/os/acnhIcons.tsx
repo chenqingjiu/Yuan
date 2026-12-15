@@ -76,11 +76,6 @@ const ACNH_ICON_MAP: Partial<Record<AppID, React.ReactNode>> = {
     <path d="M50 42 L68 80 H32 Z" fill={BROWN} />
     <path d="M50 42 V80" stroke={CREAM} strokeWidth="3.5" />
   </>),
-  [AppID.CheckPhone]: draw([31, 16, 69, 84], <>
-    <rect x="31" y="16" width="38" height="68" rx="11" fill={CREAM} />
-    <rect x="37" y="25" width="26" height="42" rx="4" fill="#82D5BB" />
-    <circle cx="50" cy="75" r="3.6" fill={BROWN} />
-  </>),
   [AppID.User]: draw([25, 18, 75, 82], <>
     <rect x="25" y="18" width="50" height="64" rx="7" fill={CREAM} />
     <circle cx="50" cy="42" r="12" fill="#F7CD67" />

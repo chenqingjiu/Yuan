@@ -45,7 +45,6 @@ describe('stripSensitiveCardFields', () => {
       // 运行时状态
       activeBuffs: [{ id: 'b1' }],
       buffInjection: '（开心）',
-      phoneState: { records: [] },
       videoCallPerformancePersona: '只在本机使用的表演人格摘要',
       videoCallPerformancePersonaGeneratedAt: 123456,
       companionTouchSettings: { enabledZones: ['head'], reactions: { head: [{ id: 'head-1', text: '私人台词', performance: {} }] } },
@@ -61,7 +60,7 @@ describe('stripSensitiveCardFields', () => {
     // 全部被剥离
     for (const key of ['bubbleStyle', 'chatFineTune', 'chromeCustomCss', 'embeddedTheme', 'chatBackground',
       'thinkingChainPromptMode', 'thinkingChainPromptScope', 'thinkingChainCustomPrompt',
-      'chatVoiceLang', 'activeBuffs', 'buffInjection', 'phoneState',
+      'chatVoiceLang', 'activeBuffs', 'buffInjection',
       'videoCallPerformancePersona', 'videoCallPerformancePersonaGeneratedAt', 'companionTouchSettings']) {
       expect(out).not.toHaveProperty(key);
     }
@@ -79,7 +78,7 @@ describe('stripSensitiveCardFields', () => {
   });
 
   it('清单覆盖四类敏感字段', () => {
-    for (const k of ['emotionConfig', 'embeddingConfig', 'bubbleStyle', 'chatVoiceLang', 'memoryPalaceWaterline', 'activeBuffs', 'phoneState']) {
+    for (const k of ['emotionConfig', 'embeddingConfig', 'bubbleStyle', 'chatVoiceLang', 'memoryPalaceWaterline', 'activeBuffs']) {
       expect(CARD_STRIPPED_FIELDS).toContain(k);
     }
   });

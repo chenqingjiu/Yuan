@@ -1,8 +1,8 @@
 /**
- * 桌面「社交」一组组件（TA 眼中的你、TA 在期待、相识天数、未读消息、最近通话、群聊最新、TA 的手机动态、继续见面、我的名片）
+ * 桌面「社交」一组组件（TA 眼中的你、TA 在期待、相识天数、未读消息、最近通话、群聊最新、我的名片）
  * 的纯计算和静态预览用的示例数据。取数在 components/launcher/widgetData/social.ts。
  */
-import type { CharacterProfile, GroupProfile, PhoneEvidence, UserImpression } from '../../types';
+import type { CharacterProfile, GroupProfile, UserImpression } from '../../types';
 import type { Anticipation } from '../memoryPalace/types';
 import { getCalendarDayDifference, getLocalDateKey } from '../localDate';
 
@@ -66,13 +66,6 @@ export function resolveWidgetGroup<T extends Pick<GroupProfile, 'id'>>(groups: r
     return (configGroupId && groups.find(group => group.id === configGroupId)) || groups[0] || null;
 }
 
-/** 手机里最新的几条记录。 */
-export const latestPhoneRecords = (records: readonly PhoneEvidence[] | undefined, count: number): PhoneEvidence[] =>
-    [...(records || [])].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).slice(0, count);
-
-const PHONE_TYPE_LABELS: Record<string, string> = { chat: '聊天', order: '购物', social: '朋友圈', delivery: '外卖' };
-export const phoneRecordTypeLabel = (type: string): string => PHONE_TYPE_LABELS[type] || '';
-
 // ---- 静态预览的示例数据 ----
 
 export const PREVIEW_IMPRESSION: ImpressionView = {
@@ -92,10 +85,4 @@ export interface WidgetCallInfo { endedAt: number; durationSec: number; mode: 'v
 export const PREVIEW_CALL: WidgetCallInfo = { endedAt: Date.now() - 3 * 3600_000, durationSec: 754, mode: 'voice', keepsake: '说好了明天早点睡。' };
 export interface WidgetGroupMessage { sender: string; text: string; timestamp: number }
 export const PREVIEW_GROUP = { name: '周末小分队', message: { sender: '小雨', text: '明天几点集合呀？我带零食！', timestamp: Date.now() - 20 * 60_000 } };
-export const PREVIEW_PHONE_RECORDS: PhoneEvidence[] = [
-    { id: 'p1', type: 'chat', title: '和室友的聊天', detail: '「今晚谁去买夜宵？」', timestamp: Date.now() - 30 * 60_000 },
-    { id: 'p2', type: 'order', title: '购物车', detail: '一盒草莓大福', timestamp: Date.now() - 3 * 3600_000 },
-    { id: 'p3', type: 'social', title: '朋友圈', detail: '发了一张晚霞', timestamp: Date.now() - 26 * 3600_000 },
-];
-export const PREVIEW_PHONE_CONTACTS = 12;
 export const PREVIEW_USER_CARD = { name: '我', avatar: '', bio: '今天也在认真生活。' };

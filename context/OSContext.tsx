@@ -1,9 +1,6 @@
 import { isPlainBackupMessage } from '../utils/backupMessageRows';
 import { formatUnknownError, requestErrorAdvice, textErrorAdvice, type ErrorAdvice } from '../utils/errorSelfCheck';
 import { migrateFreeWeatherPreference } from '../utils/weatherSources';
-import { mergePhoneGeneration, PHONE_GENERATION_COMMITTED, type PhoneGeneration } from '../utils/phoneGeneration';
-import { mergePersonaSimLogs, PERSONA_SIM_LOG_LANDED, type PersonaSimLogLandedDetail } from '../utils/personaSimLog';
-import { applyPhoneEvidenceChatLink, PHONE_EVIDENCE_SYNCED, type PhoneEvidenceChatLink } from '../utils/phoneEvidence';
 import { SESSION_SPACE_ID, DEFAULT_SPACE_ID, listUserSpaces, selectUserSpace } from '../utils/userSpaces';
 import { handleLocalBack } from '../utils/localBackHandlers';
 import { updateVirtualTimeIfChanged } from '../utils/blurPolicy';
@@ -111,7 +108,6 @@ import { autoBindLegacyStorageSlotsOnce, isSlotActivelyBoundToPreset, pickMigrat
 import { fetchLlm } from '../utils/anthropicApi';
 import { androidModelHttp, useAndroidModelHttp } from '../utils/androidModelHttp';
 import { demoModelFetch, isDemoModelUrl } from '../utils/demoModel';
-import { getCheckPhoneApi, setCheckPhoneApi } from '../utils/checkPhoneApi';
 import { markBackupDone } from '../utils/backupReminder';
 import { collectSARLocalBackup, restoreSARLocalBackup } from '../utils/vrWorld/sarBackup';
 import { recoverSignalOwnership } from '../utils/vrWorld/signalRecovery';
@@ -1287,7 +1283,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                           body = JSON.stringify(parsed);
                       }
                       // 透明流式升级：主 API 开了 stream 时，把硬编码非流式的旁路调用
-                      // （查手机/记忆宫殿/日程/剧场/群聊…40+ 处）升级为流式**传输**，防网关
+                      // （记忆宫殿/日程/剧场/群聊…多处）升级为流式**传输**，防网关
                       // 空闲超时把长生成掐成半截；响应会在下面攒齐拼回标准 JSON，调用方无感。
                       // 已自带 stream:true 的请求（聊天主路径/见面/情绪评估）不碰。
                       if (shouldUpgradeChatRequestToStream(urlStr, (explicitMetaAtStart as any)?.slotStream)) {
@@ -2933,44 +2929,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           }
       };
 
-      const phoneGenerationHandler = (event: Event) => {
-          const { charId, generation } = (event as CustomEvent<{ charId: string; generation: PhoneGeneration }>).detail;
-          setCharacters(previous => previous.map(character => {
-              if (character.id !== charId) return character;
-              const next = { ...character, phoneState: mergePhoneGeneration(character.phoneState, generation) };
-              markAmsgStateDirty({ char: next, userProfile: userProfileRef.current, groups: groupsRef.current, realtimeConfig: realtimeConfigRef.current });
-              return next;
-          }));
-          setLastMsgTimestamp(Date.now());
-      };
-      window.addEventListener(PHONE_GENERATION_COMMITTED, phoneGenerationHandler);
-      const phoneEvidenceSyncHandler = (event: Event) => {
-          const link = (event as CustomEvent<PhoneEvidenceChatLink>).detail;
-          setCharacters(previous => previous.map(character => {
-              const next = applyPhoneEvidenceChatLink(character, link);
-              if (next !== character) markAmsgStateDirty({ char: next, userProfile: userProfileRef.current, groups: groupsRef.current, realtimeConfig: realtimeConfigRef.current });
-              return next;
-          }));
-          setLastMsgTimestamp(Date.now());
-      };
-      window.addEventListener(PHONE_EVIDENCE_SYNCED, phoneEvidenceSyncHandler);
-      // 人格模拟的云端剧本在 React 外落了库：只把这条 simLog 并回内存（按 id 去重），其余字段保留内存值。
-      // 再存一次，以免落地读库与前台整份写回交错时，库里那条被旧内存盖掉。
-      const personaSimLogLandedHandler = (event: Event) => {
-          const { charId, log } = ((event as CustomEvent).detail || {}) as Partial<PersonaSimLogLandedDetail>;
-          if (!charId || !log) return;
-          setCharacters(previous => previous.map(character => {
-              if (character.id !== charId) return character;
-              const phoneState = mergePersonaSimLogs(character.phoneState, [log]);
-              if (phoneState === character.phoneState) return character;
-              const next = { ...character, phoneState };
-              DB.saveCharacter(next).then(() => {
-                  markAmsgStateDirty({ char: next, userProfile: userProfileRef.current, groups: groupsRef.current, realtimeConfig: realtimeConfigRef.current });
-              }).catch(error => console.warn('[PersonaSim] cloud log sync save failed', error));
-              return next;
-          }));
-      };
-      window.addEventListener(PERSONA_SIM_LOG_LANDED, personaSimLogLandedHandler);
       window.addEventListener('amsg2-tasks-adopted', tasksAdoptedHandler);
       window.addEventListener(SAR_MODULE_RUNTIME_CHANGED_EVENT, sarModuleRuntimeChangedHandler);
       const linkedArchiveDeletedHandler = (event: Event) => {
@@ -3004,9 +2962,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       };
       window.addEventListener(VR_BOOKMARKS_UPDATED, vrBookmarksUpdatedHandler);
       return () => {
-          window.removeEventListener(PHONE_GENERATION_COMMITTED, phoneGenerationHandler);
-          window.removeEventListener(PHONE_EVIDENCE_SYNCED, phoneEvidenceSyncHandler);
-          window.removeEventListener(PERSONA_SIM_LOG_LANDED, personaSimLogLandedHandler);
           window.removeEventListener('amsg2-tasks-adopted', tasksAdoptedHandler);
           window.removeEventListener(SAR_MODULE_RUNTIME_CHANGED_EVENT, sarModuleRuntimeChangedHandler);
           window.removeEventListener(LINKED_ARCHIVE_DELETED, linkedArchiveDeletedHandler);
@@ -4494,7 +4449,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               version: 3,
               ...buildBackupChannelMeta(),
               apiConfig: (mode === 'text_only' || mode === 'full') ? apiConfig : undefined,
-              checkPhoneApi: (mode === 'text_only' || mode === 'full') ? getCheckPhoneApi() : undefined,
               apiPresets: (mode === 'text_only' || mode === 'full') ? apiPresets : undefined,
               availableModels: (mode === 'text_only' || mode === 'full') ? availableModels : undefined,
               realtimeConfig: (mode === 'text_only' || mode === 'full') ? storedRealtimeConfig : undefined,
@@ -5467,7 +5421,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               await updateTheme(data.theme);
           }
           if (data.apiConfig) updateApiConfig(data.apiConfig);
-          if (data.checkPhoneApi !== undefined) setCheckPhoneApi(data.checkPhoneApi ?? null);
           if (data.availableModels) saveModels(data.availableModels);
           if (data.apiPresets) savePresets(data.apiPresets);
           if (data.realtimeConfig) updateRealtimeConfig(data.realtimeConfig); // 恢复实时感知配置

@@ -34,7 +34,6 @@ import ChatDaysWidget from './widgets/ChatDaysWidget';
 import UnreadSummaryWidget from './widgets/UnreadSummaryWidget';
 import LastCallWidget from './widgets/LastCallWidget';
 import GroupLatestWidget from './widgets/GroupLatestWidget';
-import PhoneSnoopWidget from './widgets/PhoneSnoopWidget';
 import UserCardWidget from './widgets/UserCardWidget';
 import SongLatestWidget from './widgets/SongLatestWidget';
 import VRRecentWidget from './widgets/VRRecentWidget';
@@ -80,7 +79,6 @@ const LAUNCHER_WIDGET_COMPONENTS: Readonly<Record<string, LauncherWidgetComponen
     unreadSummary: UnreadSummaryWidget,
     lastCall: LastCallWidget,
     groupLatest: GroupLatestWidget,
-    phoneSnoop: PhoneSnoopWidget,
     userCard: UserCardWidget,
     songLatest: SongLatestWidget,
     vrRecent: VRRecentWidget,

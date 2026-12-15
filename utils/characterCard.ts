@@ -14,7 +14,7 @@ import { CharacterProfile } from '../types';
  *  1) 凭据：任何内嵌 API key 的配置对象，整体剔除（emotion buff / 向量 / 主动消息副 API）。
  *  2) 美化：主题、白框 CSS、气泡、背景、提示音、思考链样式——接收方用自己的。
  *  3) 语言：各处语音语言 / 开关偏好——接收方的本地偏好，不该被卡覆盖。
- *  4) 运行时状态：buff、宫殿注入、见面/小屋存档、查手机数据等发卡人当下状态残留。
+ *  4) 运行时状态：buff、宫殿注入、小屋存档等发卡人当下状态残留。
  */
 export const CARD_STRIPPED_FIELDS = [
   'userPersona',
@@ -65,7 +65,6 @@ export const CARD_STRIPPED_FIELDS = [
   'companionAvatar',
   'savedRoomState',
   'lastRoomDate',
-  'phoneState',
   'dreamLogs',
   'specialMomentRecords',
   'vrState',

@@ -106,7 +106,7 @@ export const cloudGenHandler: FireKindHandler = {
     if (typeof ctx.storeAttachment !== 'function' || typeof ctx.emitResult !== 'function') {
       throw new Error('CLOUD_GEN_UNSUPPORTED: 这台 Worker 没有附件或结果箱，请更新 Worker');
     }
-    // 结果一律走附件：人格模拟一份就超过推送上限，只留一条路，不按大小分支。
+    // 结果一律走附件：日程一份就超过推送上限，只留一条路，不按大小分支。
     const attachment = await ctx.storeAttachment(
       JSON.stringify({ v: 1, content, reasoning, finishReason }),
       { owner: { type: 'character', id: job.charId }, kind: CLOUD_GEN_KIND },

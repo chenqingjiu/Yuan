@@ -1451,7 +1451,6 @@ var ALL_CREDENTIAL_PURPOSES = [
   "emotion",
   "memory",
   "gen-schedule",
-  "gen-persona-sim",
   "gen-dream"
 ];
 var CHAR_CRED_ID_PATTERN = new RegExp(`^char:(.+)/(${ALL_CREDENTIAL_PURPOSES.join("|")})$`);
@@ -1749,7 +1748,7 @@ var CLOUD_GEN_TTL_DAYS = 3;
 var cloudGenJobKey = (jobId) => `gen:${jobId}`;
 var CLOUD_GEN_PURPOSE_META_KEY = "amsgCloudGenPurpose";
 var CLOUD_GEN_TOTAL_TIMEOUT_MS = 6e5;
-var CLOUD_GEN_PURPOSES = ["schedule", "persona-sim", "dream"];
+var CLOUD_GEN_PURPOSES = ["schedule", "dream"];
 var isCloudGenPurpose = (value) => typeof value === "string" && CLOUD_GEN_PURPOSES.includes(value);
 var cloudGenSerializeKey = (charId, purpose) => `${charId}#${CLOUD_GEN_KIND}#${purpose}`;
 var isRole = (value) => value === "system" || value === "user" || value === "assistant";
@@ -17218,8 +17217,6 @@ var WORLDBOOK_SCENE_CATEGORIES = [
     subs: [
       { id: "apps.trpg", label: "\u8DD1\u56E2" },
       { id: "apps.spark", label: "Spark" },
-      { id: "apps.checkPhone", label: "\u67E5\u624B\u673A" },
-      { id: "apps.personaSim", label: "\u4EBA\u683C\u6A21\u62DF" },
       { id: "apps.dream", label: "\u68A6\u5883" },
       { id: "apps.schedule", label: "\u65E5\u7A0B" },
       { id: "apps.scheduleTheater", label: "\u65E5\u7A0B\u5C0F\u5267\u573A" },
@@ -23998,7 +23995,7 @@ var src_default = {
           // instant 任务（即时对话、后台任务都是）。报的同样是这份代码有没有，不是版本号。
           instantBackground: true,
           // 这份代码认不认识代跑任务（amsgKind: 'cloud-gen'，见 cloudGenFire.ts）。前端据此决定
-          // 日程、人格模拟、梦境能不能交云端生成；报的是这份代码有没有，不是版本号。
+          // 日程、梦境能不能交云端生成；报的是这份代码有没有，不是版本号。
           cloudGen: true,
           thirdPartyPush: true,
           diagnosticReproduction: 1,

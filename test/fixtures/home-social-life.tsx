@@ -13,7 +13,7 @@ localStorage.setItem('sully-home3d-quality-tip-v1','seen');
 const catalog=await fetch('/room3d/catalog.json').then(r=>r.json()),home=createHome(catalog);home.rooms[0].items=[];furnishShowroom(home.rooms[0],'living',catalog);home.autonomy=true;
 const ids=['qa-social-owner','qa-social-b','qa-social-c'],names=['小栗','小蓝','小桃'],visitMode=new URLSearchParams(location.search).has('visit');
 home.socialMemberIds=visitMode?['user']:['user',ids[1],ids[2]];
-const chars=ids.map((id,i)=>({id,name:names[i],avatar:'',description:'',memories:[],systemPrompt:names[i]+'自己的秘密是：'+['栗子糖','蓝色风铃','桃子汽水'][i],home3D:structuredClone(home),chibiStudio:{home3D:{state:testCharacter.state}},phoneState:{contacts:ids.filter(other=>other!==id).map(other=>({id:'contact-'+other,kind:'real',linkedCharId:other,name:names[ids.indexOf(other)],status:'friend',affinity:70}))}} as any));
+const chars=ids.map((id,i)=>({id,name:names[i],avatar:'',description:'',memories:[],systemPrompt:names[i]+'自己的秘密是：'+['栗子糖','蓝色风铃','桃子汽水'][i],home3D:structuredClone(home),chibiStudio:{home3D:{state:testCharacter.state}}} as any));
 for(const char of chars)await DB.saveCharacter(char);
 const nativeFetch=window.fetch.bind(window),requests:any[]=[];let failOnce=false;
 window.fetch=async(input,init)=>{const url=typeof input==='string'?input:input instanceof URL?input.href:input.url;if(!url.startsWith('/__social-qa__/'))return nativeFetch(input,init);

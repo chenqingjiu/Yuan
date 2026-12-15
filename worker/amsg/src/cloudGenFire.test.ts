@@ -201,9 +201,9 @@ describe('代跑的调度配置', () => {
   const env = { AMSG_MASTER_KEY: 'a'.repeat(64) } as any;
   const meta = (purpose: string) => ({ charId: CHAR_ID, [AMSG_TASK_KIND_KEY]: CLOUD_GEN_KIND, [CLOUD_GEN_PURPOSE_META_KEY]: purpose });
 
-  it('分组键带上用途：人格模拟挡不住同一角色的日程', () => {
+  it('分组键带上用途：梦境挡不住同一角色的日程', () => {
     expect(amsgSerializeKey({ metadata: meta('schedule') })).toBe(`${CHAR_ID}#cloud-gen#schedule`);
-    expect(amsgSerializeKey({ metadata: meta('persona-sim') })).toBe(`${CHAR_ID}#cloud-gen#persona-sim`);
+    expect(amsgSerializeKey({ metadata: meta('dream') })).toBe(`${CHAR_ID}#cloud-gen#dream`);
   });
 
   it('不做生成重试', () => {

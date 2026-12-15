@@ -10,11 +10,10 @@ const [a,b,c]=chars;const now=()=>Date.now();
 const input=(extra:Record<string,unknown>={})=>({guestId:a.id,hostId:b.id,startsAt:now()+60000,endsAt:now()+3600000,purpose:'坐一会儿',...extra});
 beforeEach(async()=>{await DB.saveAsset(HOME_VISITS_KEY,JSON.stringify({version:1,visits:[]}));for(const char of chars)await DB.saveCharacter(char);});
 afterEach(()=>vi.restoreAllMocks());
-it('resolves real contacts by ID, keeps one-way affinity and honors either-side blocks',()=>{
- const first={...a,phoneState:{contacts:[{kind:'npc',name:b.name,status:'friend',affinity:99},{kind:'real',linkedCharId:b.id,status:'friend',affinity:75}]}} as any;
- expect(homeRelation(a,b.id).known).toBe(false);expect(homeSocialPair(first,b).forward.affinity).toBe(75);expect(homeSocialPair(first,b).backward.known).toBe(false);
- const second={...b,phoneState:{contacts:[{kind:'real',linkedCharId:a.id,status:'blocked',affinity:90}]}} as any;
- expect(homeSocialPair(first,second).approach).toBe(0);expect(JSON.stringify(homeSocialRelationPrompt(first,[{id:b.id,name:b.name}]))).not.toContain('blocked');
+it('keeps visits open to every character after contacts were removed',()=>{
+ expect(homeRelation(a,b.id)).toEqual({known:false,blocked:false,affinity:0});
+ expect(homeSocialPair(a,b).approach).toBe(0.15);
+ expect(JSON.stringify(homeSocialRelationPrompt(a,[{id:b.id,name:b.name}]))).toContain('尚无明确熟人关系');
 });
 it('is idempotent and serializes competing overlapping requests',async()=>{
  const data=input();const pair=await Promise.all([requestHomeVisit(data),requestHomeVisit(data)]);expect(pair[0].id).toBe(pair[1].id);
@@ -33,9 +32,6 @@ it('leases a live arrival to one scene, recovers from expiry, and releases on ex
  const v=await requestHomeVisit(input({startsAt:now()-1}));await reconcileHomeVisits();expect(await claimHomeVisit(v.id,'tab-a')).toBe(true);expect(await claimHomeVisit(v.id,'tab-b',true)).toBe(false);
  expect(presentHomeVisit(await readHomeVisits(),a.id)).toBeUndefined();expect(await claimHomeVisit(v.id,'tab-a',true)).toBe(true);expect(presentHomeVisit(await readHomeVisits(),a.id)?.id).toBe(v.id);
  expect(presentHomeVisit(await readHomeVisits(),a.id,now()+16000)).toBeUndefined();await releaseHomeVisit(v.id,'tab-b');expect(presentHomeVisit(await readHomeVisits(),a.id)).toBeTruthy();await releaseHomeVisit(v.id,'tab-a');expect(presentHomeVisit(await readHomeVisits(),a.id)).toBeUndefined();
-});
-it('cancels blocked pairs and invalidates stale approval commands',async()=>{
- const v=await requestHomeVisit(input());await DB.saveCharacter({...b,phoneState:{contacts:[{id:'x',kind:'real',linkedCharId:a.id,status:'blocked',affinity:0}]}} as any);expect((await reconcileHomeVisits())[0].status).toBe('cancelled');expect(await decideHomeVisit(b.id,v.id,true)).toBe(false);
 });
 it('reclaims an expired lease without declaring arrival before the avatar loads',async()=>{
  const v=await requestHomeVisit(input({startsAt:now()-1}));await reconcileHomeVisits();await claimHomeVisit(v.id,'old-tab',true);

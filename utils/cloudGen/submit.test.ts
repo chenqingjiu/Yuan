@@ -110,7 +110,7 @@ describe('门的顺序', () => {
   });
 
   it('另一个功能在飞不挡这个功能', async () => {
-    putCloudGenJob(running({ purpose: 'persona-sim' }));
+    putCloudGenJob(running({ purpose: 'dream' }));
     expect((await trySubmitCloudGeneration(input())).route).toBe('cloud');
   });
 
@@ -208,7 +208,7 @@ describe('埋点只报写死的枚举', () => {
     expect(buildCloudGenAnalytics('schedule', 'local', 'feature-off')).toBeNull();
     expect(buildCloudGenAnalytics('schedule', 'local', 'no-credentials')).toBeNull();
     expect(buildCloudGenAnalytics('dream', 'local', 'kick-failed')).toEqual({ 功能: '梦境', 结果: '转本机', 原因: '没能开跑' });
-    expect(buildCloudGenAnalytics('persona-sim', 'landed')).toEqual({ 功能: '人格模拟', 结果: '已落地', 云端用时: '未知' });
+    expect(buildCloudGenAnalytics('dream', 'landed')).toEqual({ 功能: '梦境', 结果: '已落地', 云端用时: '未知' });
   });
 
   it('用时分档的边界', () => {
@@ -259,8 +259,8 @@ describe('埋点只报写死的枚举', () => {
       { code: 'constructor', message: poison },
       { code: 'generation-failed', message: poison },
     ]) {
-      const data = buildCloudGenAnalytics('persona-sim', 'failed', { error, discardReason: poison as any, leftPage: false });
-      expect(data).toEqual({ 功能: '人格模拟', 结果: '失败', 云端用时: '未知', 期间离开过: '否', 原因: '其他' });
+      const data = buildCloudGenAnalytics('dream', 'failed', { error, discardReason: poison as any, leftPage: false });
+      expect(data).toEqual({ 功能: '梦境', 结果: '失败', 云端用时: '未知', 期间离开过: '否', 原因: '其他' });
     }
     expect(buildCloudGenAnalytics('dream', 'discarded', { discardReason: poison as any })).toEqual({ 功能: '梦境', 结果: '已丢弃', 云端用时: '未知' });
   });

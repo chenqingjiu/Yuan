@@ -36,17 +36,17 @@ describe('localStorage IndexedDB 镜像 (lsMirror)', () => {
     });
 
     it('removeItem 语义：新快照不再含已删除的键，回填不会复活它', async () => {
-        localStorage.setItem('check_phone_api', '{"baseUrl":"https://private"}');
+        localStorage.setItem('os_realtime_config', '{"enabled":true}');
         localStorage.setItem('os_theme', '{"hue":9}');
         await snapshotLocalStorageMirror();
 
-        localStorage.removeItem('check_phone_api'); // 用户点了「恢复使用全局 API」
+        localStorage.removeItem('os_realtime_config'); // 用户关掉了实时感知
         await snapshotLocalStorageMirror();          // 页面隐藏/定时快照跟进
 
         localStorage.clear();
         const restored = await healLocalStorageMirror();
         expect(restored).toEqual(['os_theme']);
-        expect(localStorage.getItem('check_phone_api')).toBeNull();
+        expect(localStorage.getItem('os_realtime_config')).toBeNull();
     });
 
     it('localStorage 全空时不写快照（不拿空覆盖有效镜像）', async () => {

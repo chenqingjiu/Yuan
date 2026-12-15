@@ -9,7 +9,7 @@ import { shellHandlesSafeArea, SELF_SAFE_AREA_APPS } from './safeAreaApps';
 const SELF_HANDLED: AppID[] = [
     AppID.Launcher, AppID.VRWorld, AppID.Chat, AppID.GroupChat, AppID.Social,
     AppID.Settings, AppID.Character, AppID.ThemeMaker, AppID.Appearance, AppID.Gallery,
-    AppID.User, AppID.Journal, AppID.Schedule, AppID.Room, AppID.CheckPhone,
+    AppID.User, AppID.Journal, AppID.Schedule, AppID.Room,
     AppID.FAQ, AppID.Game, AppID.Worldbook, AppID.Bank,
     AppID.XhsStock, AppID.XhsFreeRoam, AppID.Songwriting, AppID.Music,
     AppID.Call, AppID.VoiceDesigner, AppID.MemoryPalace,
@@ -35,8 +35,8 @@ describe('shellHandlesSafeArea', () => {
     // 以后真有弹窗要用，把那个文件挪到按行断言，别直接删守卫。
     const CHROME_TOP_SOURCES = [
         'SocialApp', 'XhsStockApp', 'XhsFreeRoamApp', 'music/MusicUI', 'MusicApp',
-        'SongwritingApp', 'WorldbookApp', 'GameApp', 'VoiceDesignerApp', 'PersonaSim',
-        'CheckPhone', 'Gallery', 'Settings', 'JournalApp',
+        'SongwritingApp', 'WorldbookApp', 'GameApp', 'VoiceDesignerApp',
+        'Gallery', 'Settings', 'JournalApp',
         'UserApp', 'CharCreatorDevApp', 'BankApp', 'CallApp', 'HotNewsApp',
         'MemoryPalaceApp', 'FAQApp', 'Character', 'ScheduleApp', 'Appearance',
         'pixelHome/PixelHomeView', 'pixelHome/MemoryDiveMode',
@@ -52,10 +52,5 @@ describe('shellHandlesSafeArea', () => {
     it('小屋只剩侧边抽屉用 --safe-top，梦境剧场退出键不再用裸 env', () => {
         expect(readApp('RoomApp').match(/var\(--safe-top/g)).toHaveLength(1);
         expect(readApp('DreamTheater')).not.toMatch(/env\(safe-area-inset-top,/);
-    });
-
-    it('查手机不再自己画时间电量的假状态栏', () => {
-        const source = readApp('CheckPhone');
-        expect(source).not.toMatch(/const clock = new Date\(\)\.toLocaleTimeString/);
     });
 });

@@ -13,7 +13,6 @@ export enum AppID {
   Journal = 'journal',
   Schedule = 'schedule',
   Room = 'room',
-  CheckPhone = 'check_phone',
   Social = 'social',
   FAQ = 'faq',
   Game = 'game',
@@ -562,7 +561,7 @@ export interface ActiveMsg2GlobalConfig {
   instantChatEnabled?: boolean;
   /**
    * 云端生成（本机拼、云端代跑）按功能的两个开关。缺省时：「云端生成」都开；
-   * 「完成时通知」人格模拟和梦境开、日程关。取值统一走 utils/cloudGen/settings.ts。
+   * 「完成时通知」日程关、梦境开。取值统一走 utils/cloudGen/settings.ts。
    */
   cloudGen?: Partial<Record<import('./utils/amsgCloudGenJob').CloudGenPurpose, { enabled?: boolean; notify?: boolean }>>;
   /**
@@ -1075,178 +1074,9 @@ export interface ChatTheme {
     customCss?: string;
 }
 
-export interface PhoneCustomApp {
-    id: string;
-    name: string;
-    icon: string;
-    color: string;
-    prompt: string;
-    layout?: 'generic' | 'shop' | 'feed' | 'forum' | 'novel'; // 参考样板 UI 风格，默认 generic
-}
-
-export interface PhoneEvidence {
-    id: string;
-    type: 'chat' | 'order' | 'social' | 'delivery' | string;
-    title: string;
-    detail: string;
-    timestamp: number;
-    systemMessageId?: number;
-    value?: string;
-    /** 人际关系系统：本条记录归属的联系人（phoneState.contacts 里的 id） */
-    contactId?: string;
-}
-
-/**
- * 人际关系系统 · 联系人。
- * 角色（机主）通讯录里的一个人，可能是神经链接里真实存在的角色（real），
- * 也可能是纯按人设虚构的路人（npc）。
- */
-/** 聊天话题盒的一条总结记忆（某一侧第一人称、带主观色彩，由一段原文浓缩而来；可编辑/删除） */
-export interface ConvTopic {
-    id: string;
-    text: string;
-    createdAt: number;
-    /** 这条记忆浓缩了多少条原文（信息用） */
-    span?: number;
-}
-
-export interface PhoneContact {
-    id: string;
-    name: string;
-    /** 身份/关系标签，如「辅导员」「中间人」 */
-    identity?: string;
-    /** identity 是否由用户手动确认；确认后自动扫描不得覆盖（即使用户选择留空） */
-    identityManual?: boolean;
-    /** 机主对此人的备注（用户/机主手写的「已确立事实」，对话里当真遵守，不被自动覆盖） */
-    note?: string;
-    /**
-     * 机主通过相处「逐渐了解到」的关于此人的认识——由对话里 [[了解:…]] 累积而来。
-     * 注意：这是机主的「印象/判断」，来源是对方在聊天里自己说的，**未必属实**（对方可能在编）。
-     * 与 note（事实）分开存、分开注入。
-     */
-    learned?: string;
-    /**
-     * 聊天话题盒：这一侧（第一人称、带主观色彩）对这段对话的**总结记忆**。
-     * 每聊满 100 条触发一次总结、追加一条；用作聊天上下文（原文从上下文里隐藏，但仍存 record.detail 供用户查看）。
-     * 可长按删除/修改。
-     */
-    topicBox?: ConvTopic[];
-    /** 已被总结归档的原文条数（水位线）：record.detail 里这之前的内容不再进上下文，只进话题盒 */
-    archivedThru?: number;
-    avatar?: string;
-    /** 真假甄别结果：real=神经链接里真有这人；npc=纯虚构 */
-    kind: 'real' | 'npc';
-    /** kind==='real' 时绑定的真实角色 id（指向 characters 里的某个角色） */
-    linkedCharId?: string;
-    /** 机主对此人的好感度，-100..100（负=厌恶，可触发自动删友；正=亲近） */
-    affinity: number;
-    /** 关系状态 */
-    status: 'friend' | 'pending' | 'blocked' | 'deleted';
-    lastInteraction?: number;
-    createdAt: number;
-}
-
-/**
- * 智能体 App · AI 服务种类。机主（被查手机的角色）自己也在玩 AI：
- * - assistant：工具型 AI 助手（豆包/通义/ChatGPT 那种），问实用 & 尴尬问题。
- * - claude：树洞型深度对话 AI（Claude 那种），说当面不会说的真心话。
- * - tavern：酒馆 / SillyTavern 式 AI 角色扮演，自己捏卡跟 AI 对戏。
- */
-export type AiServiceKind = 'assistant' | 'claude' | 'tavern';
-
-/** 智能体 App · 一段机主与 AI 的会话（被偷看到的记录） */
-export interface AiSession {
-    id: string;
-    service: AiServiceKind;
-    /** 服务/对象名：助手名(豆包) / 树洞名(Claude) / 酒馆卡片名 */
-    serviceName: string;
-    /** 会话标题（在聊什么） */
-    title: string;
-    /**
-     * 对话脚本，「我:/对方:」逐行（走 parseTranscript 无损解析）。
-     * assistant/claude：我=机主，对方=AI。
-     * tavern：我=机主(玩家)，对方=AI 扮演的卡片角色。
-     */
-    transcript: string;
-    /** tavern：关联的角色卡 id */
-    cardId?: string;
-    /** 长会话自动总结出的「前情提要」（参考 TRPG：超 100 条触发，把旧剧情压成小说梗概） */
-    summaries?: { id: string; content: string; createdAt: number }[];
-    /** 被折叠归档的旧原文（不删除，UI 可展开回看；总结后从 transcript 移到这里） */
-    archived?: string;
-    updatedAt: number;
-}
-
-/** 智能体 App · 机主在酒馆里建的角色卡 */
-export interface TavernCard {
-    id: string;
-    name: string;
-    /** 卡类型：character=单个角色卡；world=大型世界卡（跑团/修仙/西幻等） */
-    kind?: 'character' | 'world';
-    /** 角色人设 / 世界设定 */
-    persona: string;
-    /** 剧情背景 / 初始场景（酒馆的 scenario） */
-    scenario?: string;
-    emoji: string;
-    /** 是否照着用户（查手机的人）捏的——最偷窥感的一项 */
-    basedOnUser?: boolean;
-    /** 这张卡照着谁捏的（现实里 TA 在意的某个人的名字）：可能是用户，也可能是 TA 人设/羁绊里更深的某个人 */
-    basedOn?: string;
-    createdAt: number;
-}
-
-// 「人格模拟」演出运行时脚本模型（生成后驱动播放，也用于生活记录重播）
-export type SimBeatKind = 'lock' | 'thought' | 'notification' | 'app' | 'flashback' | 'end';
-export interface SimBeat {
-    time?: string;
-    kind: SimBeatKind;
-    monologue?: string;
-    pace?: 1 | 2 | 3;
-    vibe?: 'calm' | 'chaotic' | 'happy' | 'anxious' | 'numb' | 'tender';
-    notif?: { app: string; title: string; body: string; tone?: 'push' | 'sms' | 'system' | 'flashback' };
-    app?: {
-        name: string;
-        view: 'chat' | 'search' | 'photo' | 'music' | 'notes' | 'browser' | 'weather' | 'compose' | 'generic';
-        chat?: { name: string; lines: { me: boolean; text: string }[] };
-        search?: { engine?: string; queries: { q: string; deleted?: boolean }[] };
-        photo?: { caption?: string; date?: string; tint?: string };
-        music?: { song: string; artist: string; state?: string };
-        notes?: { title?: string; items: string[] };
-        browser?: { tabs: string[] };
-        weather?: { city: string; temp: number; desc: string };
-        compose?: { to?: string; drafts: string[]; sent?: string | null };
-        text?: string;
-    };
-    flashback?: { label?: string; caption?: string; date?: string; tint?: string };
-}
-export interface SimScript {
-    title: string;
-    ending?: string;
-    beats: SimBeat[];
-    summary: string;
-    buff?: { name?: string; label: string; emoji?: string; color?: string; intensity?: 1 | 2 | 3; description?: string };
-}
-
-// 「人格模拟」生成后写入「生活记录」的剧本与播放进度（角色不记得，仅作为用户的体验档案）
-export interface PhoneSimLog {
-    id: string;
-    mode: 'daily' | 'event';
-    theme: string;        // 体验内容（如「平凡的周二」）
-    title: string;        // 演出标题
-    summary: string;      // 收尾留白文字
-    ending?: string;      // 多结局版本标签
-    beatsCount: number;
-    buff?: { label: string; emoji?: string; color?: string };
-    memoryText?: string;  // 演出可读梗概，作为回忆发给角色时用（让角色真的"知道"发生了什么）
-    timestamp: number;
-    script?: SimScript;   // 完整脚本快照——存在则「生活记录」可原样重播（旧记录没有，仅可发送）
-    playback?: { beatIndex: number; status: 'ready' | 'playing' | 'completed' };
-    completedAt?: number; // 首次播到结尾的时间；重播不再应用情绪效果。无 playback 的旧记录视为已完成。
-}
-
 // ============================================================
 //  梦境演出系统 (Dream Theater) — 偷看一场角色已经忘记的梦。
-//  与「人格模拟」演出不同：梦不写实、不连贯、允许中度幻觉与矛盾，
+//  梦不写实、不连贯、允许中度幻觉与矛盾，
 //  以拼贴诗 / 电影字幕 / 碎片记忆的方式呈现，留白与沉默本身就是演出。
 // ============================================================
 export type DreamArchetype =
@@ -2687,20 +2517,6 @@ export interface CharacterProfile {
   lastRoomDate?: string;
   savedRoomState?: RoomGeneratedState;
 
-  phoneState?: {
-      records: PhoneEvidence[];
-      customApps?: PhoneCustomApp[];
-      simLogs?: PhoneSimLog[]; // 「生活记录」：人格模拟演出留存
-      chatReadAt?: number;     // 上次打开 Messages 的时间戳，用于计算未读
-      sendToChat?: boolean;    // 查手机生成的内容是否同步到私聊（默认 true）
-      contacts?: PhoneContact[]; // 人际关系系统：机主的通讯录
-      allowFictionalContacts?: boolean; // 是否允许生成虚构 NPC 联系人；false=只与神经链接里的真实角色来往（默认 true）
-      aiAgent?: {                 // 智能体 App：偷看到的「AI 也在玩 AI」记录
-          sessions: AiSession[];
-          cards?: TavernCard[];  // 酒馆里建的角色卡
-      };
-  };
-
   // 「梦的残页」：在小屋里偷看到的梦境演出留存（角色不记得，仅供用户回看）
   dreamLogs?: DreamLog[];
 
@@ -3090,7 +2906,7 @@ export interface DiaryEntry {
 }
 
 // ─── 生活记录（档案 App「生活记录」：生理期 / 药盒 / 记账 / 锻炼）───
-// 注意：内部标识用 LifeRecord，避开 PersonaSim 已占用的「生活记录 simLogs」概念。
+// 注意：内部标识用 LifeRecord，避开旧的「生活记录」概念（历史兼容）。
 // 记账模块不独立存储——直接读写 BankApp 的 bank_transactions；角色代记的支出
 // 会额外落一条 module='expense' 的 LifeRecord（带 bankTxId）以支撑卡片确认/否决回滚。
 
@@ -3422,7 +3238,7 @@ export interface GameSession {
     lastPlayedAt: number;
 }
 
-export type MessageType = 'contract_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'video' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'sim_card' | 'phone_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'fanwai_card' | 'location_card' | 'game_replay' | 'letter_card' | 'letter_reply_card';
+export type MessageType = 'contract_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'video' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'fanwai_card' | 'location_card' | 'game_replay' | 'letter_card' | 'letter_reply_card';
 
 export interface Message {
     id: number;
@@ -3481,8 +3297,6 @@ export interface FullBackupData {
     localState?: Record<string, string>;
     theme?: OSTheme;
     apiConfig?: APIConfig;
-    /** 查手机 App 独立 API；null/缺省时跟随聊天默认。 */
-    checkPhoneApi?: APIConfig | null;
     pushVapid?: { vapidPublicKey: string; vapidPrivateKey: string; vapidEmail?: string; updatedAt?: number; };
     /**
      * 主动消息 2.0 的全局配置：Worker 地址、共享密钥、一键部署生成的 AMSG_MASTER_KEY、
@@ -3992,111 +3806,6 @@ export interface RecentLetterContext {
 // =====================================================================
 // --- VR WORLD ("彼方") TYPES ---
 // 角色自主登入的虚拟世界。定时器驱动每个角色独立调用一次 LLM，在某个房间
-
-// ===== 反查手机（Reverse Check Phone）TYPES =====
-// 「查手机」的反向：角色接管并查看用户的真实 SullyOS（真实界面自动操作）。
-// 覆盖：反查记录、权限、替回消息标记、总结卡片标记、接管状态。
-
-/** 反查中查看的具体内容明细（用于记录 + 总结卡片，防幻觉依据） */
-export interface ReverseCheckItem {
-    /** 查看了什么 App（AppID 字符串） */
-    appId: string;
-    /** App 中文名 */
-    appName: string;
-    /** 在该 App 里具体看了什么（如：和「小柴」的聊天记录、某张相册图片、朋友圈） */
-    detail?: string;
-    /** 查看开始时间戳 */
-    startedAt: number;
-    /** 查看结束时间戳 */
-    endedAt?: number;
-    /** 角色"知道了什么"（从真实查看内容提炼，用于记忆，不带入未查看内容） */
-    learned?: string;
-}
-
-/** 单条反查记录（谁/时间/查看了什么/结果） */
-export interface ReverseCheckLog {
-    id: string;
-    /** 发起反查的角色 id */
-    charId: string;
-    /** 角色名（冗余存储，便于展示） */
-    charName: string;
-    /** 反查发生时间戳 */
-    timestamp: number;
-    /** 结果：同意查看 / 被拒绝（未查看）/ 接管中被打断 */
-    result: 'viewed' | 'rejected' | 'interrupted';
-    /** 查看明细（result==='viewed' 时有效） */
-    items?: ReverseCheckItem[];
-    /** 角色被拒绝时的请求语（result==='rejected' 时记录） */
-    rejectRequest?: string;
-}
-
-/** 反查权限（每个 App 一个开关；设置永远禁止） */
-export interface ReversePermission {
-    appId: string;
-    appName: string;
-    /** 是否允许角色查看该 App（默认 true） */
-    allowed: boolean;
-    /** 是否永久禁止（设置 App = true，不可开启） */
-    hardBlocked?: boolean;
-}
-
-/** 反查权限设置（appId -> 是否允许；存 localStorage 单份，简单一致） */
-export type ReversePermissionState = Record<string, boolean>;
-
-/** 反查替回消息的 metadata 标记（挂在 Message.metadata.source 上） */
-export interface ReverseReplyMeta {
-    /** 固定标记，用于区分"真实用户消息 vs 角色替回" */
-    source: 'reverse_reply';
-    /** 替回消息的角色 id */
-    charId: string;
-    /** 替回消息的角色名 */
-    charName: string;
-    /** 替回的时间戳 */
-    timestamp: number;
-    /** 替回上下文备注（可选） */
-    note?: string;
-}
-
-/** 反查总结卡片消息的 metadata 标记 */
-export interface ReverseSummaryMeta {
-    source: 'reverse_summary';
-    charId: string;
-    charName: string;
-    timestamp: number;
-    /** 联动删除的记忆节点 id 列表 */
-    memoryNodeIds?: string[];
-    /** 可展开卡片数据（偷看手机专用卡片渲染用） */
-    phoneCard?: {
-        kind: 'reverse_summary';
-        title: string;
-        detail: string;
-        mood?: string;
-        /** 完整查看明细（角色以后能点开读到） */
-        items?: { appName: string; detail?: string; learned?: string }[];
-    };
-    /** 情绪标签（如吃醋/好奇/担心） */
-    mood?: string;
-}
-
-/** 反查倾向等级 */
-export type ReverseProclivity = 'high' | 'medium' | 'low' | 'none';
-
-/** 反查记忆节点标记（写入记忆宫殿时打 tags） */
-export const REVERSE_MEMORY_TAG = 'reverse_check';
-
-/** 接管状态（OSContext 全局持有，驱动全局接管覆盖层） */
-export interface ReverseTakeoverState {
-    /** 是否正在接管 */
-    active: boolean;
-    /** 正在接管的角色 id */
-    charId?: string;
-    /** 正在接管的角色名 */
-    charName?: string;
-    /** 是否已暂停（暂停 = 停止自动操作，交还手动） */
-    paused?: boolean;
-    /** 接管开始时间戳 */
-    startedAt?: number;
-}
 
 /** 健康数据快照（HealthPanel 手动输入 + 远程手环同步共用）。 */
 export interface HealthSnapshot {
