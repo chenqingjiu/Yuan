@@ -44,7 +44,6 @@ import VRoidBetaWarning from '../../components/call/VRoidBetaWarning';
 import Live2DActionSettings from '../../components/call/Live2DActionSettings';
 import { CALL_LIGHT_THEME_CSS } from '../../components/call/callLightTheme';
 import { CharacterGroupFilterBar } from '../../components/character/CharacterGroupFilter';
-import ObserveHUD from '../../components/date/ObserveHUD';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const readRepo = (relPath: string) => fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
@@ -664,23 +663,6 @@ describe('theme contrast & style inheritance boundaries', () => {
     expect(resolveW3cCascade(collabCss, collabThumb, ['background', 'background-color'])).toBe('var(--collab-ink)');
   });
 
-  it('switches ObserveHUD crystal card to dark value ink on light reading surfaces', async () => {
-    const observation = { state: '神情平稳，眼神柔和' };
-    const config = { enabled: true, style: 'crystal' as const };
-
-    await act(async () => {
-      root.render(React.createElement(ObserveHUD, { observation, variant: 'card', config, lightSurface: false }));
-    });
-    const darkBgValue = host.querySelector('p');
-    expect(darkBgValue?.className).toContain('text-white');
-
-    await act(async () => {
-      root.render(React.createElement(ObserveHUD, { observation, variant: 'card', config, lightSurface: true }));
-    });
-    const lightBgValue = host.querySelector('p');
-    expect(lightBgValue?.className).toContain('text-slate-800');
-    expect(lightBgValue?.className).not.toContain('text-white');
-  });
 });
 
 // 保持 CharacterProfile 类型引用未漂移

@@ -381,7 +381,6 @@ export const LAST_SKIP_REASONS = [
   'recurring-unanswered',
   'daily-limit',
   'chat-overlap',
-  'in-person',
 ] as const;
 
 export interface AmsgLastSkip {
@@ -401,7 +400,6 @@ export interface AmsgLastSkip {
    * recurring-unanswered  重复的任务到点时，用户已经连续几次没回它了（回话后恢复）
    * daily-limit           今天主动发的次数已到用户设的每日上限
    * chat-overlap          写到一半用户开口聊上了，这句没看到新对话，推送前拦下
-   * in-person             到点时用户正在和这个角色见面，人就在面前，不发手机消息
    */
   reason: (typeof LAST_SKIP_REASONS)[number];
   skippedAt: number;
@@ -470,8 +468,6 @@ export const describeLastSkip = (skip: AmsgLastSkip, formatTime: (ms: number) =>
       return `${when} 那次主动消息没发——今天 ta 主动找你的次数已经到了你设的每日上限，跳过的这次不会补发，明天重新计数。`;
     case 'chat-overlap':
       return `${when} 那次主动消息没发——ta 写好的时候你们正好聊上了，那句话没看到你刚说的，就没发出去。`;
-    case 'in-person':
-      return `${when} 那次主动消息没发——当时你们正在见面，人就在面前，就没再发消息；这次不会补发。`;
   }
 };
 
@@ -566,15 +562,6 @@ export const BEFORE_SPEAK_LINES: readonly string[] = [
 export const LIVE_CHAT_WINDOW_MS = 10 * 60_000;
 
 /**
- * 模板里「突然想起对方、主动来找」口吻的那两处：【1.0 风格主动消息提示】整段和【重要规则】里的
- * 一条。见面离开提醒的方向是「对方刚从见面里走开、角色在私聊里找人」，这两处跟它冲突，
- * 到点渲染时拿掉（见 renderFirePack 的 dateLeave）。模板是按角色打一份、所有任务共用的，
- * 所以只能在渲染时按任务去掉；打包和剥离共用这两个常量，存量包的原文也认得出。
- */
-export const LEGACY_PROACTIVE_HINT_HEADING = '【1.0 风格主动消息提示】';
-export const LEGACY_PROACTIVE_TONE_RULE = '- 语气更像真人突然想起对方时发来的私聊，不要像在完成任务。';
-
-/**
  * 「即时对话」这一轮要发给模型的对话消息。
  *
  * 和 template 是两条路，不混用：template 是「到点主动找人说话」的提示词，
@@ -616,7 +603,7 @@ export interface AmsgFirePack {
   /** 用户上次真实主动发消息的时间（epoch ms）；没有聊天记录时为 null。 */
   lastUserMessageAt: number | null;
   /**
-   * 离开后消息计时起点（epoch ms）：用户上次真实发言，或最近一条线下见面 / 实时通话记录
+   * 离开后消息计时起点（epoch ms）：用户上次真实发言，或最近一条实时通话记录
    * （见 utils/awayMessageCore.ts）。可选字段，不改 FIRE_PACK_VERSION，旧包缺省退回 lastUserMessageAt。
    */
   lastAwayAnchorAt?: number | null;
@@ -1145,8 +1132,6 @@ export const renderFirePack = (
     lastUserMessageAt?: number | null;
     /** 到点必发、不给角色选择不说（离开后消息）：模板里【开口之前】那段整个拿掉。 */
     mustSpeak?: boolean;
-    /** 见面离开提醒：拿掉「突然想起对方」口吻的通用提示（见 LEGACY_PROACTIVE_HINT_HEADING）。 */
-    dateLeave?: boolean;
   },
 ): string => {
   const tz: AmsgTzRef = { tzId: pack.tzId };
@@ -1162,13 +1147,6 @@ export const renderFirePack = (
 
   let out = pack.template;
   if (extras?.mustSpeak) out = out.split(`${BEFORE_SPEAK_LINES.join('\n')}\n`).join('');
-  if (extras?.dateLeave) {
-    // 1.0 提示整段到下一个空行为止（段内没有空行），连同段后那个空行一起去掉。
-    const start = out.indexOf(LEGACY_PROACTIVE_HINT_HEADING);
-    const end = start >= 0 ? out.indexOf('\n\n', start) : -1;
-    if (start >= 0 && end >= 0) out = out.slice(0, start) + out.slice(end + 2);
-    out = out.split(`${LEGACY_PROACTIVE_TONE_RULE}\n`).join('');
-  }
   out = fillSlot(out, AMSG_SLOT_CURRENT_TIME, currentTime);
   // 对方那边的钟：跟上面那行是两个主体各自的时间，文案里各自写清主语（见 buildUserClockHint）。
   out = fillSlot(out, AMSG_SLOT_USER_CLOCK, buildUserClockHint(nowMs, tz, { tzId: pack.userTzId }, pack.targetName));

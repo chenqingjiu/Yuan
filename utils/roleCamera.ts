@@ -1,5 +1,5 @@
 import type { CharacterProfile } from '../types';
-import { companionAvatarSource, getCompanionDateSprites, hasDatePortraits } from './companionAvatar';
+import { companionAvatarSource } from './companionAvatar';
 import { buildAvatarPerformancePrompt } from './avatarPerformance';
 
 export function allowedLive2DCallActions(model: Extract<NonNullable<CharacterProfile['videoAvatar']>, { format: 'live2d' }>) {
@@ -9,7 +9,7 @@ export function allowedLive2DCallActions(model: Extract<NonNullable<CharacterPro
     .sort((a, b) => score(b) - score(a));
 }
 
-export type RoleCameraChoice = 'configured' | 'date' | 'chibi' | 'model';
+export type RoleCameraChoice = 'configured' | 'chibi' | 'model';
 export type RoleCameraView = Exclude<RoleCameraChoice, 'configured'> | 'upload' | 'off' | 'avatar';
 
 export function roleChibi(char?: CharacterProfile | null) {
@@ -20,7 +20,6 @@ export function roleChibi(char?: CharacterProfile | null) {
 export function roleCameraView(char: CharacterProfile | null | undefined, choice: RoleCameraChoice, enabled: boolean): RoleCameraView {
   if (!enabled) return 'off';
   const source = choice === 'configured' ? companionAvatarSource(char) : choice;
-  if (source === 'date' && hasDatePortraits(char)) return source;
   if (source === 'model' && char?.videoAvatar) return source;
   if (source === 'chibi' && roleChibi(char)) return source;
   if (source === 'upload' && char?.companionAvatar?.imageRef) return source;
@@ -28,11 +27,6 @@ export function roleCameraView(char: CharacterProfile | null | undefined, choice
 }
 
 export function roleCameraReplyFormat(view: RoleCameraView, char?: CharacterProfile | null) {
-  if (view === 'date' && char) {
-    const sprites = getCompanionDateSprites(char);
-    const expressions = [sprites.happy && 'emotion=happy', sprites.angry && 'emotion=angry', sprites.sad && 'emotion=sad', sprites.shy && 'face=blush'].filter(Boolean);
-    if (expressions.length) return '角色画面使用见面立绘。可在台词前单独放一条 [[AVATAR: 字段]] 切换表情，字段从 emotion=neutral、' + expressions.join('、') + ' 中选一个。其余内容写可朗读台词。';
-  }
   if (view === 'model') {
     const model = char?.videoAvatar;
     const actions = model?.format === 'live2d' ? (model.actions ?? []).filter(action => action.permission === 'ai' && !action.wardrobe).slice(0, 24) : [];

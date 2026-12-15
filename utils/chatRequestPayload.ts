@@ -1,7 +1,7 @@
 import { getMemoryPalaceHighWaterMarkForContext, selectCharacterContextMessages } from './chatContextRange';
 import type { ThinkingChainSettings } from './thinkingChainPrompt';
 import { expandHomeContextHistory } from './homeContextSegments';
-import { protectPendingChatTurn } from './storyTheaterTimeline';
+import { protectPendingChatTurn } from './pendingChatTurn';
 /**
  * 聊天请求载荷统一构造器
  *

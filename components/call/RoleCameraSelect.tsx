@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
 import type { CharacterProfile } from '../../types';
-import { hasDatePortraits } from '../../utils/companionAvatar';
 import { roleCameraView, roleChibi, type RoleCameraChoice } from '../../utils/roleCamera';
 import { trackEvent } from '../../utils/analytics';
 import { CallChoice } from './CallChoice';
 
-const sourceNames = { configured: '跟随角色', date: '见面立绘', chibi: 'Chibi', model: '动态模型' } as const;
+const sourceNames = { configured: '跟随角色', chibi: 'Chibi', model: '动态模型' } as const;
 
 export function useRoleCamera(char?: CharacterProfile | null, saveVideoChoice?: (value: RoleCameraChoice) => void) {
   const [setting, setSetting] = useState<{ id?: string; choice: RoleCameraChoice; enabled: boolean }>();
@@ -30,7 +29,6 @@ export function useRoleCamera(char?: CharacterProfile | null, saveVideoChoice?: 
 export function RoleCameraSelect({ char, camera }: { char?: CharacterProfile | null; camera: ReturnType<typeof useRoleCamera> }) {
   const configured = roleCameraView(char, 'configured', true);
   const options: {value: RoleCameraChoice; label: string; disabled?: boolean}[] = [
-    { value: 'date', label: '见面立绘', disabled: !hasDatePortraits(char) },
     { value: 'chibi', label: 'Chibi 小人', disabled: !roleChibi(char) },
     { value: 'model', label: char?.videoAvatar?.format === 'vrm' ? 'VRM 模型' : 'Live2D 模型', disabled: !char?.videoAvatar },
   ];

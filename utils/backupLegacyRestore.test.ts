@@ -414,13 +414,13 @@ describe('懒加载与一次读全写出的库完全一致', () => {
         }
         const exported = await DB.exportFullData() as Record<string, any>;
         const arrayFields = Object.keys(exported).filter(key => Array.isArray(exported[key]) && exported[key].length > 0);
-        expect(arrayFields.length).toBeGreaterThanOrEqual(40);
+        expect(arrayFields.length).toBeGreaterThanOrEqual(35);
         const { bytes, manifest } = await pack(exported);
         for (const field of arrayFields) expect(manifest.stores[field].parts, field).toBeGreaterThan(1);
 
         const { eager, lazy } = await restoreBothWays(bytes);
         expect(lazy).toEqual(eager);
-        expect(Object.values(eager).filter(rows => rows.length > 0).length).toBeGreaterThanOrEqual(40);
+        expect(Object.values(eager).filter(rows => rows.length > 0).length).toBeGreaterThanOrEqual(35);
     });
 
     it('媒体补图包：只带角色媒体、图片消息和资源，贴回本机已有的记录', async () => {

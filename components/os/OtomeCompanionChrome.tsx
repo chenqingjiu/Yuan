@@ -33,13 +33,11 @@ const OtomeCompanionChrome: React.FC<OtomeCompanionChromeProps> = ({
   const rightBookmarks = [
     { key: AppID.CheckPhone, label: '心声', eyebrow: 'NOTE', Icon: Icons.CheckPhone, action: () => openApp(AppID.CheckPhone) },
     { key: 'wardrobe', label: '衣橱', eyebrow: 'LOOK', Icon: TShirt, action: openWardrobe, testId: 'companion-otome-wardrobe-button' },
-    { key: AppID.Date, label: '见面', eyebrow: 'MEET', Icon: Icons.Date, action: () => openApp(AppID.Date), testId: 'companion-otome-date-button' },
     { key: AppID.Call, label: '通话', eyebrow: 'CALL', Icon: Icons.Call, action: () => openApp(AppID.Call) },
   ];
   const bottomActions = [
     { key: 'home', label: '主页', Icon: Icons.Room, action: onHome, active: true },
     { key: AppID.Chat, label: '对话', Icon: Icons.Chat, action: () => openApp(AppID.Chat) },
-    { key: AppID.Date, label: '篇章', Icon: Icons.Date, action: () => openApp(AppID.Date) },
     { key: AppID.SpecialMoments, label: '时光', Icon: Icons.SpecialMoments, action: () => openApp(AppID.SpecialMoments) },
   ];
 

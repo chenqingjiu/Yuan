@@ -4,7 +4,6 @@ import { buildToolConfig, parseToolConfig } from './amsgToolPack';
 import { defaultRealtimeConfig, RealtimeContextManager } from './realtimeContext';
 import { buildUserHolidayBlock } from '../worker/amsg/src/realtimeWorld';
 import { ContextBuilder } from './context';
-import { DatePrompts } from './datePrompts';
 import JSZip from 'jszip';
 import { writeV2Backup, assembleV2Backup } from './backupFormat';
 
@@ -80,7 +79,7 @@ describe('用户所在地节假日', () => {
         expect(await buildUserHolidayBlock({ ...args, timeAwarenessEnabled: false })).toBe('');
         expect(await buildUserHolidayBlock({ ...args, nowMs: Date.parse('2026-09-28T04:00Z') })).toBe('');
     });
-    it('共用用户信息区包含实际用户名；关闭、普通日、见面架空模式不注入', async () => {
+    it('共用用户信息区包含实际用户名；关闭或普通日不注入', async () => {
         vi.useFakeTimers({toFake:['Date']}); vi.setSystemTime(new Date(2026, 8, 26, 12));
         localStorage.setItem('os_realtime_config', JSON.stringify({ userHolidays: china }));
         const char = { id: 'test', name: 'Sully', timeAwarenessEnabled: true } as any;
@@ -90,10 +89,6 @@ describe('用户所在地节假日', () => {
         expect(expected).toContain('小桃所在地');
         expect(prompt.indexOf(expected)).toBeGreaterThan(prompt.indexOf('### 互动对象 (User)'));
         expect(prompt.split(expected)).toHaveLength(2);
-        const dateInput = { char, userProfile: user, allMsgs: [], emojis: [] };
-        expect(JSON.stringify((await DatePrompts.buildPeekPayload(dateInput)).messages)).toContain(expected);
-        expect(JSON.stringify((await DatePrompts.buildSessionPayload({ ...dateInput, userText: '在吗', variant: 'send' })).messages)).toContain(expected);
-        expect(JSON.stringify((await DatePrompts.buildPeekPayload({ ...dateInput, char: { ...char, dateTimeAwarenessEnabled: false } })).messages)).not.toContain(expected);
         expect((await ContextBuilder.buildCharacterContext({ scene: 'chat.private', char, user, timeOptions: { skipTimeAwareness: true } })).coreContext).not.toContain('公共假期');
         localStorage.setItem('os_realtime_config', JSON.stringify({ userHolidays: { ...china, enabled: false, introChoice: 'declined' } }));
         expect(hasChosenHolidayIntro()).toBe(true);

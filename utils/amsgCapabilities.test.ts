@@ -10,7 +10,7 @@ import { buildAmsgCapabilityRows, type AmsgCapabilityInput } from './amsgCapabil
 const healthy: AmsgCapabilityInput = {
   enabled: true, worker: 'ok', push: 'ok', cronPaused: false, instantOn: true, instantBlocked: '',
   cloudGenOn: ['schedule', 'persona-sim', 'dream'], cloudGenNotify: true, cloudGenSupport: 'supported',
-  scheduleChars: 2, awayChars: 1, dateChars: 1, mcpServers: 1,
+  scheduleChars: 2, awayChars: 1, mcpServers: 1,
 };
 const states = (input: AmsgCapabilityInput) => Object.fromEntries(buildAmsgCapabilityRows(input).map(row => [row.id, row.state]));
 
@@ -30,7 +30,7 @@ describe('buildAmsgCapabilityRows', () => {
 
   it('Worker 连不上：开着的能力变红，没开的保持灰色', () => {
     expect(states({ ...healthy, worker: 'unreachable', awayChars: 0, mcpServers: 0 })).toEqual({
-      worker: 'bad', push: 'ok', schedule: 'bad', instant: 'bad', cloudGen: 'bad', away: 'off', date: 'bad', mcp: 'off',
+      worker: 'bad', push: 'ok', schedule: 'bad', instant: 'bad', cloudGen: 'bad', away: 'off', mcp: 'off',
     });
   });
 
@@ -41,13 +41,13 @@ describe('buildAmsgCapabilityRows', () => {
   it('暂停后台任务：靠云端任务到点投递的三项变红，即时对话和 MCP 照常', () => {
     const rows = buildAmsgCapabilityRows({ ...healthy, cronPaused: true });
     expect(rows.find(row => row.id === 'schedule')).toMatchObject({ state: 'bad', note: '后台任务已暂停', cause: 'cron' });
-    expect(rows.filter(row => row.state === 'bad').map(row => row.id)).toEqual(['schedule', 'away', 'date']);
+    expect(rows.filter(row => row.state === 'bad').map(row => row.id)).toEqual(['schedule', 'away']);
   });
 
   it('红叉带上原因，点行时按原因去对应的地方', () => {
     const rows = buildAmsgCapabilityRows({ ...healthy, worker: 'unreachable' });
     expect(rows.find(row => row.id === 'away')?.cause).toBe('worker');
-    expect(buildAmsgCapabilityRows({ ...healthy, push: 'none' }).find(row => row.id === 'date')?.cause).toBe('push');
+    expect(buildAmsgCapabilityRows({ ...healthy, push: 'none' }).find(row => row.id === 'away')?.cause).toBe('push');
     expect(buildAmsgCapabilityRows(healthy).every(row => row.cause === undefined)).toBe(true);
   });
 

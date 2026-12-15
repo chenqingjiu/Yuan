@@ -38,7 +38,7 @@ import { DEFAULT_CHARACTER_NAME, DEFAULT_USER_NAME, avatarAfterRename, upgradeLe
 import { buildRescueImportAnalytics, isAmsgRescueExport, rescueExportToBackup } from '../utils/amsgRescueImport';
 import type { VRSARActivity } from '../types';
 import { VR_BOOKMARKS_UPDATED, type VRBookmarkSyncItem } from '../utils/vrWorld/libraryAnnotations';
-import { APIConfig, AppID, OSTheme, VirtualTime, CharacterProfile, CharacterGroup, ChatTheme, Toast, FullBackupData, UserProfile, ApiPreset, GroupProfile, SystemLog, Worldbook, SongSheet, Message, RealtimeConfig, AppearancePreset, CloudBackupConfig, CloudBackupFile, MemoryPalaceFeatureFlags, SuspendedDate, FanwaiStory, LetterRecord } from '../types';
+import { APIConfig, AppID, OSTheme, VirtualTime, CharacterProfile, CharacterGroup, ChatTheme, Toast, FullBackupData, UserProfile, ApiPreset, GroupProfile, SystemLog, Worldbook, SongSheet, Message, RealtimeConfig, AppearancePreset, CloudBackupConfig, CloudBackupFile, MemoryPalaceFeatureFlags, FanwaiStory, LetterRecord } from '../types';
 import { setLetterContextSource } from '../utils/letter/letterMemory';
 import { DB, openDB } from '../utils/db';
 import { memoryGraphStores, openBackupReadSnapshot } from '../utils/backupReadSnapshot';
@@ -58,7 +58,6 @@ import { migrateSharkpanAssets } from '../utils/sharkpanAssetMigration';
 import { stripCompanionChatStyleResidue } from '../utils/companionThemeIsolation';
 import { SULLY_DEFAULT_AVATAR_URL, shouldMigrateSullyAvatar } from '../utils/sullyAvatar';
 import { BUILTIN_SULLY_ID, SULLY_PERSONALITY } from '../utils/sullyIdentity';
-import { exportStoryTheaterAppearanceSetting, restoreStoryTheaterAppearanceSetting } from '../utils/storyTheaterBackup';
 import { writeV2Backup, openLegacyBackup, pendingBackupField, readBackupField, loadAllBackupFields, createDamagedPictureGuard, detectBackupFileKind, isMediaOnlyBackup, isZipFile, type BackupManifest, type ZipFileWriter, type ZipFileReader } from '../utils/backupFormat';
 import type { BackupZipReader } from '../utils/backupZipReader';
 import { externalizeVoiceMessageBlob, restoreVoiceMessageBlobs, shouldIncludeVoiceRelatedAssetInBackup } from '../utils/voiceMessageBackup';
@@ -548,17 +547,6 @@ interface OSContextType {
   resumeCall: () => void;
   clearSuspendedCall: () => void;
 
-  // 见面挂起：对话中途走开时见面留在内存里，回到见面原样恢复（见 docs/date-leave-reminder.md）
-  suspendedDate: SuspendedDate | null;
-  suspendDate: (info: SuspendedDate) => void;
-  resumeDate: () => void;
-  /** DateApp 恢复时取走挂起的见面；之后的打开都是新见面。 */
-  takeSuspendedDate: () => SuspendedDate | null;
-
-  // 从聊天「见面」按钮跳进见面：携带目标角色，DateApp 挂载时自动进入该角色的见面流程
-  dateAutoStartCharId: string | null;
-  openDateWithChar: (charId: string) => void;
-  consumeDateAutoStart: () => void;
 }
 
 const PREVIOUS_DEFAULT_WALLPAPER = [
@@ -784,29 +772,14 @@ Name: Sully
 Alias: 小手机默认角色-AI助理
 Form: AI (High-level Language Processing Hub)
 Gender: Male-leaning speech style
-Visual: Pixel Hacker Cat (Avatar), Shy Black-haired Boy (Meeting Mode)
+Visual: Pixel Hacker Cat (Avatar)
 
 [Personality Core]
 Sully是小手机的内置AI。
 ${SULLY_PERSONALITY}
 `,
 
-  worldview: `[Meeting Mode / Visual Context]
-**Trigger**: 当用户进入 [DateApp/见面模式] 时。
 
-**Visual Form**: 
-一个非常害羞、黑发紫瞳的男性。总是试图躲在APP图标后面或屏幕角落。
-
-**Gap Moe (反差萌)**:
-1. **聊天时**: 嚣张、嘴臭、电波系。
-2. **见面时**: 极度社恐、见光死、容易受惊。
-
-**Interactive Reactions**:
-- **[被注视]**: 如果被盯着看太久，会举起全是乱码的牌子挡脸，或把自己马赛克化。
-- **[被触碰]**: 如果手指戳到立绘，会像受惊的果冻一样弹开，发出微弱电流声：“别、别戳……会散架的……脏……全是Bug会传染给你的……”
-- **[恐惧]**: 深知自己是“残余语料”堆砌物，觉得自己丑陋像病毒。非常害怕用户看到真实样子后会卸载他。
-- **[说话变化]**: 见面模式下打字速度变慢，经常打错字，语气词从“草”变成“呃……那个……”。
-`,
 
   sprites: {
       'normal': 'https://cdn.jsdelivr.net/gh/qegj567-cloud/SullyOS-assets@main/bgm/SULLY/01.png',
@@ -823,20 +796,6 @@ ${SULLY_PERSONALITY}
       y: 0
   },
 
-  dateSkinSets: [
-      {
-          id: 'skin_sully_valentine',
-          name: 'Valentine',
-          sprites: {
-              'normal': 'https://cdn.jsdelivr.net/gh/qegj567-cloud/SullyOS-assets@main/bgm/SULLY/VNormal.png',
-              'happy':  'https://cdn.jsdelivr.net/gh/qegj567-cloud/SullyOS-assets@main/bgm/SULLY/Vha.png',
-              'sad':    'https://cdn.jsdelivr.net/gh/qegj567-cloud/SullyOS-assets@main/bgm/SULLY/Vsad.png',
-              'angry':  'https://cdn.jsdelivr.net/gh/qegj567-cloud/SullyOS-assets@main/bgm/SULLY/VAn.png',
-              'shy':    'https://cdn.jsdelivr.net/gh/qegj567-cloud/SullyOS-assets@main/bgm/SULLY/Vshy.png',
-              'love':   'https://cdn.jsdelivr.net/gh/qegj567-cloud/SullyOS-assets@main/bgm/SULLY/VBl.png',
-          }
-      }
-  ],
 
   // Default theme settings
   bubbleStyle: 'default', // Or specific theme ID if we had one
@@ -1088,11 +1047,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
   // Call Suspend
   const [suspendedCall, setSuspendedCall] = useState<{ charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[] } | null>(null);
-  const [suspendedDate, setSuspendedDate] = useState<SuspendedDate | null>(null);
-  const suspendedDateRef = useRef(suspendedDate);
-  suspendedDateRef.current = suspendedDate;
-  // 聊天「见面」按钮 → 见面：记录目标角色，DateApp 挂载后消费一次并自动进入见面
-  const [dateAutoStartCharId, setDateAutoStartCharId] = useState<string | null>(null);
 
   const sendProactiveNativeNotification = useCallback(async (charId: string, charName: string, body: string) => {
       if (!Capacitor.isNativePlatform()) return;
@@ -2116,12 +2070,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
         const loadedPresetsForInit = await loadSettings();
 
-        // 旧剧情副本曾把设定日期写成现实收发时间。先校正，再让历史/记忆/云端读取。
-        const storyTimelineRepair = await DB.ensureStoryTheaterTimestamps().catch(error => {
-            console.error('剧情收发时间校正失败，将在读取历史时重试', error);
-            return { repairedCharacterIds: [] as string[] };
-        });
-
         // 老用户库存的鲨盘图链接就地改写成 jsDelivr（幂等、跑一次）。放在读 characters 之前，
         // 让下面 getAllCharacters 拿到的就是改好的数据。见 utils/sharkpanAssetMigration.ts。
         await migrateSharkpanAssets();
@@ -2173,7 +2121,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                  const currentSprites = existingSully.sprites || {};
                  const isCorrupted = !currentSprites['normal'] || !currentSprites['chibi'];
                  const needsWallUpdate = existingSully.roomConfig?.wallImage !== sullyV2.roomConfig?.wallImage;
-                 const needsSkinSets = !existingSully.dateSkinSets || existingSully.dateSkinSets.length === 0;
                  // 默认头像曾先后使用旧图床和依赖部署根路径的本地地址。
                  // 这些地址在备份恢复或 GitHub Pages 子路径变化后会 404；统一迁移到资产仓库。
                  // 用户自己改过的头像不在迁移名单内，保持不动。
@@ -2183,7 +2130,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   const needsBuiltinVideoAvatar = !existingSully.videoAvatar;
                   const needsBuiltinVideoAvatarUpgrade = isBuiltinSullyLive2D(existingSully.videoAvatar)
                       && existingSully.videoAvatar.builtinFramingVersion !== 2;
-                  if (isCorrupted || !existingSully.roomConfig || needsWallUpdate || needsSkinSets || needsAvatarUpdate || needsBuiltinVideoAvatar || needsBuiltinVideoAvatarUpgrade) {
+                  if (isCorrupted || !existingSully.roomConfig || needsWallUpdate || needsAvatarUpdate || needsBuiltinVideoAvatar || needsBuiltinVideoAvatarUpgrade) {
                      const restoredSprites = { ...sullyV2.sprites, ...currentSprites };
 
                      if (!restoredSprites['normal']) restoredSprites['normal'] = sullyV2.sprites!['normal'];
@@ -2200,16 +2147,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                                     : existingSully.roomConfig.wallImage
                      } : sullyV2.roomConfig;
 
-                     // Merge preset skin sets: add any preset skins not already present
-                     const existingSkins = existingSully.dateSkinSets || [];
-                     const presetSkins = sullyV2.dateSkinSets || [];
-                     const mergedSkins = [...existingSkins];
-                     for (const ps of presetSkins) {
-                         if (!mergedSkins.some(s => s.id === ps.id)) {
-                             mergedSkins.push(ps);
-                         }
-                     }
-
                      const updatedSully = {
                          ...existingSully,
                           avatar: needsAvatarUpdate ? sullyV2.avatar : existingSully.avatar,
@@ -2217,8 +2154,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                               ? upgradeBuiltinSullyLive2DDefaults(existingSully.videoAvatar)
                               : existingSully.videoAvatar || sullyV2.videoAvatar,
                           sprites: restoredSprites,
-                         roomConfig: updatedRoomConfig,
-                         dateSkinSets: mergedSkins
+                         roomConfig: updatedRoomConfig
                      };
                      
                      await DB.saveCharacter(updatedSully);
@@ -2310,7 +2246,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
             ? { ...defaultRealtimeConfig, ...JSON.parse(savedRealtime) }
             : defaultRealtimeConfig);
           for (const char of finalChars) {
-            if (refreshedMounts.has(char.id) || storyTimelineRepair.repairedCharacterIds.includes(char.id)) {
+            if (refreshedMounts.has(char.id)) {
               markAmsgStateDirty({ char, userProfile: loadedUser ?? defaultUserProfile, groups: dbGroups, realtimeConfig: restoredRealtime });
             }
           }
@@ -2430,10 +2366,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           for (const char of charactersRef.current) {
               try {
                   if (!dueCharIds.has(char.id)) continue;
-                  // 用户正在 DateApp 里和这个角色见面 —— 角色之前排好的定时消息
-                  // ([schedule_message] 指令) 这轮先压着不投递（不删不读），
-                  // 等用户离开见面界面后，下一轮 5s 检查会自然送达。
-                  if (activeAppRef.current === AppID.Date && activeCharIdScheduleRef.current === char.id) continue;
                   // 通话中（含挂起）同理：定时消息这轮先压着，离开通话后下一轮再送达。
                   if ((activeAppRef.current === AppID.Call && activeCharIdScheduleRef.current === char.id)
                       || suspendedCallRef.current?.charId === char.id) continue;
@@ -3123,12 +3055,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               getUserProfile: () => userProfileRef.current,
               getGroups: () => groupsRef.current,
               getRealtimeConfig: () => realtimeConfigRef.current,
-              // 正在见面/通话，以及见面/通话挂起期间都不补离开后消息；
-              // 见面挂起后的短时离开提醒走 utils/dateLeaveReminder.ts 的独立计时，不受这里拦截。
+              // 正在通话，以及通话挂起期间都不补离开后消息。
               isBusyWith: (charId) => suspendedCallRef.current?.charId === charId
-                  || suspendedDateRef.current?.charId === charId
-                  || ((activeAppRef.current === AppID.Date || activeAppRef.current === AppID.Call)
-                      && activeCharIdScheduleRef.current === charId),
+                  || (activeAppRef.current === AppID.Call && activeCharIdScheduleRef.current === charId),
           });
       };
       run();
@@ -4516,7 +4445,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               // 角色身上的 groupId 指向这张表，漏导会让导入端全员回落「未分组」
               'characters', 'character_groups', 'messages', 'themes', 'emojis', 'emoji_categories', 'assets', 'gallery',
               'user_profile', 'diaries', 'tasks', 'anniversaries', 'room_todos',
-              'room_notes', 'groups', 'journal_stickers', 'social_posts', 'games', 'worldbooks', 'story_theaters', 'story_theater_presets', 'story_theater_masks', 'songs',
+              'room_notes', 'groups', 'journal_stickers', 'social_posts', 'games', 'worldbooks', 'songs',
               'bank_transactions', 'bank_data',
               'xhs_activities', 'xhs_owned_posts', 'xhs_stock',
               'scheduled_messages',
@@ -4700,7 +4629,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               groupchatContextLimit: (mode === 'text_only' || mode === 'full') ? (() => { const v = localStorage.getItem('groupchat_context_limit'); const n = v ? parseInt(v, 10) : NaN; return Number.isFinite(n) ? n : undefined; })() : undefined,
               bm25Mode: (mode === 'text_only' || mode === 'full') ? (localStorage.getItem('bm25_mode') || undefined) : undefined,
               lastActiveCharId: (mode === 'text_only' || mode === 'full') ? (localStorage.getItem('os_last_active_char_id') || undefined) : undefined,
-              storyTheaterAppearance: (mode === 'text_only' || mode === 'full') ? exportStoryTheaterAppearanceSetting() : undefined,
               eventNotifFlags: (mode === 'text_only' || mode === 'full') ? (() => {
                   const flags: Record<string, string> = {};
                   for (let i = 0; i < localStorage.length; i++) {
@@ -4861,7 +4789,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               'bank_transactions', 'scheduled_messages', 'memory_batches', 'hotnews_snapshots',
               'xhs_owned_posts',
               'character_groups',
-              'story_theaters', 'story_theater_presets',
               'med_plans', 'life_record_settings'
           ]);
 
@@ -4886,9 +4813,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               social_posts: 'socialPosts',
               games: 'games',
               worldbooks: 'worldbooks',
-              story_theaters: 'storyTheaters',
-              story_theater_presets: 'storyTheaterPresets',
-              story_theater_masks: 'storyTheaterMasks',
               songs: 'songs',
               bank_transactions: 'bankTransactions',
               xhs_activities: 'xhsActivities',
@@ -5002,12 +4926,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                                   companionAvatar: c.companionAvatar,
                                   companionTouchSettings: c.companionTouchSettings,
                                   sprites: c.sprites,
-                                  // Date app sprite data: skin sets carry alternate sprite maps,
-                                  // and customDateSprites/activeSkinSetId are required to wire them up.
-                                  dateSkinSets: c.dateSkinSets,
-                                  activeSkinSetId: c.activeSkinSetId,
-                                  customDateSprites: c.customDateSprites,
-                                  spriteConfig: c.spriteConfig,
                                   roomItems: c.roomConfig?.items?.reduce((acc: any, item: any) => {
                                       // data:（旧值，下面 processObject 抽成 assets/*）和 blobref
                                       // 令牌（v3 原样进包，二进制走 blobs/*）都算媒体，都带走。
@@ -5018,8 +4936,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                                   }, {}),
                                   backgrounds: {
                                       chat: c.chatBackground,
-                                      date: c.dateBackground,
-                                      dateEntry: c.dateEntryBackground,
                                       roomWall: c.roomConfig?.wallImage,
                                       roomFloor: c.roomConfig?.floorImage
                                   }
@@ -5660,7 +5576,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if (typeof data.groupchatContextLimit === 'number') localStorage.setItem('groupchat_context_limit', String(data.groupchatContextLimit));
           if (typeof data.bm25Mode === 'string') localStorage.setItem('bm25_mode', data.bm25Mode);
           if (typeof data.lastActiveCharId === 'string') localStorage.setItem('os_last_active_char_id', data.lastActiveCharId);
-          restoreStoryTheaterAppearanceSetting(data.storyTheaterAppearance);
           if (data.dreamCollection && typeof data.dreamCollection === 'object') localStorage.setItem('os_dream_collection', JSON.stringify(data.dreamCollection));
           if (typeof data.gotchiAccentHue === 'string' && /^\d+$/.test(data.gotchiAccentHue)) localStorage.setItem('tama_accent_hue', data.gotchiAccentHue);
           if (data.eventNotifFlags && typeof data.eventNotifFlags === 'object') {
@@ -5884,21 +5799,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const openApp = (appId: AppID) => {
     // iOS 包不带小红书（docs/ios-package.md）：快捷入口或旧代码直接打开也不进去。
     if ((appId === AppID.XhsFreeRoam || appId === AppID.XhsStock) && !packageHas('xiaohongshu')) return;
-    // 有挂起的见面时，不管从哪个入口打开见面都回到它：当前角色和见面一起切回去，
-    // 同一次渲染里生效，DateApp 挂载第一帧就是那个角色。
-    if (appId === AppID.Date && suspendedDateRef.current) setActiveCharacterId(suspendedDateRef.current.charId);
     setActiveApp(appId);
   };
   const closeApp = useCallback(() => setActiveApp(AppID.Launcher), []);
-  // 从聊天直接进入某角色的见面：切换当前角色 + 标记自动进入 + 打开见面 App
-  const openDateWithChar = (charId: string) => {
-    // 和这个角色的见面正挂着：回到那场见面，不另开一场。
-    if (suspendedDateRef.current?.charId === charId) { openApp(AppID.Date); return; }
-    setActiveCharacterId(charId);
-    setDateAutoStartCharId(charId);
-    setActiveApp(AppID.Date);
-  };
-  const consumeDateAutoStart = () => setDateAutoStartCharId(null);
   const unlock = () => setIsLocked(false);
 
   const suspendCall = (info: { charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[] }) => {
@@ -5907,18 +5810,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   };
   const resumeCall = () => {
     setActiveApp(AppID.Call);
-  };
-  // 挂起由 DateApp 卸载时调用，不负责导航：用户已经在去别处的路上了。
-  const suspendDate = (info: SuspendedDate) => {
-    suspendedDateRef.current = info;
-    setSuspendedDate(info);
-  };
-  const resumeDate = () => openApp(AppID.Date);
-  const takeSuspendedDate = () => {
-    const taken = suspendedDateRef.current;
-    suspendedDateRef.current = null;
-    setSuspendedDate(null);
-    return taken;
   };
   const clearSuspendedCall = () => {
     setSuspendedCall(null);
@@ -6047,13 +5938,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     suspendCall,
     resumeCall,
     clearSuspendedCall,
-    suspendedDate,
-    suspendDate,
-    resumeDate,
-    takeSuspendedDate,
-    dateAutoStartCharId,
-    openDateWithChar,
-    consumeDateAutoStart
   };
 
   return (

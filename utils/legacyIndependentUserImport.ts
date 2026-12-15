@@ -10,7 +10,6 @@ import { restoreSARLocalBackup } from './vrWorld/sarBackup';
 import { canMigrateLocalKey } from './independentUserImport';
 import { validatedProgressEntries } from './memoryPalace/backupProgress';
 import { importUserSpaces, writeSpaceVectorPage, type ImportUserSpacesOptions } from './userSpaceBackup';
-import { STORY_THEATER_APPEARANCE_STORAGE_KEY } from './storyTheaterBackup';
 import { USAGE_REMINDER_KEY } from './usageReminder';
 import { APP_LOCK_SETTINGS_KEY } from './appLock';
 import { SPARK_RETENTION_KEY } from './sparkRetention';
@@ -23,7 +22,7 @@ const tableFields: Partial<Record<keyof FullBackupData, string>> = {
     customThemes: 'themes', savedEmojis: 'emojis', emojiCategories: 'emoji_categories', savedJournalStickers: 'journal_stickers',
     assets: 'assets', galleryImages: 'gallery', diaries: 'diaries', tasks: 'tasks', anniversaries: 'anniversaries',
     roomTodos: 'room_todos', roomNotes: 'room_notes', socialPosts: 'social_posts', games: 'games',
-    worldbooks: 'worldbooks', storyTheaters: 'story_theaters', storyTheaterPresets: 'story_theater_presets', storyTheaterMasks: 'story_theater_masks',
+    worldbooks: 'worldbooks',
     songs: 'songs', scheduledMessages: 'scheduled_messages',
     bankTransactions: 'bank_transactions', xhsActivities: 'xhs_activities', xhsOwnedPosts: 'xhs_owned_posts', xhsStockImages: 'xhs_stock',
     memoryNodes: 'memory_nodes', memoryVectors: 'memory_vectors', memoryLinks: 'memory_links', topicBoxes: 'topic_boxes',
@@ -108,11 +107,10 @@ export async function importLegacyAsIndependentUser(data: FullBackupData, zip: a
     if (data.mediaAssets) tables.characters = tables.characters.map(char => {
         const media = data.mediaAssets!.find(item => item.charId === char.id);
         if (!media) return char;
-        return { ...char, ...Object.fromEntries(['avatar', 'companionAvatar', 'companionTouchSettings', 'sprites', 'dateSkinSets', 'activeSkinSetId', 'customDateSprites', 'spriteConfig']
+        return { ...char, ...Object.fromEntries(['avatar', 'companionAvatar', 'companionTouchSettings', 'sprites', 'spriteConfig']
             .filter(key => (media as any)[key] !== undefined).map(key => [key, (media as any)[key]])),
             ...restoreDecorationMedia(media.decoration),
-            chatBackground: media.backgrounds?.chat || char.chatBackground, dateBackground: media.backgrounds?.date || char.dateBackground,
-            dateEntryBackground: media.backgrounds?.dateEntry ?? char.dateEntryBackground,
+            chatBackground: media.backgrounds?.chat || char.chatBackground,
             ...(char.roomConfig ? { roomConfig: { ...char.roomConfig, wallImage: media.backgrounds?.roomWall || char.roomConfig.wallImage,
                 floorImage: media.backgrounds?.roomFloor || char.roomConfig.floorImage,
                 items: char.roomConfig.items?.map((item: any) => ({ ...item, image: media.roomItems?.[item.id] || item.image })),
@@ -177,7 +175,6 @@ export async function importLegacyAsIndependentUser(data: FullBackupData, zip: a
     put('spark_char_handles', data.socialAppData?.charHandles, true);
     put('spark_user_id', data.socialAppData?.userId);
     put(SPARK_RETENTION_KEY, data.socialAppData?.retention, true);
-    put(STORY_THEATER_APPEARANCE_STORAGE_KEY, data.storyTheaterAppearance);
     // 开着是缺省（不存键），只有关掉才写 'off'，所以不能走上面 String(value) 的通用映射。
     if (data.usageReminderEnabled === false) put(USAGE_REMINDER_KEY, 'off');
     restoreSARLocalBackup(data.sarLocalState, { replaceMissing: false }, { getItem: key => local[key] ?? null, setItem: (key, value) => put(key, value), removeItem: key => { delete local[key]; } });

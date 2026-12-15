@@ -6,7 +6,7 @@ type Appearance = Partial<CharacterProfile & OSTheme>;
 const fields: Partial<Record<keyof Appearance, WhiteboxPart>> = {
     bubbleStyle:'bubbles', chatDefaultBubbleStyle:'bubbles', chatBackground:'background', chatBackgroundStyle:'background',
     thinkingChainStyle:'psyche', thinkingChainCustomCss:'psyche', thinkingChainCustomColors:'psyche', chatPsyche:'psyche',
-    chatProfileAppearance:'profile', dateAppearance:'date', storyAppearance:'story', scheduleCardAppearance:'schedule', journalAppearance:'journal',
+    chatProfileAppearance:'profile', scheduleCardAppearance:'schedule', journalAppearance:'journal',
 };
 const layoutField = /^chat(?:Avatar|Header|Bubble(?:Font|Line|Indent|Style)|MessageSpacing|ShowTimestamp|Timestamp|SnapToEdge|ModuleAlign|EmojiSize|InputStyle|ChromeStyle|StatusStyle|SendButtonStyle|HideHeaderBuffs)/;
 

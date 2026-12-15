@@ -134,20 +134,6 @@ export async function deleteChatHistoryCleanup(plan: ChatCleanupPlan, confirmati
                     if (!message || message.charId !== plan.charId || message.groupId || expected.get(id) !== fingerprint(message)) { fail(); return; }
                     // Apply after validation, in the same transaction, so a failed preview rolls back notes too.
                     if (message.metadata?.secretNoteIds?.length) noteParents.push(message);
-                    // 清理角色的剧情副本时，只解除中央正文对这个副本的引用。
-                    // 中央剧情和其他角色副本保留，避免后续重写因悬空镜像 ID 失败。
-                    const centralId = Number(message.metadata?.theaterCentralId);
-                    if (message.metadata?.source === 'story_theater_memory' && validId(centralId)) {
-                        const centralRequest = store.get(centralId);
-                        centralRequest.onsuccess = () => {
-                            const central = centralRequest.result as Message | undefined;
-                            if (!central || central.charId === plan.charId || central.metadata?.source !== 'story_theater' || central.metadata?.theaterId !== message.metadata?.theaterId) return;
-                            const mirrors = central.metadata?.theaterMirrorIds as Record<string, number> | undefined;
-                            if (Number(mirrors?.[plan.charId]) !== message.id) return;
-                            const nextMirrors = { ...mirrors }; delete nextMirrors[plan.charId];
-                            store.put({ ...central, metadata: { ...central.metadata, theaterMirrorIds: nextMirrors } });
-                        };
-                    }
                     if (index === batch.length - 1) validateBatch();
                 };
             });

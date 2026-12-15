@@ -2,8 +2,8 @@ import { parse, type Rule } from 'postcss';
 import { splitCssSelectors } from './cssRuleSelectors';
 import { targetAvatarFrameCss } from './avatarFrameTarget';
 
-export type WhiteboxPart = 'bubbles' | 'avatar:user' | 'avatar:ai' | 'background' | 'psyche' | 'profile' | 'layout' | 'schedule' | 'journal' | 'collaboration' | 'date' | 'story';
-type Surface = WhiteboxPart | 'avatar' | 'canvas' | 'reader';
+export type WhiteboxPart = 'bubbles' | 'avatar:user' | 'avatar:ai' | 'background' | 'psyche' | 'profile' | 'layout' | 'schedule' | 'journal' | 'collaboration';
+type Surface = WhiteboxPart | 'avatar' | 'canvas';
 const hooks: [RegExp, Surface][] = [
     [/^sully-(?:bubble|voice-bar)(?:-|$)/, 'bubbles'],
     [/^sully-(?:psyche(?:-|$)|chat-psyche-row$)/, 'psyche'],
@@ -11,7 +11,7 @@ const hooks: [RegExp, Surface][] = [
     [/^sully-chat-(?:root|messages)$/, 'canvas'],
     [/^sully-(?:chat-(?:message(?:-|$)|turn-avatar|timestamp|avatar-timestamp|day-divider|time-divider)|emoji-msg$)/, 'layout'],
     [/^chat-profile-/, 'profile'], [/^sully-schedule-/, 'schedule'], [/^sully-journal(?:-|$)/, 'journal'],
-    [/^collab-ui-root$/, 'collaboration'], [/^meeting-reading$/, 'reader'],
+    [/^collab-ui-root$/, 'collaboration'],
 ];
 
 function surfaceOf(selector: string): Surface | undefined {
@@ -35,7 +35,6 @@ function partsOf(surface: Surface | undefined, selector: string, rule: Rule): Wh
         const user = /\.sully-chat-message-user\b/.test(selector), ai = /\.sully-chat-message-ai\b/.test(selector);
         return user === ai ? ['avatar:user','avatar:ai'] : [user ? 'avatar:user' : 'avatar:ai'];
     }
-    if (surface === 'reader') return ['date','story'];
     return surface ? [surface] : [];
 }
 

@@ -160,7 +160,7 @@ it('quick never recalls; full waits for a once, shares the route and scans world
   const depthEntry = character.mountedWorldbooks[0];
   character.mountedWorldbooks = [
     { ...depthEntry, scenes: ['offline.outing'] },
-    ...['offline.call', 'offline.companion', 'offline.date', 'chat.private'].map(scene => ({
+    ...['offline.call', 'offline.companion', 'chat.private'].map(scene => ({
       ...depthEntry, id: scene, content: '其他场景标记 ' + scene, scenes: [scene],
     })),
   ];
@@ -236,7 +236,7 @@ it.each(['manual', 'adaptive'])('respects %s range and passes exactly the select
 it('round-trips walking turns through chat, date and backup using the same real message IDs', async () => {
   const character = { ...char('companion-shared-transcript'), memoryPalaceEnabled: false };
   await DB.saveCharacter(character);
-  await DB.saveMessage({ charId: character.id, role: 'assistant', type: 'text', content: '见面时约了来逛花市', metadata: { source: 'date' } });
+  await DB.saveMessage({ charId: character.id, role: 'assistant', type: 'text', content: '见面时约了来逛花市', metadata: { source: 'chat' } });
   const calls = vi.spyOn(api, 'safeFetchJson')
     .mockResolvedValueOnce({ choices: [{ message: { content: '我看见了。' } }] })
     .mockResolvedValueOnce({ choices: [{ message: { content: '那盆白花要带回去吗？' } }] });
@@ -320,7 +320,7 @@ it('records an actual 524 without retrying generation or claiming the connection
 it('uses the active role camera format for each outgoing request when switching modes mid-turn', async () => {
   const character = char('camera-format');
   character.sprites = { normal: 'normal', happy: 'happy', chibi: 'chibi' };
-  let view: RoleCameraView = 'date';
+  let view: RoleCameraView = 'avatar';
   const calls = vi.spyOn(api, 'safeFetchJson').mockResolvedValue({ choices: [{ message: { content: '嗯' } }] });
   vi.spyOn(palace, 'injectMemoryPalace').mockResolvedValue({} as any);
   const requests = createCompanionRequests({ ...context(character), replyFormat: () => roleCameraReplyFormat(view, character) });
@@ -333,8 +333,7 @@ it('uses the active role camera format for each outgoing request when switching 
   expect(first[0].content).toContain('English');
   expect(first[0].content).toContain('<语音>');
   expect(second.at(-1).content).toContain('语音语种翻译');
-  expect(first[0].content).toContain('emotion=happy');
-  expect(first[0].content).not.toContain('emotion=angry');
+  expect(first[0].content).toContain('只写台词');
   expect(second.at(-1).content).toContain('固定 Chibi');
   expect(second.at(-1).content).not.toContain('[[AVATAR');
   expect(roleCameraReplyFormat('off', character)).not.toContain('[[AVATAR');

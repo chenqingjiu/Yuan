@@ -30,8 +30,8 @@
 //
 // | 面 | 内容字段 | 吐法 |
 // |---|---|---|
-// | characters 表 | avatar / sprites / dateSkinSets / roomConfig（wallImage/floorImage/items[].image）
-// |               | / chatBackground / dateBackground / vrState.chibi / phoneState.contacts[].avatar
+// | characters 表 | avatar / sprites / roomConfig（wallImage/floorImage/items[].image）
+// |               | / chatBackground / vrState.chibi / phoneState.contacts[].avatar
 // |               | / specialMomentRecords.*（.image 与 customData 里的头像、手办图）
 // |               | / companionAvatar（含 imageWardrobe，令牌兼任条目 id 与
 // |               |   imageRef 两个值位）/ videoCallBackground / companionBackground / studio.like520 | 分页逐行 JSON.stringify(row) |
@@ -55,7 +55,6 @@
 // | social_posts 表 | authorAvatar（帖子作者）/ comments[].authorAvatar（评论作者） | 分页逐行 |
 // | groups 表 | avatar（群头像） | 分页逐行 |
 // | character_groups 表 | avatar（角色分组图标） | 分页逐行 |
-// | story_theater_masks 表 | avatar（剧场原创人物面具） | 分页逐行 |
 // | bank_data 表 | 店员 avatar / 留言板 avatar | 分页逐行 |
 // | pixel_home_assets 表 | 目前未见令牌写入，纳入白名单防未来回归 | 分页逐行 |
 //
@@ -105,7 +104,6 @@ export const REF_SOURCE_STORES = [
     'social_posts',
     'groups',
     'character_groups',
-    'story_theater_masks',
     'bank_data',
     'pixel_home_assets',
 ] as const;

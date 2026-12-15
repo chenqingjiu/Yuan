@@ -41,7 +41,6 @@ describe('SAR module runtime', () => {
             requiresEnvelope: false,
         });
         expect(buildSARModulePrompt(baseChar, baseUser, 'chat')).toBe('');
-        expect(buildSARModulePrompt(baseChar, baseUser, 'date')).toBe('');
         expect(parseSARModuleReply(raw, plan)).toEqual({ canonical: raw, enveloped: false });
     });
 
@@ -60,7 +59,7 @@ describe('SAR module runtime', () => {
         const villainess=SAR_MODULE_CATALOG.find(item=>item.title==='恶役大小姐协议')!;
         const runtime={...installSARModuleOnCharacter(villainess,1),description:'legacy-description',effectLabel:'legacy-effect'};
         const char={...baseChar,vrState:{...baseChar.vrState!,sarModule:runtime}} as CharacterProfile;
-        for(const surface of ['chat','date'] as const){
+        for(const surface of ['chat','home'] as const){
             const prompt=buildSARModulePrompt(char,baseUser,surface);
             expect(prompt).toContain(villainess.promptRules);
             expect(prompt).toContain('以下演出细则只用于凯对应的外显字段');
@@ -190,16 +189,6 @@ describe('SAR module runtime', () => {
         expect(message.content).toContain('你别闹');
     });
 
-    it('lets Date rewrite the whole free-form user input while preserving actions and canonical meaning', () => {
-        const userRuntime = installSARModuleOnUser(module, baseChar, 1);
-        const user = { ...baseUser, vrState: { enabled: true, sarModule: userRuntime } } as UserProfile;
-        const prompt = buildSARModulePrompt(baseChar, user, 'date');
-        expect(prompt).toContain('用户本轮整段输入');
-        expect(prompt).toContain('动作与事件含义必须保留');
-        expect(prompt).toContain('<USER_SURFACE>');
-        expect(prompt).toContain('真实意图、事实、行动、记忆与关系判断必须保持不变');
-    });
-
     it('feeds summaries both the canonical truth and the exact visible wording with an explicit evidence boundary', () => {
         const runtime = installSARModuleOnCharacter(module, 1);
         const char = { ...baseChar, vrState: { ...baseChar.vrState!, sarModule: runtime } } as CharacterProfile;
@@ -246,7 +235,7 @@ describe('模块提前结束与请求返回的顺序', () => {
         expect(running.phase).toBe('active');
         const char = target === 'character' ? { ...baseChar, vrState: { ...baseChar.vrState!, sarModule: ended } } : baseChar;
         const user = target === 'user' ? { ...baseUser, vrState: { ...baseUser.vrState!, sarModule: ended } } : baseUser;
-        for (const mode of ['chat', 'date'] as const) {
+        for (const mode of ['chat', 'home'] as const) {
             const prompt = buildSARModulePrompt(char, user, mode);
             expect(prompt).toContain('被用户提前结束，无需等待原定轮次耗尽');
             expect(prompt).toContain('本轮必须恢复平常表达');

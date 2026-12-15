@@ -280,13 +280,13 @@ const afterglowLine = (
 };
 
 /**
- * 由 ContextBuilder 暴露给 Chat / Date。它只描述状态和单次输出协议，不重新塞长期记忆，
+ * 由 ContextBuilder 暴露给 Chat。它只描述状态和单次输出协议，不重新塞长期记忆，
  * 因而不会给记忆宫殿增加第二次召回或额外 LLM 调用。
  */
 export const buildSARModulePrompt = (
     char: CharacterProfile,
     user: UserProfile,
-    surface: 'chat' | 'date' | 'home',
+    surface: 'chat' | 'home',
 ): string => {
     const plan = getSARModuleRuntimePlan(char, user);
     if (!plan.hasActiveEffect && !plan.hasAfterglow) return '';
@@ -318,9 +318,7 @@ export const buildSARModulePrompt = (
         plan.user?.phase === 'active'
             ? `USER_SURFACE：把用户本轮整段输入改写为「${plan.user.moduleTitle}」外显版。自行识别自然语言里的台词与动作：只扭曲可表达部分，动作与事件含义必须保留；没有台词时保持原动作，不硬造台词。`
             : `USER_SURFACE：留空。`,
-        surface === 'date'
-            ? `见面模式仍严格保留原有 [emotion] 逐行格式；CHAR_TRUE 与 CHAR_SURFACE 的行数和情绪标签尽量一一对应，方便不同阅读模式切换。`
-            : `聊天模式必须先把 CHAR_TRUE 按“一行一个气泡”写好，CHAR_SURFACE 严格保持相同的气泡数量与顺序。纯括号动作/旁白气泡必须原位逐字复制，只改写含台词的对应气泡；禁止删泡、合并或凭空新增气泡。控制命令只放进 CHAR_TRUE，不要在外显版重复执行。
+        `聊天模式必须先把 CHAR_TRUE 按“一行一个气泡”写好，CHAR_SURFACE 严格保持相同的气泡数量与顺序。纯括号动作/旁白气泡必须原位逐字复制，只改写含台词的对应气泡；禁止删泡、合并或凭空新增气泡。控制命令只放进 CHAR_TRUE，不要在外显版重复执行。
 - 已开启内置翻译模式时：每个 <翻译><原文>…</原文><译文>…</译文></翻译> 是一个气泡。CHAR_TRUE 与 CHAR_SURFACE 都必须完整保留这套标签；外显版的原文和译文表达同一份扭曲后含义，语种不变。
 - 已开启语音消息时：<语音…>…</语音> 与紧随的 <字幕>…</字幕> 是一个气泡。两版都原样保留标签与 emotion 属性，只改标签内台词；外显版的口播与字幕必须语义一致，不能把语音改成普通文字。
 - 角色自定义的“日文（中文翻译）”“外语 (translation)”等同泡写法属于完整台词格式，括号里的译文不是动作；保留在同一个气泡，并让原文与括号译文表达同一含义。`,

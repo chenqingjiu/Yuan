@@ -1145,8 +1145,6 @@ var BEFORE_SPEAK_LINES = [
   `\u51B3\u5B9A\u4E0D\u8BF4 \u2192 \u6574\u6BB5\u8F93\u51FA\u53EA\u5199 ${AMSG_SILENT_MARK} \u8FD9\u4E00\u4E2A\u6807\u8BB0\uFF0C\u522B\u7684\u4E00\u4E2A\u5B57\u90FD\u4E0D\u8981\u5199\uFF0C\u4E5F\u4E0D\u8981\u89E3\u91CA\u3002`
 ];
 var LIVE_CHAT_WINDOW_MS = 10 * 6e4;
-var LEGACY_PROACTIVE_HINT_HEADING = "\u30101.0 \u98CE\u683C\u4E3B\u52A8\u6D88\u606F\u63D0\u793A\u3011";
-var LEGACY_PROACTIVE_TONE_RULE = "- \u8BED\u6C14\u66F4\u50CF\u771F\u4EBA\u7A81\u7136\u60F3\u8D77\u5BF9\u65B9\u65F6\u53D1\u6765\u7684\u79C1\u804A\uFF0C\u4E0D\u8981\u50CF\u5728\u5B8C\u6210\u4EFB\u52A1\u3002";
 var wallClockPartsInZone = (nowMs, tz) => {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: tz.tzId,
@@ -1333,13 +1331,6 @@ var renderFirePack = (pack, nowMs, taskInstruction, extras) => {
   let out = pack.template;
   if (extras?.mustSpeak) out = out.split(`${BEFORE_SPEAK_LINES.join("\n")}
 `).join("");
-  if (extras?.dateLeave) {
-    const start = out.indexOf(LEGACY_PROACTIVE_HINT_HEADING);
-    const end = start >= 0 ? out.indexOf("\n\n", start) : -1;
-    if (start >= 0 && end >= 0) out = out.slice(0, start) + out.slice(end + 2);
-    out = out.split(`${LEGACY_PROACTIVE_TONE_RULE}
-`).join("");
-  }
   out = fillSlot(out, AMSG_SLOT_CURRENT_TIME, currentTime);
   out = fillSlot(out, AMSG_SLOT_USER_CLOCK, buildUserClockHint(nowMs, tz, { tzId: pack.userTzId }, pack.targetName));
   out = fillSlot(out, AMSG_SLOT_TIME_SINCE_USER, timeSinceUser);
@@ -1411,7 +1402,6 @@ var AMSG2_SCHEDULE_NOT_YET_NOTE = "\u6392\u5728\u672A\u6765\u7684\u4E8B\u5230\u7
 var describeExpirePolicy = (policy) => policy === "force" ? "\u5230\u70B9\u5FC5\u53D1" : "\u5230\u70B9\u770B\u60C5\u51B5";
 var describeTaskMode = (task) => {
   if (task.away) return "\u79BB\u5F00\u540E\u6D88\u606F";
-  if (task.dateLeave) return "\u89C1\u9762\u79BB\u5F00\u63D0\u9192";
   if (task.mode === "fixed") return "\u56FA\u5B9A\u6D88\u606F";
   if (task.mode === "prompted") return `\u63D0\u793A\u65B9\u5411\u300C${task.promptHint || ""}\u300D`;
   return task.promptHint ? `\u81EA\u52A8\uFF08\u7075\u611F\uFF1A${task.promptHint}\uFF09` : "\u81EA\u52A8";
@@ -14824,8 +14814,6 @@ var buildTaskInstruction = (mode, promptHint) => {
 var AMSG_AWAY_MESSAGE_META = "amsgAwayMessage";
 var AMSG_AWAY_DELAY_META = "amsgAwayDelayMinutes";
 var AMSG_AWAY_QUIET_META = "amsgAwayQuietHours";
-var AMSG_DATE_LEAVE_META = "amsgDateLeave";
-var AMSG_DATE_LEAVE_DELAY_META = "amsgDateLeaveDelayMinutes";
 var pad22 = (n) => n.toString().padStart(2, "0");
 var hasExplicitOffset = (s) => /(?:Z|[+-]\d{2}:?\d{2})$/i.test(s.trim());
 var wallClockIso = (ms, tz) => {
@@ -15995,7 +15983,7 @@ var CHAT_PRESENCE_TTL_MS = 45e3;
 var parseAmsgChatPresence = (raw) => {
   try {
     const value = raw ? JSON.parse(raw) : null;
-    return value?.v === 1 && typeof value.charId === "string" && typeof value.activeAt === "number" && (value.lastUserMessageAt === null || typeof value.lastUserMessageAt === "number") && (value.scene === void 0 || value.scene === "date") ? value : null;
+    return value?.v === 1 && typeof value.charId === "string" && typeof value.activeAt === "number" && (value.lastUserMessageAt === null || typeof value.lastUserMessageAt === "number") ? value : null;
   } catch {
     return null;
   }
@@ -17166,27 +17154,23 @@ var awayQuietHoursEndAt = (ms, quiet, clocks) => {
 };
 
 // utils/awayMessagePrompt.ts
-var DATE_AFTERGLOW_MS = 3 * 60 * 6e4;
-var isJustMetOffline = (info, now) => info.lastDateAt != null && now >= info.lastDateAt && now - info.lastDateAt < DATE_AFTERGLOW_MS;
 var describeAwayGap = (source, userName, anchorAt, showClock, tzId) => {
   const isCall = source === "call" || source === "call-end-popup";
   if (!showClock || anchorAt == null) {
-    if (source === "date") return `\u7EBF\u4E0B\u5206\u5F00\u540E\u8FD9\u6BB5\u65F6\u95F4${userName}\u6CA1\u6709\u5728\u7EBF\u4E0A\u7ED9\u4F60\u53D1\u6D88\u606F`;
     if (isCall) return `\u901A\u8BDD\u7ED3\u675F\u540E\u8FD9\u6BB5\u65F6\u95F4${userName}\u6CA1\u6709\u5728\u7EBF\u4E0A\u7ED9\u4F60\u53D1\u6D88\u606F`;
     return `\u8FD9\u6BB5\u65F6\u95F4${userName}\u6CA1\u6709\u518D\u5728\u7EBF\u4E0A\u7ED9\u4F60\u53D1\u6D88\u606F`;
   }
   const anchorClock = formatFireTimeShort(anchorAt, { tzId });
-  if (source === "date") return `\u4F60\u548C${userName}\u4E0A\u4E00\u6B21\u5728\u7EBF\u4E0B\u4E92\u52A8\u662F\u5728 ${anchorClock}\uFF0C\u5206\u5F00\u540E\u8FD8\u6CA1\u6709\u5728\u7EBF\u4E0A\u804A\u8FC7`;
   if (isCall) return `\u4F60\u548C${userName}\u4E0A\u4E00\u6B21\u901A\u8BDD\u662F\u5728 ${anchorClock}\uFF0C\u6302\u65AD\u540E\u8FD8\u6CA1\u6709\u5728\u7EBF\u4E0A\u804A\u8FC7`;
   return `${userName}\u6700\u540E\u4E00\u6B21\u5728\u7EBF\u4E0A\u7ED9\u4F60\u53D1\u6D88\u606F\u662F\u5728 ${anchorClock}`;
 };
 var proactiveLine = (userName) => `${userName}\u6B64\u523B\u5E76\u6CA1\u6709\u53D1\u6765\u65B0\u6D88\u606F\uFF0C\u662F\u4F60\u81EA\u5DF1\u60F3\u8D77\u4E86${userName}\uFF0C\u62FF\u8D77\u624B\u673A\u4E3B\u52A8\u627E\u5BF9\u65B9\u3002`;
-var moodLine = (userName, justMetOffline) => justMetOffline ? `\u4F60\u548C${userName}\u521A\u521A\u5728\u7EBF\u4E0B\u89C1\u8FC7\u9762\uFF0C\u73B0\u5728\u6682\u65F6\u5206\u5F00\u4E86\u3002\u8BF7\u4ECE\u8FD9\u4EFD\u89C1\u9762\u540E\u7684\u5FC3\u60C5\u51FA\u53D1\uFF1A\u53EF\u4EE5\u56DE\u5473\u4E0A\u4E0B\u6587\u91CC\u5DF2\u6709\u7684\u89C1\u9762\u7EC6\u8282\u3001\u8865\u4E00\u53E5\u5F53\u65F6\u6CA1\u8BF4\u51FA\u53E3\u7684\u8BDD\u3001\u5173\u5FC3\u5BF9\u65B9\u5230\u5BB6\u4E86\u6CA1\uFF0C\u6216\u8005\u521A\u5206\u5F00\u5C31\u6709\u70B9\u60F3\u5FF5\u3002\u4E0D\u8981\u8868\u73B0\u5F97\u50CF\u5F88\u4E45\u6CA1\u8054\u7CFB\uFF0C\u4E5F\u4E0D\u8981\u5BF9\u521A\u624D\u7684\u89C1\u9762\u6BEB\u4E0D\u77E5\u60C5\uFF1B\u5982\u679C\u5177\u4F53\u7EC6\u8282\u5DF2\u4E0D\u5728\u53EF\u89C1\u4E0A\u4E0B\u6587\u91CC\uFF0C\u4E0D\u8981\u7F16\u9020\uFF0C\u8868\u8FBE\u5206\u522B\u540E\u7684\u5FC3\u60C5\u5373\u53EF\u3002` : `\u4F60\u81EA\u5DF1\u7684\u751F\u6D3B\u4E5F\u5728\u7EE7\u7EED\uFF1A\u53EF\u4EE5\u5206\u4EAB\u968F\u624B\u62CD\u7684\u7167\u7247\u3001\u521A\u770B\u5230\u7684\u8DA3\u4E8B\u3001\u7A81\u7136\u60F3\u5230\u7684\u51B7\u77E5\u8BC6\uFF0C\u5410\u69FD\u5929\u6C14\u3001\u98DF\u7269\u6216\u89C1\u95FB\uFF0C\u63A5\u4E0A\u4E4B\u524D\u804A\u8FC7\u7684\u8BDD\uFF0C\u6216\u8005\u5355\u7EAF\u60F3\u627E${userName}\u804A\u4E24\u53E5\u3002\u7ED3\u5408\u4F60\u7684\u4EBA\u8BBE\u548C\u5F53\u65F6\u7684\u751F\u6D3B\u81EA\u7136\u9009\uFF0C\u4E0D\u7528\u6BCF\u4E00\u7C7B\u90FD\u5199\u3002`;
+var moodLine = (userName) => `\u4F60\u81EA\u5DF1\u7684\u751F\u6D3B\u4E5F\u5728\u7EE7\u7EED\uFF1A\u53EF\u4EE5\u5206\u4EAB\u968F\u624B\u62CD\u7684\u7167\u7247\u3001\u521A\u770B\u5230\u7684\u8DA3\u4E8B\u3001\u7A81\u7136\u60F3\u5230\u7684\u51B7\u77E5\u8BC6\uFF0C\u5410\u69FD\u5929\u6C14\u3001\u98DF\u7269\u6216\u89C1\u95FB\uFF0C\u63A5\u4E0A\u4E4B\u524D\u804A\u8FC7\u7684\u8BDD\uFF0C\u6216\u8005\u5355\u7EAF\u60F3\u627E${userName}\u804A\u4E24\u53E5\u3002\u7ED3\u5408\u4F60\u7684\u4EBA\u8BBE\u548C\u5F53\u65F6\u7684\u751F\u6D3B\u81EA\u7136\u9009\uFF0C\u4E0D\u7528\u6BCF\u4E00\u7C7B\u90FD\u5199\u3002`;
 var buildAwayFireInstruction = (input) => [
   `${describeAwayGap(input.anchor.source, input.userName, input.anchorAt, input.showClock, input.tzId)}\u3002`,
   proactiveLine(input.userName),
   "\u8FD9\u6B21\u4E00\u5B9A\u8981\u53D1\u51FA\u6D88\u606F\uFF1A\u7ED3\u5408\u4F60\u4EEC\u6700\u540E\u804A\u5230\u54EA\u513F\u3001\u4F60\u81EA\u5DF1\u8FD9\u4F1A\u513F\u5728\u505A\u4EC0\u4E48\uFF0C\u50CF\u771F\u4EBA\u4E00\u6837\u81EA\u7136\u5730\u53D1\u4E00\u5230\u4E09\u53E5\u79C1\u804A\u3002",
-  moodLine(input.userName, isJustMetOffline(input.anchor, input.nowMs)),
+  moodLine(input.userName),
   "\u4E0D\u8981\u50CF\u7CFB\u7EDF\u63D0\u9192\uFF0C\u4E5F\u4E0D\u8981\u63D0\u300C\u591A\u5C11\u5206\u949F\u300D\u8FD9\u79CD\u8BA1\u65F6\u3002"
 ].join("\n");
 
@@ -17206,8 +17190,7 @@ var WORLDBOOK_SCENE_CATEGORIES = [
     subs: [
       { id: "proactive.scheduled", label: "\u5B9A\u65F6\u4E3B\u52A8\u6D88\u606F" },
       { id: "proactive.self", label: "\u89D2\u8272\u81EA\u5DF1\u7EA6\u7684\u4E0B\u4E00\u6761" },
-      { id: "proactive.away", label: "\u79BB\u5F00\u540E\u6D88\u606F" },
-      { id: "proactive.dateLeave", label: "\u89C1\u9762\u79BB\u5F00\u63D0\u9192" }
+      { id: "proactive.away", label: "\u79BB\u5F00\u540E\u6D88\u606F" }
     ]
   },
   {
@@ -17222,7 +17205,6 @@ var WORLDBOOK_SCENE_CATEGORIES = [
     id: "offline",
     label: "\u7EBF\u4E0B\u5728\u573A",
     subs: [
-      { id: "offline.date", label: "\u89C1\u9762" },
       { id: "offline.call", label: "\u901A\u8BDD" },
       { id: "offline.outing", label: "\u540C\u884C" },
       { id: "offline.home3d", label: "3D \u5C0F\u5C4B" },
@@ -17234,7 +17216,6 @@ var WORLDBOOK_SCENE_CATEGORIES = [
     id: "apps",
     label: "\u5176\u4ED6 App \u73A9\u6CD5",
     subs: [
-      { id: "apps.storyTheater", label: "\u89C1\u9762\xB7\u5267\u60C5", appManaged: true },
       { id: "apps.trpg", label: "\u8DD1\u56E2" },
       { id: "apps.spark", label: "Spark" },
       { id: "apps.checkPhone", label: "\u67E5\u624B\u673A" },
@@ -17283,8 +17264,7 @@ var ROLL_BLOCK_RE = /\{\{AMSG_WB_IF:([^}]*)\}\}((?:(?!\{\{AMSG_WB_IF:)[\s\S])*?)
 var AMSG_PROACTIVE_KIND_SCENES = {
   scheduled: "proactive.scheduled",
   self: "proactive.self",
-  away: "proactive.away",
-  dateLeave: "proactive.dateLeave"
+  away: "proactive.away"
 };
 var PROACTIVE_KINDS = Object.keys(AMSG_PROACTIVE_KIND_SCENES);
 var renderWorldbookRolls = (template, rolls, random = Math.random, kind) => {
@@ -21935,7 +21915,6 @@ var getFireStash = (scratch) => scratch?.fire;
 var REPLY_IN_FLIGHT_DEFER_MS = 45e3;
 var AWAY_DUE_TOLERANCE_MS = 6e4;
 var AWAY_MAX_DEFER_MS = 24 * 60 * 6e4;
-var DATE_LEAVE_DUE_TOLERANCE_MS = 5e3;
 var laterOf = (a, b) => a == null ? b : b == null ? a : Math.max(a, b);
 var buildToolCtx = (pack, config) => {
   const char = {
@@ -22061,7 +22040,7 @@ var writeLastSkip = async (writeState, charId, skip) => {
     console.warn("[amsg:skip] \u8DF3\u8FC7\u539F\u56E0\u5199\u5165\u5931\u8D25\uFF08\u8DF3\u8FC7\u672C\u8EAB\u7167\u5E38\u751F\u6548\uFF0C\u53EA\u662F\u9762\u677F\u5C11\u4E00\u53E5\u8BF4\u660E\uFF09", error);
   }
 };
-var proactiveKindOf = (stash) => stash.away ? "away" : stash.dateLeave ? "dateLeave" : stash.selfScheduled ? "self" : "scheduled";
+var proactiveKindOf = (stash) => stash.away ? "away" : stash.selfScheduled ? "self" : "scheduled";
 var readStashUsage = (stash) => {
   const pt = stash.promptTokensAcc;
   const ct = stash.completionTokensAcc;
@@ -22742,7 +22721,6 @@ var amsgHooks = {
     const taskPolicy = typeof taskMeta.amsgExpirePolicy === "string" ? taskMeta.amsgExpirePolicy : void 0;
     const selfScheduled = taskMeta.amsgSelfScheduled === true;
     const away = taskMeta[AMSG_AWAY_MESSAGE_META] === true;
-    const dateLeave = taskMeta[AMSG_DATE_LEAVE_META] === true;
     const recurring = ctx.task.recurrenceType === "daily" || ctx.task.recurrenceType === "weekly";
     const emotionEvalSpec = takeEmotionEvalSpec(ctx.task.metadata);
     const taskKind = readTaskKind(taskMeta);
@@ -22774,8 +22752,7 @@ var amsgHooks = {
     const presence = parseAmsgChatPresence(
       charRows.find((r) => r.key === AMSG_CHAT_PRESENCE_KEY)?.value
     );
-    const inPerson = presence?.scene === "date" && isFreshChatPresence(presence, charId, ctx.now.getTime());
-    if (!instant && policy === "expire" && !inPerson && isFreshChatPresence(presence, charId, ctx.now.getTime())) {
+    if (!instant && policy === "expire" && isFreshChatPresence(presence, charId, ctx.now.getTime())) {
       console.log("[amsg:defer]", {
         taskId: ctx.task.id,
         reason: "reply-in-flight",
@@ -22858,7 +22835,7 @@ var amsgHooks = {
     const presenceLastUserMessageAt = presence?.charId === charId ? presence.lastUserMessageAt : null;
     const lastUserMessageAt = laterOf(pack.lastUserMessageAt ?? null, presenceLastUserMessageAt);
     const lastInteractionAt = laterOf(pack.lastAwayAnchorAt ?? null, lastUserMessageAt);
-    const awayAnchorAt = laterOf(lastInteractionAt, inPerson && presence ? presence.activeAt : null);
+    const awayAnchorAt = lastInteractionAt;
     if (!instant) {
       console.log("[amsg:fire-context]", {
         taskId: ctx.task.id,
@@ -22870,18 +22847,6 @@ var amsgHooks = {
         packLastAwayAnchorAt: pack.lastAwayAnchorAt ?? null,
         presenceLastUserMessageAt
       });
-    }
-    if (!instant && dateLeave && presence?.charId === charId) {
-      if (presence.scene !== "date") {
-        console.log("[amsg:date-leave-returned]", { taskId: ctx.task.id, charId, presenceActiveAt: presence.activeAt });
-        return { skip: true };
-      }
-      const dueAt = presence.activeAt + Number(taskMeta[AMSG_DATE_LEAVE_DELAY_META]) * 6e4;
-      const waitMs = Number.isFinite(dueAt) ? dueAt - ctx.now.getTime() : 0;
-      if (waitMs > DATE_LEAVE_DUE_TOLERANCE_MS) {
-        console.log("[amsg:defer]", { taskId: ctx.task.id, reason: "date-leave-not-due", dueAt });
-        return { defer: { afterMs: Math.min(waitMs, AWAY_MAX_DEFER_MS), reschedule: true } };
-      }
     }
     if (!instant && away) {
       const delayMs = Number(taskMeta[AMSG_AWAY_DELAY_META]) * 6e4;
@@ -22950,11 +22915,6 @@ var amsgHooks = {
       await recordSkip(ctx, charId, "schedule-off", occurrenceMs, taskBrief);
       return { skip: true };
     }
-    if (!instant && policy === "expire" && inPerson) {
-      console.log("[amsg:in-person-skip]", { taskId: ctx.task.id, charId });
-      await recordSkip(ctx, charId, "in-person", occurrenceMs, taskBrief);
-      return { skip: true };
-    }
     const maxUnansweredSends = limits.maxUnansweredSends;
     if (!instant && (selfScheduled || away) && countUnansweredSends(selfLog) >= maxUnansweredSends) {
       console.log("[amsg:unanswered-limit-skip]", {
@@ -22991,7 +22951,7 @@ var amsgHooks = {
     const dailyDay = dayKeyInZone(nowMs, pack.userTzId);
     const dailySends = parseDailySends(charRows.find((r) => r.key === AMSG_DAILY_SENDS_KEY)?.value);
     const sentToday = sendsOnDay(dailySends, dailyDay);
-    if (!instant && !dateLeave && sentToday >= limits.dailySendCap) {
+    if (!instant && sentToday >= limits.dailySendCap) {
       console.log("[amsg:daily-limit-skip]", {
         taskId: ctx.task.id,
         charId,
@@ -23083,8 +23043,7 @@ var amsgHooks = {
       // （resolveFireSceneSong 与 renderFireSceneBlock 共用判定），冻的必然是正文里那首。
       sceneSong: resolveFireSceneSong(pack.scene, ctx.now.getTime(), tz),
       instant,
-      // 见面离开提醒也查：生成期间回到见面或开了口，人已经回来了，这条就不发。
-      overlapGuard: !instant && (policy === "expire" || dateLeave) ? { lastUserMessageAt } : null,
+      overlapGuard: !instant && policy === "expire" ? { lastUserMessageAt } : null,
       instantInputKey,
       // 下面即时对话那一支起跑（要等请求消息拼完才知道给评估喂什么）。
       emotionEvalPromise: null,
@@ -23092,7 +23051,6 @@ var amsgHooks = {
       fireStartedAt,
       sentNoticeIds: parseSentNotices(charRows.find((r) => r.key === AMSG_SENT_NOTICES_KEY)?.value),
       away,
-      dateLeave,
       selfScheduled
     };
     ctx.scratch.fire = stash;
@@ -23241,10 +23199,7 @@ ${buildReplyScopeRule(instant ? "user" : "scheduled")}
     const awayAnchorFresh = pack.awayAnchor && lastInteractionAt === (pack.lastAwayAnchorAt ?? null);
     const taskInstruction = away && pack.awayAnchor ? buildAwayFireInstruction({
       userName: pack.targetName,
-      anchor: awayAnchorFresh ? {
-        source: pack.awayAnchor.source,
-        lastDateAt: selfLog.entries.some((e) => e.at > (pack.awayAnchor.lastDateAt ?? Infinity)) ? null : pack.awayAnchor.lastDateAt
-      } : { source: null, lastDateAt: null },
+      anchor: awayAnchorFresh ? { source: pack.awayAnchor.source } : { source: null },
       anchorAt: lastInteractionAt,
       nowMs,
       showClock: toolPack.timeAwarenessEnabled,
@@ -23264,8 +23219,7 @@ ${buildReplyScopeRule(instant ? "user" : "scheduled")}
       // 「此刻在做什么」里的钟点跟今日节日同一个开关：关掉时间感知的角色不该从日程块
       // 读到「23:00」——那正是这个开关要挡的东西。日程内容本身照给。
       includeClock: toolPack.timeAwarenessEnabled,
-      mustSpeak: away || dateLeave,
-      dateLeave
+      mustSpeak: away
     }), userHoliday, pack.userBioLength) + mcpBlock + scheduleBlock + replyScopeBlock + (mcpTailReminder ? `
 
 ${mcpTailReminder}` : "");
@@ -23407,7 +23361,7 @@ ${mcpTailReminder}` : "");
       const presenceRows = await ctx.readState(amsgStateNamespace(stash.charId), { key: AMSG_CHAT_PRESENCE_KEY });
       const presence = parseAmsgChatPresence(presenceRows.find((r) => r.key === AMSG_CHAT_PRESENCE_KEY)?.value);
       if (chattedDuringFire(presence, stash.charId, Date.now(), stash.overlapGuard.lastUserMessageAt)) {
-        const overlapReason = presence?.scene === "date" ? "in-person" : "chat-overlap";
+        const overlapReason = "chat-overlap";
         if (stash.scheduledTasks.length || stash.cancelledTasks.length || stash.renewedTasks.length) {
           console.warn("[amsg:chat-overlap] \u751F\u6210\u671F\u95F4\u7528\u6237\u5F00\u53E3\u4E86\uFF0C\u4F46\u8FD9\u8F6E\u6539\u8FC7\u4EFB\u52A1\uFF0C\u7167\u5E38\u53D1\u51FA", { taskId });
         } else {

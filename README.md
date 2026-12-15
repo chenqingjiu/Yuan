@@ -33,7 +33,6 @@
 | 👥 **群聊** | 拉一群角色互相唠嗑，看它们修罗场 |
 | 🏠 **小小窝** | 布置房间放角色进去挂机；内含**像素家园**和**记忆潜行**（3DS 双屏像素 RPG，潜进角色的记忆里逛一圈）|
 | 🔍 **查手机** | 检查角色手机里的秘密，发现它们背着你干什么 |
-| 🗓️ **见面** | 和角色"线下见面"，配合 TTS 做约会模拟 |
 | 📇 **档案** | 用户档案中枢：管理你的人设、关系标签、和角色互写印象 |
 | 🏦 **存钱罐** | 虚拟货币系统，虽然钱是假的 |
 | 📓 **交换日记** | 角色会偷偷写关于你的事，可能写你坏话 |
@@ -111,7 +110,7 @@ pnpm dev
 
 **TTS（可选）**：语音支持 MiniMax、Fish Audio、ElevenLabs 三选一。在「设置 → 语音与写歌」填写所选服务的 Key 和模型，再到角色的语音设置填写对应音色 ID；未配置时仍可正常使用文字聊天。
 
-ElevenLabs 新配置默认使用 Eleven v4，也可选择 v4 Turbo。聊天、电话与见面保留 v4 的情绪、音效、节奏 Audio Tags 和 IPA 发音；v4 不支持数值语速、Style、Speaker Boost 或 SSML，当前仍等待完整音频后播放。接入能力与限制见 [ElevenLabs 语音说明](docs/elevenlabs-tts.md)。
+ElevenLabs 新配置默认使用 Eleven v4，也可选择 v4 Turbo。聊天与电话保留 v4 的情绪、音效、节奏 Audio Tags 和 IPA 发音；v4 不支持数值语速、Style、Speaker Boost 或 SSML，当前仍等待完整音频后播放。接入能力与限制见 [ElevenLabs 语音说明](docs/elevenlabs-tts.md)。
 
 > 也可以建 `.env.local` 文件预填默认值，但设置里的优先级更高。
 

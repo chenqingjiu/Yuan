@@ -95,7 +95,6 @@ export const BUILTIN_WIDGET_KINDS: Readonly<Record<string, LauncherWidgetKind>> 
     { kind: 'lastCall', name: '最近通话', app: 'call', description: '上一次通话的时间和时长。', sizes: sizes('2x1', '2x2'), fields: ['character'] },
     { kind: 'groupLatest', name: '群聊最新', app: 'group_chat', description: '群里的最新一条消息。', sizes: sizes('2x2', '2x1', '4x2'), fields: ['group'] },
     { kind: 'phoneSnoop', name: 'TA 的手机动态', app: 'check_phone', description: '从角色手机里翻到的最新几条记录。', sizes: sizes('2x2', '4x2'), fields: ['character'] },
-    { kind: 'dateResume', name: '继续见面', app: 'date', description: '回到上次没结束的见面。', sizes: sizes('2x2', '4x2'), fields: ['character'] },
     { kind: 'userCard', name: '我的名片', app: 'user', description: '你的头像、名字和简介。', sizes: sizes('2x1', '2x2') },
     { kind: 'bankToday', name: '今日预算', app: 'bank', description: '今天花了多少，日预算还剩多少。', sizes: sizes('2x1', '2x2') },
     { kind: 'bankGoals', name: '存钱目标', app: 'bank', description: '每个存钱目标攒到哪了。', sizes: sizes('2x2', '4x2') },

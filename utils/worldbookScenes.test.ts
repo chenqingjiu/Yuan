@@ -14,14 +14,14 @@ import {
 
 describe('世界书生效场景 · 令牌语义', () => {
     it('undefined / null 表示所有场景，[] 表示哪里都不生效', () => {
-        expect(isWorldbookSceneAllowed({}, 'offline.date')).toBe(true);
+        expect(isWorldbookSceneAllowed({}, 'offline.call')).toBe(true);
         expect(isWorldbookSceneAllowed({ scenes: null }, 'apps.trpg')).toBe(true);
         expect(isWorldbookSceneAllowed({ scenes: [] }, 'apps.trpg')).toBe(false);
     });
 
     it('分类令牌覆盖整个分类（含隐藏子场景），子场景令牌只管那一个', () => {
         expect(isWorldbookSceneAllowed({ scenes: ['chat'] }, 'chat.private')).toBe(true);
-        expect(isWorldbookSceneAllowed({ scenes: ['chat'] }, 'offline.date')).toBe(false);
+        expect(isWorldbookSceneAllowed({ scenes: ['chat'] }, 'offline.call')).toBe(false);
         expect(isWorldbookSceneAllowed({ scenes: ['apps.trpg'] }, 'apps.trpg')).toBe(true);
         expect(isWorldbookSceneAllowed({ scenes: ['apps.trpg'] }, 'apps.spark')).toBe(false);
     });
@@ -38,12 +38,7 @@ describe('世界书生效场景 · 令牌语义', () => {
 
     it('认不出的令牌忽略，不报错', () => {
         expect(isWorldbookSceneAllowed({ scenes: ['apps.notYet', 'bogus'] }, 'apps.trpg')).toBe(false);
-        expect(isWorldbookSceneAllowed({ scenes: ['bogus', 'offline.date'] }, 'offline.date')).toBe(true);
-    });
-
-    it('appManaged 场景一律放行，开关不管它', () => {
-        expect(isWorldbookSceneAllowed({ scenes: [] }, 'apps.storyTheater')).toBe(true);
-        expect(isWorldbookSceneEnabled([], 'apps.storyTheater')).toBe(false);
+        expect(isWorldbookSceneAllowed({ scenes: ['bogus', 'offline.call'] }, 'offline.call')).toBe(true);
     });
 
     it('登记表里的子场景 id 都以所属分类为前缀且不重复', () => {
@@ -66,7 +61,6 @@ describe('世界书生效场景 · 开关规整', () => {
         expect(next).not.toContain('apps');
         expect(next).not.toContain('apps.trpg');
         expect(next).toContain('apps.bank'); // 隐藏的也保留
-        expect(next).not.toContain('apps.storyTheater'); // appManaged 不写令牌
         expect(setWorldbookScene(next, 'apps.trpg', true)).toBeUndefined();
     });
 
@@ -95,7 +89,7 @@ describe('世界书生效场景 · 开关规整', () => {
     });
 
     it('认不出的令牌在改开关时原样保留', () => {
-        expect(setWorldbookScene(['apps.future'], 'offline.date', true)).toEqual(['offline.date', 'apps.future']);
+        expect(setWorldbookScene(['apps.future'], 'offline.call', true)).toEqual(['offline.call', 'apps.future']);
         expect(normalizeWorldbookScenes([])).toEqual([]);
     });
 
@@ -104,7 +98,6 @@ describe('世界书生效场景 · 开关规整', () => {
         expect(getWorldbookSceneCategoryState([], 'apps')).toBe('none');
         expect(getWorldbookSceneCategoryState(['apps.trpg'], 'apps')).toBe('some');
         expect(getWorldbookSceneCategoryState(['chat.collaboration'], 'chat')).toBe('some');
-        expect(getWorldbookSceneCategoryState(['apps.storyTheater'], 'apps')).toBe('none');
     });
 });
 
@@ -124,10 +117,10 @@ describe('世界书生效场景 · 存取', () => {
         const outing = getWorldbookSceneRows('offline').find(row => row.label === '同行')!;
         const outingOnly = setWorldbookScene([], outing.sceneIds[0], true);
         const text = serializeSullyWorldbook([
-            { ...base, id: 'a', scenes: ['apps', 'offline.date'] }, { ...base, id: 'b', scenes: [] }, { ...base, id: 'c' },
+            { ...base, id: 'a', scenes: ['apps', 'offline.call'] }, { ...base, id: 'b', scenes: [] }, { ...base, id: 'c' },
             { ...base, id: 'd', scenes: outingOnly },
         ]);
-        expect(parseStandardWorldbook(text, 'g').map(b => b.scenes)).toEqual([['apps', 'offline.date'], [], undefined, ['offline.outing']]);
+        expect(parseStandardWorldbook(text, 'g').map(b => b.scenes)).toEqual([['apps', 'offline.call'], [], undefined, ['offline.outing']]);
         const tavern = JSON.stringify({ entries: { 0: { content: 'c', scenes: ['apps'] } } });
         expect(parseStandardWorldbook(tavern, 'g')[0].scenes).toBeUndefined();
     });

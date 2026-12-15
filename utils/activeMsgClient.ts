@@ -11,7 +11,7 @@ import { collectDeferredWorldbookRolls, deferWorldbookRolls, filterWorldbooksFor
 import { ackStoppedReplyReceipts, stoppedReplyStateEntries } from './amsgStoppedReplyClient';
 import { loadCharacterContextMessages } from './chatContextRange';
 import { expandHomeContextHistory } from './homeContextSegments';
-import { protectPendingChatTurn } from './storyTheaterTimeline';
+import { protectPendingChatTurn } from './pendingChatTurn';
 import { canReusePalaceRecall, renderSmartContextGuidance, type PreparedPalaceRecall } from './memoryPalace/smartContext';
 import { readRecallRuntimeSnapshot, type RecallTrace } from './memoryPalace/trace';
 import { ReiClient, classifyClientStateWrite } from '@rei-standard/amsg-client';
@@ -50,7 +50,7 @@ import { recordRescueFromConfigCheck } from './amsgRescueAlert';
 import { describeD1LimitCode } from './amsgD1Limits';
 import { explainCfTokenRejection, parseAmsgBundleChannel, parseAmsgSelfUpdateState, type AmsgBundleChannel, type AmsgSelfUpdateReport } from './amsgSelfUpdateState';
 import { RELEASE_CHANNEL } from './releaseChannel';
-import { AMSG_AWAY_DELAY_META, AMSG_AWAY_MESSAGE_META, AMSG_AWAY_QUIET_META, AMSG_DATE_LEAVE_META, AMSG_DATE_LEAVE_DELAY_META, buildAwayTaskInstruction, buildDateLeaveInstruction, buildTaskInstruction, resolveSendAtMs } from './amsgFireSchedule';
+import { AMSG_AWAY_DELAY_META, AMSG_AWAY_MESSAGE_META, AMSG_AWAY_QUIET_META, buildAwayTaskInstruction, buildTaskInstruction, resolveSendAtMs } from './amsgFireSchedule';
 import {
   getPendingTasks, isAmsg2EnabledForChar,
   parseRemoteTaskLastError, RemoteTaskLastError, type RemoteTaskProjection,
@@ -1136,7 +1136,7 @@ const buildTimeGapHint = async (charId: string) => {
     // 时间差在渲染时刻才算（formatTimeSinceUser），这里只取原始时间戳——
     // 满血链路会把它放进 fire_pack，worker 到点用「fire 时刻」重算，不吃排程时的陈旧值。
     // 「真实用户消息」判定与防穿帮闸共用同一叶子 helper（见 amsg2ExpireGuard）；
-    // lastAwayAnchorAt 额外把线下见面与实时通话记录算进在场起点（见 awayMessageCore）。
+    // lastAwayAnchorAt 额外把实时通话记录算进在场起点（见 awayMessageCore）。
     lastUserMessageAt: getLastRealUserMessageAt(recentMessages),
     lastAwayAnchorAt: getLastAwayAnchorAt(recentMessages),
     // 离开后消息到点按起点类型现算说法（与本地 awayMessagePrompt 同一份逻辑）。
@@ -1261,7 +1261,7 @@ export const buildFirePack = async (
       }
       recallTrace = opts.palaceRecall.trace;
     } else if (char.memoryPalaceEnabled || smartContextEnabled) {
-      // 自适应上下文的原文只到宫殿水位为止，刚归档的内容（比如一场见面）只能靠召回取回；
+      // 自适应上下文的原文只到宫殿水位为止，刚归档的内容只能靠召回取回；
       // 不跑这一步，云端角色对刚归档的事一无所知。查询用的就是下面要烘进模板的同一份近史。
       const { injectMemoryPalace } = await import('./memoryPalace/pipeline');
       // 智能语境独立于宫殿开关；没有启用宫殿时仍需本地语境分析。
@@ -3543,8 +3543,6 @@ export const ActiveMsgClient = {
       selfScheduled?: boolean;
       /** 离开后消息（见 docs/away-message.md）：不占任务名额，指令换成「对方离开了这么久」那份。 */
       away?: { delayMinutes: number; quietHours?: { start: number; end: number; zone?: 'char' } | null };
-      /** 见面离开提醒（见 docs/date-leave-reminder.md）：同样不占任务名额。 */
-      dateLeave?: { delayMinutes: number };
     };
     /** 编辑/续期时传旧任务 uuid：先取消它再新建（不传 = 纯新建）。 */
     replaceTaskUuid?: string;
@@ -3569,7 +3567,7 @@ export const ActiveMsgClient = {
     const pendingOthers = getPendingTasks(config, Date.now())
       .filter((t) => t.taskUuid !== replaceTaskUuid);
     // 离开后消息是用户开的系统任务，不跟角色抢名额；名额满时它也不能建不出来。
-    if (!task.away && !task.dateLeave && pendingOthers.length >= maxActiveTasks) {
+    if (!task.away && pendingOthers.length >= maxActiveTasks) {
       throw new Error(`该角色已经排好了 ${maxActiveTasks} 次主动消息，到上限了（上限在「主动频率」里调），请先取消或合并已有的。`);
     }
 
@@ -3618,7 +3616,6 @@ export const ActiveMsgClient = {
         // 自排标记：到点兜底闸只拦带它的任务（用户面板排的不带、不受连发上限管）。
         ...(task.selfScheduled ? { amsgSelfScheduled: true } : {}),
         ...(task.away ? { [AMSG_AWAY_MESSAGE_META]: true, [AMSG_AWAY_DELAY_META]: task.away.delayMinutes, ...(task.away.quietHours ? { [AMSG_AWAY_QUIET_META]: task.away.quietHours } : {}) } : {}),
-        ...(task.dateLeave ? { [AMSG_DATE_LEAVE_META]: true, [AMSG_DATE_LEAVE_DELAY_META]: task.dateLeave.delayMinutes } : {}),
       },
     };
 
@@ -3640,7 +3637,6 @@ export const ActiveMsgClient = {
       // 离开后消息的说法由 worker 到点按 fire_pack.awayAnchor 现算，这一份是旧包缺字段时的兜底。
       payload.metadata.amsgTaskInstruction = task.away
         ? buildAwayTaskInstruction(task.away.delayMinutes, { showTime: char.timeAwarenessEnabled !== false })
-        : task.dateLeave ? buildDateLeaveInstruction()
         : buildTaskInstruction(task.mode, task.promptHint);
       // 服务端要求「completePrompt 或 messages」二选一，且 messages 必须非空、
       // content 必须非空字符串，所以这里给一条占位。到点真正发给 LLM 的 messages 由

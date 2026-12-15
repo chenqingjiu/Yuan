@@ -36,7 +36,6 @@ export async function prepareInheritedHistory(source: IDBDatabase, target: IDBDa
         if (options.memory) for (const key of ['memories', 'refinedMemories', 'activeMemoryMonths', 'impression', 'selfInsights']) copy[key] = walk(structuredClone(original[key]));
         copy.activeMsg2Config = { ...copy.activeMsg2Config, enabled: false, instantChatEnabled: false, tasks: [] };
         if (copy.awayMessage) copy.awayMessage.enabled = false;
-        if (copy.dateLeaveReminder) copy.dateLeaveReminder.enabled = false;
     }
     return Object.fromEntries(Object.entries(tables).map(([table, rows]) => [table, rows.map(row => walk(row))]));
 }

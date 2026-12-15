@@ -423,7 +423,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                         <div className="pt-2 border-t border-slate-100">
                             <SettingSwitchRow label="隐藏系统日志" checked={settingsHideSysLogs} onToggle={() => setSettingsHideSysLogs(!settingsHideSysLogs)} />
                             <p className="text-[10px] text-slate-400 mt-2 leading-relaxed">
-                                开启后隐藏见面/小程序等自动产生的灰色提示（转账、戳一戳、发图提示除外）。
+                                开启后隐藏小程序等自动产生的灰色提示（转账、戳一戳、发图提示除外）。
                             </p>
                         </div>
                     </ChatSettingsSection>

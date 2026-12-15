@@ -127,10 +127,6 @@ import { getPendingReplyText } from '../utils/pendingReply';
 import { findExpiredCallSnapshots } from '../utils/callSnapshotRetention';
 import {
   companionAvatarSource,
-  companionExpressionKey,
-  hasDatePortraits,
-  listCompanionDateOutfits,
-  normalizeCompanionSkinSetId,
   resolveCompanionPortrait,
 } from '../utils/companionAvatar';
 import VoiceFavoriteActionSheet from '../components/voice/VoiceFavoriteActionSheet';
@@ -246,7 +242,7 @@ const sanitizeAssistantOutput = (raw: string) => {
   // Strip ALL [emotion]/【emotion】 tags (any position) so they're never shown or read.
   return stripCallTextFormatting(stripEmotionTags(raw)
     .replace(/^\s*(?:\[\s*通话\s*\]\s*)+/gim, '')
-    .replace(/^\s*(?:\[\s*(?:聊天|约会)\s*\]\s*)+/gim, '')
+    .replace(/^\s*(?:\[\s*聊天\s*\]\s*)+/gim, '')
     .replace(/^\s*\[?\d{1,2}:\d{2}(?::\d{2})?\]?\s*/gm, '')
     .replace(/^\s*\[?\d{4}[\/-]\d{1,2}[\/-]\d{1,2}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?\]?\s*/gm, '')
     .replace(/^\s*时间戳[:：].*$/gim, ''));
@@ -484,12 +480,12 @@ ${currentVoiceActingGuide()}
 
 ### 历史消息的来源标记（重要）
 
-对话历史里每条消息都带来源标签：[聊天] 是你们平时在手机上打字聊的，[通话] 是打电话/视频时说的，[约会] 是见面时发生的。它们同属一段真实经历，按时间顺序排列。
-**你现在正在通话中**——历史末尾连续的 [通话] 消息就是这通${mode === 'video' ? '视频' : '电话'}的现场，对方刚说的话就在那里。之前的 [聊天] [约会] 是背景记忆，可以自然提起，但**不要把话题当成文字聊天的延续**，更不要忘记对方几秒钟前在电话里刚说过的话——真人打电话不会转头就忘。
+对话历史里每条消息都带来源标签：[聊天] 是你们平时在手机上打字聊的，[通话] 是打电话/视频时说的。它们同属一段真实经历，按时间顺序排列。
+**你现在正在通话中**——历史末尾连续的 [通话] 消息就是这通${mode === 'video' ? '视频' : '电话'}的现场，对方刚说的话就在那里。之前的 [聊天] 是背景记忆，可以自然提起，但**不要把话题当成文字聊天的延续**，更不要忘记对方几秒钟前在电话里刚说过的话——真人打电话不会转头就忘。
 
 ### 底线
 
-只输出你在电话里会**说出口**的话。不要输出 [通话]、[聊天]、[约会] 这类系统标记，不要输出时间戳。`;
+只输出你在电话里会**说出口**的话。不要输出 [通话]、[聊天] 这类系统标记，不要输出时间戳。`;
   const voiceLangPrompt = callVoiceTranslationPrompt(voiceLang);
   return [coreContext, timeContext, callPrompt, voiceLangPrompt].filter(Boolean).join('\n\n');
 };
@@ -888,19 +884,13 @@ const CallApp: React.FC = () => {
   useLocalBackHandler(() => { closePlacement(); return true; }, 25, placementOpen && viewMode === 'in-call');
   useEffect(() => { setPlacementOpen(false); }, [viewMode, selectedCharId]);
   const selectedVisualSource = companionAvatarSource(selectedChar);
-  const selectedDateOutfits = useMemo(() => listCompanionDateOutfits(selectedChar), [selectedChar]);
-  const selectedDateOutfitId = normalizeCompanionSkinSetId(selectedChar?.companionAvatar?.skinSetId);
-  const selectedDateOutfit = selectedDateOutfits.find(outfit => outfit.id === selectedDateOutfitId) || selectedDateOutfits[0];
-  const staticVideoSource = roleCamera.view === 'upload' || roleCamera.view === 'date' ? roleCamera.view : undefined;
+  const staticVideoSource = roleCamera.view === 'upload' ? roleCamera.view : undefined;
   const staticVideoPortrait = selectedChar && staticVideoSource
     ? resolveCompanionPortrait(selectedChar, avatarPerformance.emotion, avatarPerformance.faces || [], staticVideoSource)
     : undefined;
-  const staticVideoExpressionKey = companionExpressionKey(avatarPerformance.emotion, avatarPerformance.faces || []);
   const hasSelectedVideoVisual = selectedVisualSource === 'model'
     ? Boolean(selectedChar?.videoAvatar)
-    : selectedVisualSource === 'upload'
-      ? Boolean(selectedChar?.companionAvatar?.imageRef)
-      : hasDatePortraits(selectedChar);
+    : Boolean(selectedChar?.companionAvatar?.imageRef);
   // 通话与普通聊天共用主动消息的云端快照。每个落库点都打脏，微任务会把同一轮
   // 的多次调用合并；这样用户通话后立刻关 App，也不会让角色漏掉刚发生的内容。
   const markCallTurnDirty = (opts?: { syncAway?: boolean }) => {
@@ -938,7 +928,7 @@ const CallApp: React.FC = () => {
   // 记忆宫殿后置流程要读角色最新状态（异步跑，闭包里的会过期）
   const charactersRef = useRef(characters);
   useEffect(() => { charactersRef.current = characters; }, [characters]);
-  // 通话轮次后的水位线整理（与聊天/见面同一套流程；全局「正在整理记忆」
+  // 通话轮次后的水位线整理（与聊天同一套流程；全局「正在整理记忆」
   // 提示由 pipeline 广播、OSContext 统一弹，这里只兜完成/失败的反馈）。
   const runCallMemoryPalaceHook = (char: CharacterProfile) => {
     let lastStatus = '';
@@ -1560,8 +1550,7 @@ const CallApp: React.FC = () => {
   const handleHangup = () => {
     setShowHangupConfirm(true);
   };
-  // 与聊天 / 约会完全同一条历史管线（ChatPrompts.buildMessageHistory，约会的
-  // buildDateHistory 也是它）：[聊天] [通话] [约会] 三种来源是同一条"真正的
+  // 与聊天完全同一条历史管线（ChatPrompts.buildMessageHistory）：[聊天] [通话] 两种来源是同一条"真正的
   // 上下文"，按时间顺序注入；来源标签、角色时区时间戳、图片(image_url)/表情/
   // 引用回复的处理全部与其它入口一致，不再手搓一套只属于通话的格式。
   const buildHistoryMessages = async (
@@ -1856,7 +1845,7 @@ ${sentencePlan}`;
             const partial = parseCallAssistantMessage({ content: fullText }, false);
             const direction = partial.performanceCues?.at(-1)?.direction || partial.performance;
             const signature = direction ? JSON.stringify(direction) : '';
-            if (callMode === 'video' && (roleCamera.view === 'model' || roleCamera.view === 'date') && direction && signature !== lastLiveDirection) {
+            if (callMode === 'video' && roleCamera.view === 'model' && direction && signature !== lastLiveDirection) {
               lastLiveDirection = signature;
               applyPerformanceDirection(direction);
             }
@@ -2918,8 +2907,6 @@ ${sentencePlan}`;
             modelFormat={selectedChar?.videoAvatar?.format}
             avatarSource={selectedVisualSource}
             staticImageName={selectedChar?.companionAvatar?.fileName}
-            hasDatePortraits={hasDatePortraits(selectedChar)}
-            dateOutfitName={selectedDateOutfit?.name}
             cameraMode={setupCameraMode}
             hasFakeImage={!!fakeUserCameraRef}
             accentColor={accentColor}
@@ -2929,7 +2916,6 @@ ${sentencePlan}`;
             onChooseLive2DFolder={chooseLive2DDirectory}
             onChooseAvatarSource={chooseVideoAvatarSource}
             onChooseStaticImage={chooseStaticAvatarImage}
-            onManageDatePortraits={() => openApp(AppID.Date)}
             onConfigureLive2D={selectedChar?.videoAvatar?.format === 'live2d' ? () => {
               setLive2DWardrobeOnboarding(true);
               setShowLive2DSettings(true);
@@ -3085,8 +3071,8 @@ ${sentencePlan}`;
                     <Cube size={15} weight="fill" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[10px] tracking-[0.16em] text-white/35">角色形象 · {selectedVisualSource === 'upload' ? '静态图片' : selectedVisualSource === 'date' ? '见面立绘' : selectedChar?.videoAvatar?.format === 'live2d' ? 'LIVE2D' : selectedChar?.videoAvatar?.format === 'vrm' ? 'VRM' : '未选择'}</span>
-                    <span className="mt-0.5 block truncate text-xs text-white/70">{selectedVisualSource === 'upload' ? selectedChar?.companionAvatar?.fileName || 'PNG / GIF' : selectedVisualSource === 'date' ? selectedDateOutfit?.name || '按通话情绪切换表情' : selectedChar?.videoAvatar?.fileName || '动态模型、静态图片或见面立绘'}</span>
+                    <span className="block text-[10px] tracking-[0.16em] text-white/35">角色形象 · {selectedVisualSource === 'upload' ? '静态图片' : selectedChar?.videoAvatar?.format === 'live2d' ? 'LIVE2D' : selectedChar?.videoAvatar?.format === 'vrm' ? 'VRM' : '未选择'}</span>
+                    <span className="mt-0.5 block truncate text-xs text-white/70">{selectedVisualSource === 'upload' ? selectedChar?.companionAvatar?.fileName || 'PNG / GIF' : selectedChar?.videoAvatar?.fileName || '动态模型或静态图片'}</span>
                   </span>
                   <span className="text-xs text-white/30">{hasSelectedVideoVisual ? '设置' : '引导'}</span>
                 </button>
@@ -3553,8 +3539,6 @@ ${sentencePlan}`;
             model={!showLive2DSettings && roleCamera.view === 'model' ? selectedChar?.videoAvatar : undefined}
             staticAvatarSource={staticVideoSource}
             staticPortraitValue={staticVideoPortrait}
-            staticExpressionKey={staticVideoExpressionKey}
-            staticSpriteConfig={selectedChar?.spriteConfig}
             rolePlacement={placement}
             motionState={displayCallState}
             emotion={avatarEmotion}

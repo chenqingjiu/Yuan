@@ -190,7 +190,6 @@ async function collectBrokenCharacterHints(
     }
   });
   await scanBounded('diaries', 200, row => note(row?.charId, row?.charName));
-  await scanBounded('story_theaters', 200, row => note(row?.charId, row?.charName));
   return hints;
 }
 

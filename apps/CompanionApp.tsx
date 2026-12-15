@@ -709,7 +709,7 @@ function CompanionCall({ archive, char, returnToPartners, user, api: storedApi, 
           </fieldset>}
         </section>
         <section><h3>角色画面</h3><div className="companion-option"><span>角色镜头形象</span><RoleCameraSelect char={char} camera={roleCamera}/></div>
-          <label className="companion-tool-row"><span className="companion-tool-copy"><strong>沉浸式表演</strong><small id="companion-acting-hint">动态模型随台词做动作，见面立绘切换已配置的表情，Chibi 保持原样。生成可能稍慢，取决于对话模型。</small></span>
+          <label className="companion-tool-row"><span className="companion-tool-copy"><strong>沉浸式表演</strong><small id="companion-acting-hint">动态模型随台词做动作，立绘切换已配置的表情，Chibi 保持原样。生成可能稍慢，取决于对话模型。</small></span>
             <input type="checkbox" className="companion-switch" aria-label="沉浸式表演" aria-describedby="companion-acting-hint" checked={immersive} onChange={event => {
               const on = event.target.checked; setImmersive(on); trackEvent('开关同行沉浸式表演', { 状态: on ? '开' : '关' });
             }}/>

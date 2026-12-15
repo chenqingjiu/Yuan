@@ -4,7 +4,6 @@ import type { CharacterProfile, UserProfile } from '../types';
 import { DB } from './db';
 import { loadCharacterContextMessages, loadCharacterContextRange } from './chatContextRange';
 import { buildChatRequestPayload } from './chatRequestPayload';
-import { DatePrompts } from './datePrompts';
 import * as palace from './memoryPalace/pipeline';
 
 const userProfile = { name: '用户' } as UserProfile;
@@ -61,16 +60,6 @@ describe('以 ChatApp 实际发送链路为基准核对上下文', () => {
         expect(markerNumbers(chat.cleanedApiMessages)).toEqual(expected);
         expect(markerNumbers(recall.mock.calls[0][1])).toEqual(expected);
 
-        const dateRows = await loadCharacterContextMessages(charId);
-        expect(dateRows.map(message => message.id)).toEqual(chatRange.messages.map(message => message.id));
-        for (const variant of ['send', 'reroll'] as const) {
-            const date = await DatePrompts.buildSessionPayload({
-                char, userProfile, allMsgs: dateRows, emojis: [],
-                userText: dateRows.at(-1)!.content, variant,
-            });
-            expect(markerNumbers(date.messages)).toEqual(expected);
-        }
-        expect(markerNumbers((await DatePrompts.buildPeekPayload({ char, userProfile, allMsgs: dateRows, emojis: [] })).messages)).toEqual(expected);
         const home=await buildHomeConversationPayload({char,user:userProfile,api:{} as any,scene:{roomId:'r',roomName:'客厅',present:true,actions:[]} as any,records:[{id:'parity-turn',turnId:'parity-turn',actor:'user',kind:'message',source:'user',text:'原文标记241结束',at:1700000000241,roomId:'r',roomName:'客厅'}],signal:new AbortController().signal});
         expect(markerNumbers(home.slice(1))).toEqual(expected);
         expect(markerNumbers(recall.mock.calls.at(-1)![1])).toEqual(expected);
@@ -95,7 +84,6 @@ describe('以 ChatApp 实际发送链路为基准核对上下文', () => {
         expect(chat.cleanedApiMessages).toEqual([]);
         expect(recall.mock.calls[0][1]).toEqual([]);
         expect(JSON.stringify(chat.fullMessages)).not.toContain('被隐藏消息触发的世界书正文');
-        expect(markerNumbers((await DatePrompts.buildPeekPayload({ char, userProfile, allMsgs: rows, emojis: [] })).messages)).toEqual([]);
         const manual = await buildChatRequestPayload({
             scene: 'chat.private',
             char: { ...char, contextRangeMode: 'manual', contextLimit: 10 },

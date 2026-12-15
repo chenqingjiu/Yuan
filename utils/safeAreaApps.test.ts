@@ -9,7 +9,7 @@ import { shellHandlesSafeArea, SELF_SAFE_AREA_APPS } from './safeAreaApps';
 const SELF_HANDLED: AppID[] = [
     AppID.Launcher, AppID.VRWorld, AppID.Chat, AppID.GroupChat, AppID.Social,
     AppID.Settings, AppID.Character, AppID.ThemeMaker, AppID.Appearance, AppID.Gallery,
-    AppID.Date, AppID.User, AppID.Journal, AppID.Schedule, AppID.Room, AppID.CheckPhone,
+    AppID.User, AppID.Journal, AppID.Schedule, AppID.Room, AppID.CheckPhone,
     AppID.FAQ, AppID.Game, AppID.Worldbook, AppID.Bank,
     AppID.XhsStock, AppID.XhsFreeRoam, AppID.Songwriting, AppID.Music,
     AppID.Call, AppID.VoiceDesigner, AppID.MemoryPalace,
@@ -35,7 +35,7 @@ describe('shellHandlesSafeArea', () => {
     // 以后真有弹窗要用，把那个文件挪到按行断言，别直接删守卫。
     const CHROME_TOP_SOURCES = [
         'SocialApp', 'XhsStockApp', 'XhsFreeRoamApp', 'music/MusicUI', 'MusicApp',
-        'SongwritingApp', 'WorldbookApp', 'GameApp', 'VoiceDesignerApp', 'PersonaSim', 'DateApp',
+        'SongwritingApp', 'WorldbookApp', 'GameApp', 'VoiceDesignerApp', 'PersonaSim',
         'CheckPhone', 'Gallery', 'Settings', 'JournalApp',
         'UserApp', 'CharCreatorDevApp', 'BankApp', 'CallApp', 'HotNewsApp',
         'MemoryPalaceApp', 'FAQApp', 'Character', 'ScheduleApp', 'Appearance',

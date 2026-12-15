@@ -238,7 +238,7 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
     const headerBaseHeight = headerDensity === 'compact' ? '5rem' : headerDensity === 'airy' ? '7rem' : '6rem';
     // 两种对齐都用对称 py，让内容垂直居中（原标准布局只给 pb → 底贴、上方留白、整体不居中）。
     const headerDensityClass = headerDensity === 'compact' ? 'px-4 py-2' : headerDensity === 'airy' ? 'px-6 py-4' : 'px-5 py-3';
-    // 顶栏背景自己铺到刘海下：paddingTop 让出 chrome-top（安全区 + SullyOS 状态栏 + 通话/见面横条），
+    // 顶栏背景自己铺到刘海下：paddingTop 让出 chrome-top（安全区 + SullyOS 状态栏 + 通话横条），
     // 背景随 .sully-chat-header 一起从 y=0 延伸，刘海段就是顶栏自己的颜色，和其余 App 统一无缝。
     // minHeight 是地板不是固定高度——border-box 下 padding 在它之上叠加把元素撑高、不挤压内容（区别于固定 h-NN 会劈开）。
     // Chat / GroupChat 在 SELF_SAFE_AREA_APPS 名单里，外壳不再让位，这里加一次不会重复。

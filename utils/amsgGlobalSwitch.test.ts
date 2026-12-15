@@ -38,7 +38,6 @@ import {
   wipeAmsgCloudDataForReset,
 } from './amsgStateSync';
 import { cancelCloudAwayTasks } from './awayMessage';
-import { disarmDateLeaveReminder } from './dateLeaveReminder';
 
 const readSrc = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
@@ -63,11 +62,9 @@ const makeChar = (id = 'char-master-1'): CharacterProfile => ({
         status: 'scheduled',
         createdAt: Date.now(),
         awayMessage: true,
-        dateLeave: true,
       },
     ],
   },
-  dateLeaveReminder: { enabled: true, delayMinutes: 5 },
 } as unknown as CharacterProfile);
 
 const userProfile: UserProfile = {
@@ -217,7 +214,6 @@ describe('主动消息 2.0 全局总开关（amsgGlobalSwitch）', () => {
     expect(await purgeCharCloudState(char)).toEqual({ status: 'skipped' });
     expect(await wipeAmsgCloudDataForReset()).toEqual({ status: 'skipped' });
     await cancelCloudAwayTasks(char, vi.fn());
-    await disarmDateLeaveReminder({ char, updateCharacter: vi.fn() });
 
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -437,10 +433,6 @@ describe('主动消息 2.0 全局总开关（amsgGlobalSwitch）', () => {
     const settingsSrc = readSrc('../apps/Settings.tsx');
     expect(settingsSrc).toContain('setAmsg2GlobalEnabled(');
     expect(settingsSrc).toContain('flushMcpToolConfigSync()');
-
-    const dateSrc = readSrc('../apps/DateApp.tsx');
-    expect(dateSrc).toContain('AMSG_GLOBAL_CONFIG_EVENT');
-    expect(dateSrc).toContain('amsgGlobalEnabled');
 
     const osSrc = readSrc('../context/OSContext.tsx');
     expect(osSrc).toContain('isAmsg2WorkerActive(');

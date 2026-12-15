@@ -303,17 +303,6 @@ describe('resolveFireTargetTask 的短 id 撞车', () => {
   });
 });
 
-// 见面离开提醒的指令（云端任务指令和本地提示共用）：开口方式交给角色按人设决定。
-describe('buildDateLeaveInstruction', () => {
-  it('让角色在追问去向和不经意说起自己的事之间按人设选', async () => {
-    const { buildDateLeaveInstruction } = await import('./amsgFireSchedule');
-    const text = buildDateLeaveInstruction();
-    expect(text).toContain('按你的人设和你们的关系决定怎么开口');
-    expect(text).toContain('直接追问对方去哪了');
-    expect(text).toContain('装作不经意');
-    expect(text).not.toContain('说你还在等');
-  });
-});
 
 // 教语法的那一句单独导出（本地正文协议模式要单拿它用），说明块整体输出一字不差。
 describe('buildFireScheduleHowTo', () => {

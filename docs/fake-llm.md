@@ -66,7 +66,7 @@ API 设置里地址指到假模型，模型填 `fake/<场景名>`。模型名会
 | 场景 | 测什么 |
 |---|---|
 | `basic` | 两行普通回复，带上用户最后一句 |
-| `demo` | 应用内演示模式的固定回复，三句，措辞面向用户，不出现测试用语。不复述用户的话：电话、见面、小屋这些场景的最后一条 user 是 App 塞的指令。群聊导演模式的请求回一份成员发言的 JSON 数组（成员 id 取自提示词里的角色档案头）；小屋进门的请求回一份不带家具描述的进门 JSON |
+| `demo` | 应用内演示模式的固定回复，三句，措辞面向用户，不出现测试用语。不复述用户的话：电话、小屋这些场景的最后一条 user 是 App 塞的指令。群聊导演模式的请求回一份成员发言的 JSON 数组（成员 id 取自提示词里的角色档案头）；小屋进门的请求回一份不带家具描述的进门 JSON |
 | `side-effects` | 下面所有副作用标签一次全出（不含回连标签和应用内锁：锁会把测试的人挡在某个 App 或聊天窗口外面，合集的结果就看不到了）。两种排程标签只在提示词教了时才带：真模型不会写没教过的标签，没开 2.0 时正文排程会原样露成一条气泡 |
 | `tag-poke` | 戳一戳 `[[ACTION:POKE]]` |
 | `tag-transfer` | 角色给用户转账 `[[ACTION:TRANSFER\|to=user\|amount=52.00]]` |
@@ -140,9 +140,9 @@ API 设置里地址指到假模型，模型填 `fake/<场景名>`。模型名会
 | 本地私聊主回复（含重新生成） | 角色独立 API（神经链接里的「独立 API」）；没设就用系统设置的全局主对话 API | `hooks/useChatAI.ts` 的 `resolveDialogueApi` |
 | 即时对话（云端生成私聊回复） | 和本地私聊同一套，传的是这一轮最终的请求值；上云成 `char:<id>/instant` 凭据行 | `hooks/useChatAI.ts` → `utils/amsgInstantChat.ts` → `utils/activeMsgClient.ts` |
 | 情绪评估（本地和即时对话） | 全局情绪副 API；没设用角色旧镜像 `emotionConfig.api`；再没有用全局主对话 API。不看角色独立 API | `hooks/useChatAI.ts` 的 `resolveAuxiliaryApi(apiConfig.emotionApi ?? char.emotionConfig?.api, …)` |
-| 定时主动消息、离开后消息、见面离开提醒（云端） | 角色独立 API，没设用全局主对话 API；凭据行 `char:<id>/chat`。角色主动消息设置里没有单独的 API | `utils/activeMsgClient.ts`、`utils/amsgLlmCredentials.ts` |
+| 定时主动消息、离开后消息（云端） | 角色独立 API，没设用全局主对话 API；凭据行 `char:<id>/chat`。角色主动消息设置里没有单独的 API | `utils/activeMsgClient.ts`、`utils/amsgLlmCredentials.ts` |
 | 定时消息之后的情绪评估（云端） | `emotionConfig.api`，没设用全局主对话 API；凭据行 `char:<id>/emotion` | `utils/amsgLlmCredentials.ts` |
-| 离开后消息、见面离开提醒（本地版） | 角色独立 API，没设用全局主对话 API | `utils/awayMessage.ts` |
+| 离开后消息（本地版） | 角色独立 API，没设用全局主对话 API | `utils/awayMessage.ts` |
 | 记忆提取、事件压缩、消化（本地） | 记忆宫殿副 API（`lightLLM`），没设用全局主对话 API | `hooks/useChatAI.ts`、`utils/memoryPalace/pipeline.ts` |
 | 门牌整理（云端） | 只用记忆宫殿副 API，没设就留在本地跑（本地跑时回退全局主对话 API） | `utils/memoryPalace/roomPlateCloud.ts` |
 | 向量化 | 记忆宫殿的 Embedding 配置，不回退，假模型不提供 Embedding | `hooks/useChatAI.ts` |

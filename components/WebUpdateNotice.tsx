@@ -8,12 +8,12 @@ import './WebUpdateNotice.css';
 
 export default function WebUpdateNotice() {
   const state = useSyncExternalStore(webUpdateSession.subscribe, webUpdateSession.getSnapshot, webUpdateSession.getSnapshot);
-  const { sysOperation, suspendedCall, suspendedDate, activeApp } = useOS();
+  const { sysOperation, suspendedCall, activeApp } = useOS();
   const [confirming, setConfirming] = useState(false);
   useEffect(() => {
-    webUpdateSession.setBlocked(sysOperation.status === 'processing' || Boolean(suspendedCall) || Boolean(suspendedDate) || activeApp === 'call');
+    webUpdateSession.setBlocked(sysOperation.status === 'processing' || Boolean(suspendedCall) || activeApp === 'call');
     return () => webUpdateSession.setBlocked(false);
-  }, [sysOperation.status, suspendedCall, suspendedDate, activeApp]);
+  }, [sysOperation.status, suspendedCall, activeApp]);
   if (!state.available || state.dismissed) return null;
   return createPortal(
     <aside className="sully-web-update" data-channel={RELEASE_CHANNEL} role="region" aria-label="网页更新">

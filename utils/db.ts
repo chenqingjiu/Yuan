@@ -47,7 +47,6 @@ import {
     syncAnnotationToLibraryCard,
     VR_ANNOTATIONS_UPDATED,
 } from './vrWorld/libraryAnnotations';
-import { ensureStoryTimelineRepair, invalidateStoryTimelineRepair } from './storyTheaterTimeline';
 
 import {
     CharacterProfile, ChatTheme, Message, UserProfile,
@@ -57,7 +56,6 @@ import {
     HotNewsSnapshot,
     LifeRecord, MedPlan, LifeRecordSettings, WorkoutRoutine, CharacterGroup,
     VRWorldNovel, VRLibraryCategory, VRNovelAnnotation, CustomCreatorPart, VRMusicRoomState, VRGuestbookState, VRScript, VRStagedPlay, VRLetter,
-    StoryTheaterEntry, StoryTheaterPreset, StoryTheaterMask,
     FanwaiStory, LetterRecord
 } from '../types';
 import { sanitizeMirrorList } from './mirrorSanitize';
@@ -183,9 +181,6 @@ const STORE_LIFE_RECORDS = 'life_records';        // 生活记录：饮食/饮�
 const STORE_MED_PLANS = 'med_plans';              // 药盒计划（每天几点吃什么药）
 const STORE_LIFE_SETTINGS = 'life_record_settings'; // 生活记录设置单例（id='main'：周期长度/关注营养指标等）
 const STORE_WORKOUT_ROUTINES = 'workout_routines'; // 跟练动作本（视频抽帧/AI 拆解的动作清单与时长）
-const STORE_STORY_THEATERS = 'story_theaters';       // 见面·剧情条目（消息用 story-theater:${id}）
-const STORE_STORY_THEATER_PRESETS = 'story_theater_presets'; // 糯米机原生剧情预设
-const STORE_STORY_THEATER_MASKS = 'story_theater_masks'; // 剧场原创人物面具
 
 // API 调用记录：保留近 5 天，超期丢弃；再加一个硬上限防止异常情况撑爆
 const API_CALL_LOG_MAX_AGE_MS = 5 * 24 * 60 * 60 * 1000;
@@ -557,9 +552,6 @@ function makeSpaceOpener(DB_NAME: string) {
       createStore(STORE_MED_PLANS, { keyPath: 'id' });
       createStore(STORE_LIFE_SETTINGS, { keyPath: 'id' });
       createStore(STORE_WORKOUT_ROUTINES, { keyPath: 'id' });
-      createStore(STORE_STORY_THEATERS, { keyPath: 'id' });
-      createStore(STORE_STORY_THEATER_PRESETS, { keyPath: 'id' });
-      createStore(STORE_STORY_THEATER_MASKS, { keyPath: 'id' });
 
       createStore(STORE_HOTNEWS, { keyPath: 'id' });
 
@@ -881,8 +873,6 @@ export const DB = {
     if (updated) scheduleCharacterSafetySnapshot(SESSION_SPACE_ID, withoutRuntimeRecall(updated));
   },
 
-  ensureStoryTheaterTimestamps: async () => ensureStoryTimelineRepair(await openDB()),
-
   ensureHomeContextMessages: async (charId: string): Promise<void> => {
     const db = await openDB();
     const migrated = await new Promise<boolean>((resolve, reject) => {
@@ -951,7 +941,6 @@ export const DB = {
    */
   getMessagesByCharId: async (charId: string, includeProcessed: boolean = false, sealHomeActions: boolean = false): Promise<Message[]> => {
     const db = await openDB();
-    await ensureStoryTimelineRepair(db);
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(STORE_MESSAGES, sealHomeActions ? 'readwrite' : 'readonly');
       const store = transaction.objectStore(STORE_MESSAGES);
@@ -1048,7 +1037,6 @@ export const DB = {
   // Performance: Load only the most recent N messages for a character
   getRecentMessagesByCharId: async (charId: string, limit: number, includeProcessed: boolean = false, beforeId?: number): Promise<Message[]> => {
     const db = await openDB();
-    await ensureStoryTimelineRepair(db);
     const hwm = includeProcessed ? 0 : (() => {
         try { return parseInt(localStorage.getItem(`mp_lastMsgId_${charId}`) || '0', 10) || 0; } catch { return 0; }
     })();
@@ -1080,7 +1068,7 @@ export const DB = {
     });
   },
 
-  // DateApp 等按来源展示的轻量历史读取：用 charId 索引倒序扫，只收集目标 source 的最近 N 条。
+  // 按来源展示的轻量历史读取：用 charId 索引倒序扫，只收集目标 source 的最近 N 条。
   // 这样不会为了渲染见面阅读模式，把该角色全量聊天（含图片/base64消息）一次性 getAll 进内存。
   getRecentMessagesByCharIdAndSource: async (charId: string, source: string, limit: number, beforeId?: number): Promise<Message[]> => {
     const db = await openDB();
@@ -1211,7 +1199,6 @@ export const DB = {
   // Get all messages for a character from a given message ID onward (for hideBeforeMessageId)
   getMessagesFromId: async (charId: string, fromId: number): Promise<{ messages: Message[], totalCount: number }> => {
     const db = await openDB();
-    await ensureStoryTimelineRepair(db);
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(STORE_MESSAGES, 'readonly');
       const store = transaction.objectStore(STORE_MESSAGES);
@@ -1357,7 +1344,6 @@ export const DB = {
         // request 成功后事务仍可能回滚。主动消息通知和定时任务销账都必须等提交。
         transaction.oncomplete = () => {
             const newId = request.result as number;
-            if (msg.metadata?.source === 'story_theater_memory' && msg.metadata.theaterTimestampVersion !== 1) invalidateStoryTimelineRepair(db);
             // 水位线自愈：新消息的自增 id 必然大于既有一切消息 id，也就必然大于水位线
             // （水位线本身是某条旧消息的 id）。出现 newId ≤ 水位线，说明水位与消息
             // ID 序列不一致（例如清库/恢复后的残留）。镜像已在同事务内清理，提交后
@@ -3220,93 +3206,6 @@ export const DB = {
       return current;
   },
 
-  // --- 见面 · 剧情剧场 ---
-  getStoryTheaters: async (): Promise<StoryTheaterEntry[]> => {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(STORE_STORY_THEATERS)) return [];
-      return new Promise((resolve, reject) => {
-          const request = db.transaction(STORE_STORY_THEATERS, 'readonly').objectStore(STORE_STORY_THEATERS).getAll();
-          request.onsuccess = () => resolve((request.result || []).sort((a: StoryTheaterEntry, b: StoryTheaterEntry) => b.updatedAt - a.updatedAt));
-          request.onerror = () => reject(request.error);
-      });
-  },
-
-  saveStoryTheater: async (entry: StoryTheaterEntry): Promise<void> => {
-      const db = await openDB();
-      const transaction = db.transaction(STORE_STORY_THEATERS, 'readwrite');
-      transaction.objectStore(STORE_STORY_THEATERS).put(entry);
-      return new Promise((resolve, reject) => {
-          transaction.oncomplete = () => resolve();
-          transaction.onerror = () => reject(transaction.error);
-          transaction.onabort = () => reject(transaction.error || new Error('saveStoryTheater aborted'));
-      });
-  },
-
-  deleteStoryTheater: async (id: string): Promise<void> => {
-      const db = await openDB();
-      const transaction = db.transaction(STORE_STORY_THEATERS, 'readwrite');
-      transaction.objectStore(STORE_STORY_THEATERS).delete(id);
-      return new Promise((resolve, reject) => {
-          transaction.oncomplete = () => resolve();
-          transaction.onerror = () => reject(transaction.error);
-          transaction.onabort = () => reject(transaction.error || new Error('deleteStoryTheater aborted'));
-      });
-  },
-
-  getStoryTheaterPresets: async (): Promise<StoryTheaterPreset[]> => {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(STORE_STORY_THEATER_PRESETS)) return [];
-      return new Promise((resolve, reject) => {
-          const request = db.transaction(STORE_STORY_THEATER_PRESETS, 'readonly').objectStore(STORE_STORY_THEATER_PRESETS).getAll();
-          request.onsuccess = () => resolve((request.result || []).sort((a: StoryTheaterPreset, b: StoryTheaterPreset) => b.updatedAt - a.updatedAt));
-          request.onerror = () => reject(request.error);
-      });
-  },
-
-  saveStoryTheaterPreset: async (preset: StoryTheaterPreset): Promise<void> => {
-      const db = await openDB();
-      const transaction = db.transaction(STORE_STORY_THEATER_PRESETS, 'readwrite');
-      transaction.objectStore(STORE_STORY_THEATER_PRESETS).put(preset);
-      return new Promise((resolve, reject) => {
-          transaction.oncomplete = () => resolve();
-          transaction.onerror = () => reject(transaction.error);
-          transaction.onabort = () => reject(transaction.error || new Error('saveStoryTheaterPreset aborted'));
-      });
-  },
-
-  deleteStoryTheaterPreset: async (id: string): Promise<void> => {
-      const db = await openDB();
-      const transaction = db.transaction(STORE_STORY_THEATER_PRESETS, 'readwrite');
-      transaction.objectStore(STORE_STORY_THEATER_PRESETS).delete(id);
-  },
-
-  getStoryTheaterMasks: async (): Promise<StoryTheaterMask[]> => {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(STORE_STORY_THEATER_MASKS)) return [];
-      return new Promise((resolve, reject) => {
-          const request = db.transaction(STORE_STORY_THEATER_MASKS, 'readonly').objectStore(STORE_STORY_THEATER_MASKS).getAll();
-          request.onsuccess = () => resolve((request.result || []).sort((a: StoryTheaterMask, b: StoryTheaterMask) => b.updatedAt - a.updatedAt));
-          request.onerror = () => reject(request.error);
-      });
-  },
-
-  saveStoryTheaterMask: async (mask: StoryTheaterMask): Promise<void> => {
-      const db = await openDB();
-      const transaction = db.transaction(STORE_STORY_THEATER_MASKS, 'readwrite');
-      transaction.objectStore(STORE_STORY_THEATER_MASKS).put(mask);
-      return new Promise((resolve, reject) => {
-          transaction.oncomplete = () => resolve();
-          transaction.onerror = () => reject(transaction.error);
-          transaction.onabort = () => reject(transaction.error || new Error('saveStoryTheaterMask aborted'));
-      });
-  },
-
-  deleteStoryTheaterMask: async (id: string): Promise<void> => {
-      const db = await openDB();
-      const transaction = db.transaction(STORE_STORY_THEATER_MASKS, 'readwrite');
-      transaction.objectStore(STORE_STORY_THEATER_MASKS).delete(id);
-  },
-
   getAllFanwaiStories: async (): Promise<FanwaiStory[]> => {
       const db = await openDB();
       if (!db.objectStoreNames.contains(STORE_FANWAI_STORIES)) return [];
@@ -4208,7 +4107,6 @@ export const DB = {
   ): Promise<Partial<FullBackupData>> => {
       await migrateLegacyWhiteboxPresets(DB);
       const db = await openDB();
-      await ensureStoryTimelineRepair(db);
       
       const getAllFromStore = (storeName: string): Promise<any[]> => {
           if (!db.objectStoreNames.contains(storeName)) {
@@ -4223,7 +4121,7 @@ export const DB = {
           });
       };
 
-      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, scheduledMessages, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, lifeRecords, medPlans, lifeRecordSettings, workoutRoutines] = await Promise.all([
+      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, games, worldbooks, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, scheduledMessages, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, lifeRecords, medPlans, lifeRecordSettings, workoutRoutines] = await Promise.all([
           getAllFromStore(STORE_CHARACTERS),
           getAllFromStore(STORE_CHAR_GROUPS),
           getAllFromStore(STORE_MESSAGES),
@@ -4243,9 +4141,6 @@ export const DB = {
           getAllFromStore(STORE_SOCIAL_POSTS),
           getAllFromStore(STORE_GAMES),
           getAllFromStore(STORE_WORLDBOOKS),
-          getAllFromStore(STORE_STORY_THEATERS),
-          getAllFromStore(STORE_STORY_THEATER_PRESETS),
-          getAllFromStore(STORE_STORY_THEATER_MASKS),
           getAllFromStore(STORE_BANK_TX),
           getAllFromStore(STORE_BANK_DATA),
           getAllFromStore(STORE_XHS_ACTIVITIES),
@@ -4279,7 +4174,7 @@ export const DB = {
       const dollhouseRecord = bankData.find((d: any) => d.id === 'dollhouse_state');
 
       return {
-          characters, characterGroups, messages, customThemes: themes, savedEmojis: emojis, emojiCategories, assets, galleryImages, userProfile, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, savedJournalStickers: journalStickers, socialPosts, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks,
+          characters, characterGroups, messages, customThemes: themes, savedEmojis: emojis, emojiCategories, assets, galleryImages, userProfile, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, savedJournalStickers: journalStickers, socialPosts, games, worldbooks,
           bankState: mainState ? { ...mainState, id: undefined } : undefined,
           bankDollhouse: dollhouseRecord?.data || undefined,
           bankTransactions: bankTx,
@@ -4339,13 +4234,12 @@ export const DB = {
       } = {}
   ): Promise<void> => {
       const db = await openDB();
-      invalidateStoryTimelineRepair(db);
       
       const availableStores = [
           STORE_CHARACTERS, STORE_CHAR_GROUPS, STORE_MESSAGES, STORE_THEMES, STORE_EMOJIS, STORE_EMOJI_CATEGORIES,
           STORE_ASSETS, STORE_GALLERY, STORE_USER, STORE_DIARIES,
           STORE_TASKS, STORE_ANNIVERSARIES, STORE_ROOM_TODOS, STORE_ROOM_NOTES,
-          STORE_GROUPS, STORE_JOURNAL_STICKERS, STORE_SOCIAL_POSTS, STORE_GAMES, STORE_WORLDBOOKS, STORE_STORY_THEATERS, STORE_STORY_THEATER_PRESETS, STORE_STORY_THEATER_MASKS, STORE_SONGS,
+          STORE_GROUPS, STORE_JOURNAL_STICKERS, STORE_SOCIAL_POSTS, STORE_GAMES, STORE_WORLDBOOKS, STORE_SONGS,
           STORE_BANK_TX, STORE_BANK_DATA,
           STORE_XHS_ACTIVITIES, STORE_XHS_OWNED_POSTS, STORE_XHS_STOCK,
           STORE_SCHEDULED,
@@ -4421,9 +4315,6 @@ export const DB = {
           data.socialPosts !== undefined,
           data.games !== undefined,
           data.worldbooks !== undefined,
-          data.storyTheaters !== undefined,
-          data.storyTheaterPresets !== undefined,
-          data.storyTheaterMasks !== undefined,
           data.songs !== undefined,
           data.scheduledMessages !== undefined,
           data.bankTransactions !== undefined,
@@ -4619,13 +4510,8 @@ export const DB = {
               companionAvatar: media.companionAvatar || c.companionAvatar,
               companionTouchSettings: media.companionTouchSettings || c.companionTouchSettings,
               sprites: media.sprites || c.sprites,
-              dateSkinSets: media.dateSkinSets || c.dateSkinSets,
-              activeSkinSetId: media.activeSkinSetId || c.activeSkinSetId,
-              customDateSprites: media.customDateSprites || c.customDateSprites,
               spriteConfig: media.spriteConfig || c.spriteConfig,
               chatBackground: media.backgrounds?.chat || c.chatBackground,
-              dateBackground: media.backgrounds?.date || c.dateBackground,
-              dateEntryBackground: media.backgrounds?.dateEntry ?? c.dateEntryBackground,
               roomConfig: c.roomConfig ? {
                   ...c.roomConfig,
                   wallImage: media.backgrounds?.roomWall || c.roomConfig.wallImage,
@@ -4704,8 +4590,7 @@ export const DB = {
               data.messages = undefined as any;
           } finally {
               // 分批导入中途失败也可能已覆盖旧记录；中途读取建立的缓存必须作废。
-              invalidateStoryTimelineRepair(db);
-          }
+                  }
       }, data.messages?.length || 0);
 
       await runSection('聊天主题', data.customThemes !== undefined, async () => {
@@ -4812,18 +4697,6 @@ export const DB = {
           await clearAndAdd(STORE_WORLDBOOKS, data.worldbooks, '世界书', false);
           data.worldbooks = undefined as any;
       }, data.worldbooks?.length || 0);
-      await runSection('剧情剧场', data.storyTheaters !== undefined, async () => {
-          await clearAndAdd(STORE_STORY_THEATERS, data.storyTheaters, '剧情剧场', false);
-          data.storyTheaters = undefined as any;
-      }, data.storyTheaters?.length || 0);
-      await runSection('剧情预设', data.storyTheaterPresets !== undefined, async () => {
-          await clearAndAdd(STORE_STORY_THEATER_PRESETS, data.storyTheaterPresets, '剧情预设', false);
-          data.storyTheaterPresets = undefined as any;
-      }, data.storyTheaterPresets?.length || 0);
-      await runSection('剧场面具箱', data.storyTheaterMasks !== undefined, async () => {
-          await clearAndAdd(STORE_STORY_THEATER_MASKS, data.storyTheaterMasks, '剧场面具箱', true);
-          data.storyTheaterMasks = undefined as any;
-      }, data.storyTheaterMasks?.length || 0);
       await runSection('彼方小说库', data.vrNovels !== undefined, async () => {
           await clearAndAdd(STORE_VR_NOVELS, data.vrNovels, '彼方小说库', false);
           data.vrNovels = undefined as any;
@@ -5087,7 +4960,5 @@ export const DB = {
           data.bankDollhouse = undefined as any;
       }, (data.bankState ? 1 : 0) + (data.bankDollhouse ? 1 : 0));
       // 导入会覆盖相同 ID 的旧记录，不能复用导入前或中途建立的校正缓存。
-      invalidateStoryTimelineRepair(db);
-      await ensureStoryTimelineRepair(db);
   }
 };

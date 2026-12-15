@@ -9,7 +9,7 @@ describe('世界书生效场景 · 界面摘要', () => {
     });
 
     it('只剩 App 自管或认不出的令牌算警示态；隐藏场景按「其他」计入', () => {
-        expect(summarizeWorldbookScenes(['apps.storyTheater', 'future.x']).kind).toBe('none');
+        expect(summarizeWorldbookScenes(['apps.call', 'future.x']).kind).toBe('none');
         expect(summarizeWorldbookScenes(['apps.bank'])).toEqual({ kind: 'some', text: '其他 App 玩法·其他' });
     });
 
@@ -22,6 +22,6 @@ describe('世界书生效场景 · 界面摘要', () => {
     it('整类开着且不多时列分类名，多了只报个数', () => {
         expect(summarizeWorldbookScenes(['offline', 'group']).text).toBe('多人、线下在场');
         const mixed = setWorldbookSceneCategory(['apps.trpg', 'apps.spark', 'apps.dream'], 'offline', true);
-        expect(summarizeWorldbookScenes(mixed).text).toBe('已选 9 个场景');
+        expect(summarizeWorldbookScenes(mixed).text).toBe('已选 8 个场景');
     });
 });

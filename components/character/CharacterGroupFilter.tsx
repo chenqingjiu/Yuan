@@ -4,7 +4,7 @@ import { CharacterProfile, CharacterGroup } from '../../types';
 /**
  * 角色分组的公共工具 + 选角入口的分组筛选胶囊条。
  *
- * 背景：角色一多，「神经链接 / 打电话 / 见面 / 查手机 / 转发」这些选角列表就会太长。
+ * 背景：角色一多，「神经链接 / 打电话 / 查手机 / 转发」这些选角列表就会太长。
  * 各入口的列表 UI 千差万别（竖列 / grid / 横滑分页），所以这里不做统一的"角色选择器"，
  * 而是提供最小公共件：一条按分组筛选的胶囊条 + 纯函数筛选逻辑，各入口把筛选结果
  * 喂给自己原有的列表/分页渲染即可。没建过分组的用户，胶囊条整体不渲染，各入口零变化。
@@ -39,7 +39,7 @@ interface FilterBarProps {
     groups: CharacterGroup[];
     value: string;
     onChange: (groupId: string) => void;
-    /** 深色底的 App（打电话 / 见面 / 查手机）传 true，胶囊换白字配色 */
+    /** 深色底的 App（打电话 / 查手机）传 true，胶囊换白字配色 */
     dark?: boolean;
     className?: string;
 }

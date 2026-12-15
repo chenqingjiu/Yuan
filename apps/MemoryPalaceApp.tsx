@@ -565,12 +565,12 @@ const WATERLINE_PRESET_COPY: Record<MemoryPalaceWaterlinePreset, { label: string
     balanced: {
         label: '综合',
         short: '均衡',
-        description: '私聊、见面和剧情都会用，在上下文长度与沉淀速度之间取平衡。',
+        description: '私聊、通话和主动消息都会用，在上下文长度与沉淀速度之间取平衡。',
     },
     offline: {
-        label: '见面/剧情为主',
+        label: '高频陪伴为主',
         short: '更快',
-        description: '经常使用见面或剧情陪伴，更快沉淀；副 API 会更频繁地被调用。',
+        description: '经常使用聊天和主动消息陪伴，更快沉淀；副 API 会更频繁地被调用。',
     },
     custom: {
         label: '自定义',
@@ -671,8 +671,8 @@ const MemoryWaterlineEditor: React.FC<{
                         例如 50 / 20：AI 每次直接读最近 50 条；在这 50 条之外又攒够 20 条等待内容时，约 17 条会被向量化、进入水位线前，约 3 条留下衔接。一问一答通常约 2 条消息。
                     </div>
                     <div style={{ marginTop: 7, padding: '7px 8px', borderRadius: 9, background: '#fff1f7', color: '#9d174d' }}>
-                        <b>见面、剧情里的内容也会被整理吗？会。</b><br />
-                        私聊、见面、通话、剧情、主动消息、小屋、彼方，只要其中有可读内容并进入这个角色的上下文时间线，就都会排进这里，之后跨过同一条水位线进入记忆宫殿。不是只有私聊会整理，也不是每个入口各算一条线。
+                        <b>通话、主动消息里的内容也会被整理吗？会。</b><br />
+                        私聊、通话、主动消息、小屋、彼方，只要其中有可读内容并进入这个角色的上下文时间线，就都会排进这里，之后跨过同一条水位线进入记忆宫殿。不是只有私聊会整理，也不是每个入口各算一条线。
                     </div>
                 </div>
             )}
@@ -4579,7 +4579,6 @@ export default function MemoryPalaceApp() {
                                         const inRange = lo != null && hi != null && m.id >= lo && m.id <= hi;
                                         const isEndpoint = !!endpointLabel;
                                         const who = m.type === 'secret_note' ? '✉ 秘密小纸条' : m.role === 'user' ? '我' : m.role === 'system' ? '系统' : char.name;
-                                        const isDate = (m.metadata as any)?.source === 'date';
                                         const preview = (m.content || '').replace(/\s+/g, ' ').trim().slice(0, 48);
                                         return (
                                             <div
@@ -4593,9 +4592,6 @@ export default function MemoryPalaceApp() {
                                             >
                                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                                                     <span style={{ fontSize: 10, color: '#64748b', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                                                        {isDate && (
-                                                            <span style={{ fontSize: 9, fontWeight: 700, color: '#db2777', background: '#fce7f3', borderRadius: 5, padding: '0 5px' }}>约会</span>
-                                                        )}
                                                         {who} · {fmtRangeTs(m.timestamp)}
                                                     </span>
                                                     {(isStart || isEnd) && (

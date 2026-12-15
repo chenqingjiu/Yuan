@@ -439,12 +439,7 @@ const SceneObject: React.FC<{
     </div>;
 };
 
-const activeMeetingSprites = (char: CharacterProfile): Record<string, string> => {
-    const skin = char.activeSkinSetId
-        ? char.dateSkinSets?.find(item => item.id === char.activeSkinSetId)
-        : undefined;
-    return skin?.sprites && Object.keys(skin.sprites).length ? skin.sprites : (char.sprites || {});
-};
+const activeMeetingSprites = (char: CharacterProfile): Record<string, string> => char.sprites || {};
 
 const QixiPortrait: React.FC<{
     char: CharacterProfile;
@@ -490,7 +485,7 @@ const QixiPortrait: React.FC<{
                     <label><span>大小 <i>{meetingConfig.scale.toFixed(1)}×</i></span><input type="range" min="0.5" max="2" step="0.1" value={meetingConfig.scale} onChange={event => setMeetingConfig(current => ({ ...current, scale: Number(event.target.value) }))} /></label>
                     <label><span>左右 <i>{meetingConfig.x}%</i></span><input type="range" min="-100" max="100" step="5" value={meetingConfig.x} onChange={event => setMeetingConfig(current => ({ ...current, x: Number(event.target.value) }))} /></label>
                     <label><span>上下 <i>{meetingConfig.y}%</i></span><input type="range" min="-50" max="50" step="5" value={meetingConfig.y} onChange={event => setMeetingConfig(current => ({ ...current, y: Number(event.target.value) }))} /></label>
-                    <button type="button" className="q7-portrait-adjust-reset" onClick={() => setMeetingConfig({ scale: 1, x: 0, y: 0 })}>重置为见面模式默认</button>
+                    <button type="button" className="q7-portrait-adjust-reset" onClick={() => setMeetingConfig({ scale: 1, x: 0, y: 0 })}>重置为默认</button>
                 </section>}
             </div>}
         </>;

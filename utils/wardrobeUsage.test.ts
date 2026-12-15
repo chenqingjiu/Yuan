@@ -63,10 +63,9 @@ describe('wardrobe current usage',()=>{
   const read=createWardrobeUsageReader({} as OSTheme,{} as CharacterProfile,activeBubble,{});
   expect(await read(pack({bubbles:frameBubble}))).toBe('部分使用中');
  });
- it('keeps date per character and story/schedule/journal global',async()=>{
-  const read=reader({storyAppearance:{preset:'paper',name:'Book'},scheduleCardAppearance:{preset:'cream'},journalAppearance:{preset:'original'}},{dateAppearance:{preset:'night',name:'Night'}});
-  for(const part of [{date:{preset:'night'}},{story:{preset:'paper'}},{schedule:{preset:'cream'}},{journal:{preset:'original',customCss:''}}])expect(await read(pack(part))).toBe('使用中');
-  expect(await read(pack({date:{preset:'paper'}}))).toBe('');
+ it('keeps schedule/journal global',async()=>{
+  const read=reader({scheduleCardAppearance:{preset:'cream'},journalAppearance:{preset:'original'}});
+  for(const part of [{schedule:{preset:'cream'}},{journal:{preset:'original',customCss:''}}])expect(await read(pack(part))).toBe('使用中');
  });
  it('ignores unused custom psyche colors for builtins',async()=>{
   expect(await reader({}, {thinkingChainStyle:'echo',thinkingChainCustomColors:{bg:'red'}})(pack({psyche:{styleId:'echo',customCss:''}}))).toBe('使用中');

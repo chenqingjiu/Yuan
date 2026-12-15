@@ -350,7 +350,7 @@ const PersonaSim: React.FC<Props> = ({ targetChar, onExit, openLifeLog, sim, onS
         }
     };
 
-    const wallpaper = targetChar.dateBackground;
+    const wallpaper = targetChar.chatBackground || targetChar.avatar;
     const unfinishedLog = targetChar.phoneState?.simLogs?.find(canResumePersonaSim);
 
     // ========================================================
@@ -992,7 +992,7 @@ const AppView: React.FC<{ app: NonNullable<Beat['app']>; char: CharacterProfile 
 //  SHARED CHROME
 // ============================================================
 const Shell: React.FC<{ children: React.ReactNode; wallpaper?: string }> = ({ children, wallpaper }) => {
-    // 传进来的是角色见面背景的原始字段值（blobref 令牌 / 旧 data: / 外链），
+    // 传进来的是角色聊天背景的原始字段值（blobref 令牌 / 旧 data: / 外链），
     // 令牌喂不了 CSS url()，在这儿解析一次；非令牌值原样透传。
     const wallpaperUrl = useBlobRefUrl(wallpaper);
     return (
@@ -1061,7 +1061,7 @@ export const LifeLog: React.FC<{
         } catch (e) { console.error(e); addToast('发送失败，请重试', 'error'); }
     };
     return (
-        <Shell wallpaper={targetChar.dateBackground}>
+        <Shell wallpaper={targetChar.chatBackground || targetChar.avatar}>
             <TopBar onBack={onBack} title="生活记录" />
             <div className="px-6 pb-3 shrink-0">
                 <p className="text-[11px] text-white/40 leading-relaxed">那些你以 TA 的身份活过的片段。TA 不会记得，但你会。</p>

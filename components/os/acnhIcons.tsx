@@ -81,9 +81,6 @@ const ACNH_ICON_MAP: Partial<Record<AppID, React.ReactNode>> = {
     <rect x="37" y="25" width="26" height="42" rx="4" fill="#82D5BB" />
     <circle cx="50" cy="75" r="3.6" fill={BROWN} />
   </>),
-  [AppID.Date]: draw([14, 17, 86, 82],
-    <path d="M50 82 C22 60 14 46 14 33 C14 23 22 17 31 17 C39 17 46 21 50 30 C54 21 61 17 69 17 C78 17 86 23 86 33 C86 46 78 60 50 82Z" fill={CREAM} />
-  ),
   [AppID.User]: draw([25, 18, 75, 82], <>
     <rect x="25" y="18" width="50" height="64" rx="7" fill={CREAM} />
     <circle cx="50" cy="42" r="12" fill="#F7CD67" />

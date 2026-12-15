@@ -109,22 +109,6 @@ export function AmsgRecentUpdatePopup(props: NoticeActions) {
     const showRelay = typeof location === 'undefined' || shouldOfferRelayNotice(location.href);
     return <NovemberNotice {...props} noticeKey={AMSG_RECENT_UPDATE_KEY} eyebrow="SULLYOS · 近期更新" title="最近的主动消息更新" visitLabel="去主动消息设置">
         <section>
-            <h3>见面可以暂时挂起了</h3>
-            <p>见面对话时回主页、用悬浮球回桌面，或打开别的 App，顶部会出现粉色返回条。点一下，就能回到原来的见面画面。</p>
-            <div className="november-notice-date-bar" aria-label="见面返回条示意"><span aria-hidden="true">♡</span> 见面中 · TA · 点击返回 <ArrowRight size={14} aria-hidden="true" /></div>
-            <p className="november-notice-hint">挂起保留在本次打开期间；刷新或关闭 SullyOS 后不会保留。</p>
-        </section>
-        <section>
-            <h3>离开一会儿，TA 会来找你</h3>
-            <p>见面设置新增「离开提醒」：离开见面或退出 SullyOS 超过设定时长，角色会在私聊里发来一条消息。</p>
-            <ul>
-                <li>每个角色单独开启，<strong>默认关闭</strong>。滑块可选 <strong>1–60 分钟</strong>，默认 5 分钟。</li>
-                <li>回到见面，或在私聊里跟 TA 说话，就会取消这次提醒。</li>
-                <li>已启用并配置主动消息 2.0 时由云端发送；未配置时仅能前台生成，SullyOS 切到后台后无法保证送达。</li>
-            </ul>
-            <aside className="november-notice-worker"><strong>需要更新主动消息 2.0 Worker</strong><p>已开启自动更新的 Worker 会在 12 小时内陆续更新完毕；想立刻体验，也可以在设置中手动更新。</p></aside>
-        </section>
-        <section>
             <h3>第一次设置，有了更详细的指引</h3>
             <p>优化了主动消息 2.0 首次进入时的引导，补充了配置步骤与说明。</p>
         </section>

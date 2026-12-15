@@ -50,7 +50,7 @@ describe('qixi reunion parser', () => {
         expect(plan.resourceType).toBe('chibi');
     });
 
-    it('keeps the DateApp meeting portrait ahead of Chibi', () => {
+    it('keeps the event meeting portrait ahead of Chibi', () => {
         const plan = resolveQixiPortraitPlan({
             ...char,
             avatar: 'neural-link-avatar.png',
@@ -70,7 +70,7 @@ describe('qixi reunion parser', () => {
         expect(resolveQixiPortraitPlan({ ...char, videoAvatar: live2d, sprites: { chibi: 'flappy-char.png' } }).resourceType).toBe('chibi');
     });
 
-    it('keeps DateApp expressions and matches them to individual lines', () => {
+    it('keeps event expressions and matches them to individual lines', () => {
         const fallback = createQixiReunionFallback(char, user, meetingPlan);
         const parsed = parseQixiReunion(JSON.stringify({
             reunion: { lines: ['你居然真的走到这里了。', '先让我看看你。'], emotion: '松了一口气' },

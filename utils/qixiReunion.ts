@@ -56,14 +56,7 @@ const compact = (value: unknown, max: number): string => typeof value === 'strin
     ? value.replace(/\s+/g, ' ').trim().slice(0, max)
     : '';
 
-const activeMeetingSprites = (char: CharacterProfile): Record<string, string> => {
-    const activeSkin = char.activeSkinSetId
-        ? char.dateSkinSets?.find(set => set.id === char.activeSkinSetId)
-        : undefined;
-    return activeSkin?.sprites && Object.keys(activeSkin.sprites).length
-        ? activeSkin.sprites
-        : (char.sprites || {});
-};
+const activeMeetingSprites = (char: CharacterProfile): Record<string, string> => char.sprites || {};
 
 export function resolveQixiPortraitPlan(char: CharacterProfile): QixiPortraitPlan {
     const meetingKeys = Object.keys(activeMeetingSprites(char))
@@ -314,8 +307,8 @@ function buildPromptMaterials(
 
 function buildResourceInstructions(portraitPlan: QixiPortraitPlan): string {
     return portraitPlan.resourceType === 'meeting'
-        ? `当前优先使用 DateApp 见面模式立绘。meetingExpression 只能从这些 key 中选择：${portraitPlan.meetingExpressionKeys.join(', ')}。portrait.lineExpressions 必须为每一句台词逐句选择一个 key，并与对应台词数组等长；不要整页只用一个表情。l2dExpression 始终填 null。`
-        : `当前${portraitPlan.resourceType === 'static' ? '没有可用见面立绘或 Chibi，只会显示名字首字母占位' : '没有可用见面立绘，使用彼方 Chibi'}。所有 l2dExpression 与 meetingExpression 都必须为 null；lineExpressions 中对应项也填 null。`;
+        ? `当前优先使用角色立绘。meetingExpression 只能从这些 key 中选择：${portraitPlan.meetingExpressionKeys.join(', ')}。portrait.lineExpressions 必须为每一句台词逐句选择一个 key，并与对应台词数组等长；不要整页只用一个表情。l2dExpression 始终填 null。`
+        : `当前${portraitPlan.resourceType === 'static' ? '没有可用立绘或 Chibi，只会显示名字首字母占位' : '没有可用立绘，使用彼方 Chibi'}。所有 l2dExpression 与 meetingExpression 都必须为 null；lineExpressions 中对应项也填 null。`;
 }
 
 export function buildQixiReunionPrompt(
@@ -441,7 +434,7 @@ portrait.stages 为以下三个阶段分别选择资源参数：
 - reflection：回想隔层经历，并意识到彼此一直在想着对方；
 - blessing：认真祝福 ${user.name}。
 
-见面模式立绘要像 DateApp 一样随每句台词切换。portrait.lineExpressions 的四个数组必须分别与 reunion.lines、metaReflection、companionshipReflection、blessing 严格等长；每一项都根据这一句的真实语气选择，不要把整页机械填成同一个表情。没有见面立绘时填 null。
+立绘要随每句台词切换。portrait.lineExpressions 的四个数组必须分别与 reunion.lines、metaReflection、companionshipReflection、blessing 严格等长；每一项都根据这一句的真实语气选择，不要把整页机械填成同一个表情。没有立绘时填 null。
 
 只输出 JSON：
 {

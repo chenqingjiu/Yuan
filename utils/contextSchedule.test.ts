@@ -2,7 +2,6 @@ import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 const m=vi.hoisted(()=>({load:vi.fn()}));
 vi.mock('./dailySchedule',()=>({getDailyScheduleForChar:m.load}));
 import {ContextBuilder} from './context';
-import {DatePrompts} from './datePrompts';
 import {buildHomeConversationPrompt} from './homeConversation';
 const char:any={id:'c',name:'C',scheduleFeatureEnabled:true,customTimezoneEnabled:true,customTimezone:'America/New_York'};
 const user:any={name:'U'};
@@ -29,13 +28,9 @@ it('private-chat split injects schedule once, worker templates defer it to execu
  expect(live).toContain('日程标记画画');expect(m.load).toHaveBeenCalledTimes(1);
  m.load.mockClear();expect(await ContextBuilder.buildVolatileCoreState(char,{scheduleDelivery:'worker'})).not.toContain('日程标记画画');expect(m.load).not.toHaveBeenCalled();
 });
-it('home and date peek both include the same schedule without emotion opt-in',async()=>{
+it('home conversation includes the same schedule without emotion opt-in',async()=>{
  const home=await buildHomeConversationPrompt(char,user,{roomId:'r',roomName:'客厅',present:true,busy:false,activity:'',actions:[]});
- const peek=await DatePrompts.buildPeekPayload({char,userProfile:user,allMsgs:[],emojis:[]});
- for(const text of [home,peek.messages[0].content])expect(text).toContain('日程标记画画');
- // 线下时间感知关闭时见面纯架空，不带今日实时日程
- const timeless=await DatePrompts.buildPeekPayload({char:{...char,dateTimeAwarenessEnabled:false},userProfile:user,allMsgs:[],emojis:[]});
- expect(timeless.messages[0].content).not.toContain('日程标记画画');
+ expect(home).toContain('日程标记画画');
 });
 
 it('the lightweight role-settings entry also sees an enabled schedule',async()=>{

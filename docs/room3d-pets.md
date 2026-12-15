@@ -129,6 +129,6 @@ pnpm vitest run utils/room3dPets.test.ts utils/room3dBathroom.test.ts
 
 - 正式家园底栏顺序为聊聊、日常、宠物、我的家；宠物复用统一爪印图标，不再悬浮于底栏上方。独立素材测试编辑器保留原入口。
 - petLife 的真实事件回调经 petHomeRecord 写入 editor journal，与普通家园动作共用持久化、编辑删除、家园回合分组及 DB 消息投影，不额外注入宠物近期历史。未完成或取消的抚摸/喂食/陪玩不写完成；抱稳与落地分开记录，补粮记录实际房间。旧宠物小记不自动倒灌。
-- ContextBuilder.buildCoreContext 在家园定义旁调用 buildHomePetContext，从 char.home3D.petLife.pets 读取当前宠物名字与物种；私聊、见面、家园聊天共用。多宠物逐只说明，改名下一轮更新，无宠物不注入，摆件不算宠物。不由宠物背景推断角色当前在家。
+- ContextBuilder.buildCoreContext 在家园定义旁调用 buildHomePetContext，从 char.home3D.petLife.pets 读取当前宠物名字与物种；私聊、家园聊天共用。多宠物逐只说明，改名下一轮更新，无宠物不注入，摆件不算宠物。不由宠物背景推断角色当前在家。
 
 宠物详情 → 照顾 → 叫过来支持跨房召唤：先确认当前房间有合法落脚点和靠近用户的路径，失败保留原房间位置；抵达后才记录完成。用户坐着或躺着也可呼唤。

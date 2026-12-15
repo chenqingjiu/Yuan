@@ -1,12 +1,11 @@
 import { CHAT_BUBBLE_FORMAT_RULES } from './chatOutputStylePrompt';
 import { resolveCharacterUser } from './userPersona';
 import { isMonthlyRecallEnabled } from './monthlyRecall';
-import { stripDateVoiceTranslations } from './dateVoiceText';
 import {weatherForCharacter} from './characterWeather';
 import {secretNoteContext} from './secretNote';
 import { buildCharacterResponsePrinciples } from './characterResponsePrinciples';
 import { expandHomeContextHistory } from './homeContextSegments';
-import { hasReliableMessageTimestamp, protectPendingChatTurn } from './storyTheaterTimeline';
+import { hasReliableMessageTimestamp, protectPendingChatTurn } from './pendingChatTurn';
 import { sarPublicContext } from './vrWorld/kanataPublicContext';
 import { kanataTitleContext } from './vrWorld/kanataTitle';
 import { selectCharacterContextMessages } from './chatContextRange';
@@ -114,12 +113,10 @@ function summarizeGroupMsgContent(m: Message): string {
     }
 }
 
-export type ChatModeTransition = 'call' | 'video' | 'date' | 'story';
+export type ChatModeTransition = 'call' | 'video';
 
 const getChatModeTransition = (message: Message): ChatModeTransition | null => {
     const source = message.metadata?.source;
-    if (source === 'date') return 'date';
-    if (source === 'story_theater' || source === 'story_theater_memory') return 'story';
     if (source === 'call' || source === 'call-end-popup') {
         return message.metadata?.callMode === 'video' ? 'video' : 'call';
     }
@@ -1093,7 +1090,7 @@ ${xhsEnabled ? `${[notionEnabled, feishuEnabled, notionNotesEnabled].filter(Bool
         // 特殊模式结束后的第一轮必须把输出格式重新锚定到 ChatApp。
         // 主聊天路径会从完整 DB 历史算好 returningFromMode；直接调用 ChatPrompts 的旧路径
         // 则用 currentMsgs 兜底。不能再看固定的倒数第二条：用户可能连续发多个气泡，界面
-        // 状态也会隐藏 date/call/story 消息，而 API 历史仍会携带它们。
+        // 状态也会隐藏 call 消息，而 API 历史仍会携带它们。
         // fire_pack 不烤：打包时确实刚挂电话，但那条主动消息可能是第二天凌晨才发出去的，
         // 角色照着这句接一句「刚才电话里说的那个……」就穿帮了。
         const returningFromMode = !forFirePack && promptOptions?.appRules === undefined
@@ -1103,8 +1100,6 @@ ${xhsEnabled ? `${[notionEnabled, feishuEnabled, notionNotesEnabled].filter(Bool
             const modeLabel: Record<ChatModeTransition, string> = {
                 call: '语音通话',
                 video: '视频通话',
-                date: '线下见面',
-                story: '剧情模式',
             };
             volatileState += `\n\n[系统提示｜模式切换（最高优先级）: 你刚刚结束了${modeLabel[returningFromMode]}，现在已经回到 ChatApp 的文字聊天界面。之前模式中的台词、旁白、动作、场景或转录格式只代表已经发生的历史，绝不是当前回复的格式范例。从这一条开始，只按 ChatApp 当前启用的输出规则回复：使用自然的 IM 气泡，句长遵循你自己的说话习惯，不沿用通话口吻、连续口语转录、动作描写、小说旁白、场景标题或说话人标签；如果 ChatApp 当前开启了语音消息，仍可遵守它自己的语音消息格式。你可以自然承接刚才发生的事，但必须以正在聊天界面发消息的方式表达。]`;
         }
@@ -1272,14 +1267,11 @@ ${voiceActingGuide()}`;
                 }
                 // 历史里的坏语音格式按规范写法呈现：模型照着上文学格式，旧错不能一路示范下去
                 let content: any = m.role === 'assistant' && typeof m.content === 'string' ? normalizeVoiceTags(m.content) : m.content;
-                if (m.metadata?.source === 'date' && m.role === 'assistant') content = stripDateVoiceTranslations(content || '');
                 const timeStr = timeAwarenessOn && hasReliableMessageTimestamp(m) ? `[${ChatPrompts.formatDate(m.timestamp, charTz)}]` : '';
                 const sourceTag = (() => {
                     const source = m.metadata?.source;
                     if (source === 'call') return '[通话]';
-                    if (source === 'date') return '[约会]';
                     if (source === 'home') return '[家园]';
-                    if (source === 'story_theater_memory') return `[剧情：${m.metadata?.theaterTitle || '共同经历'}]`;
                     return '[聊天]';
                 })();
                 

@@ -488,7 +488,7 @@ const VoiceDesignerEditor: React.FC = () => {
           </div>
           <p className="text-[10px] leading-relaxed text-slate-400">
             {minimaxParamVersion === 'natural-v2'
-              ? '试听与聊天、见面、电话统一参数；使用模型原生标点韵律，不再给每个标点自动硬塞停顿。'
+              ? '试听与聊天、电话统一参数；使用模型原生标点韵律，不再给每个标点自动硬塞停顿。'
               : '完整保留原有参数、自动停顿和限幅规则，老角色默认继续使用这一档。'}
           </p>
         </div>

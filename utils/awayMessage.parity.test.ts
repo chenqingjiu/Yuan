@@ -1,6 +1,6 @@
 // utils/awayMessage.parity.test.ts
 //
-// 回归守卫（离开后消息、见面离开提醒的本地版与云端模板一致）：
+// 回归守卫（离开后消息的本地版与云端模板一致）：
 // 同一个角色、同一份 fire_pack，本地版 runLocalProactiveTurn 发出去的提示词，
 // 和 worker onBeforeFire 到点拼出来的那一份逐字相同。
 // 这里的 worker 不给排程能力（ctx 没有 scheduleTask）、不连 MCP：本地走的这条路上
@@ -32,7 +32,7 @@ import { runLocalAwayMessages, runLocalProactiveTurn } from './awayMessage';
 import { ChatPrompts } from './chatPrompts';
 import { DB } from './db';
 import { safeFetchJson } from './safeApi';
-import { buildAwayTaskInstruction, buildDateLeaveInstruction } from './amsgFireSchedule';
+import { buildAwayTaskInstruction } from './amsgFireSchedule';
 import { AMSG_FIRE_PACK_KEY } from './amsgFirePack';
 import { AMSG_TOOL_CONFIG_KEY, AMSG_TOOL_PACK_KEY } from './amsgToolPack';
 import { amsgHooks } from '../worker/amsg/src/index';
@@ -112,22 +112,6 @@ describe('本地版与云端模板逐字一致', () => {
     expect(body.messages[0].content).toBe(cloud);
   });
 
-  it('见面离开提醒', async () => {
-    const now = ANCHOR + 10 * MIN;
-    vi.spyOn(Date, 'now').mockReturnValue(now);
-    const packSpy = vi.spyOn(activeMsgClient, 'buildFirePack');
-    await runLocalProactiveTurn(char, {
-      apiConfig: api, userProfile: user, groups: [], realtimeConfig: {} as any,
-      hint: buildDateLeaveInstruction(),
-      purpose: '见面离开提醒', meta: { dateLeaveReminder: true },
-      place: text => [{ text, at: now }], stillWanted: async () => true,
-    });
-    const pack = await packSpy.mock.results[0].value;
-    const cloud = await cloudPrompt(pack, now, { amsgDateLeave: true, amsgDateLeaveDelayMinutes: 5, amsgTaskInstruction: buildDateLeaveInstruction() });
-    expect(cloud).toContain(`【本次任务】\n${buildDateLeaveInstruction()}`);
-    expect(localRequest().messages[0].content).toBe(cloud);
-  });
-
   it('离开后消息：关掉时间感知、开着天气', async () => {
     const now = ANCHOR + DELAY * MIN + 10 * MIN;
     vi.spyOn(Date, 'now').mockReturnValue(now);
@@ -165,7 +149,7 @@ describe('世界书概率条目', () => {
       { id: 'wb1', title: 'T', content: 'PROB_ENTRY_TEXT', constant: true, key: [], useProbability: true, probability: 50, position: 1 },
     ] }, {
       apiConfig: api, userProfile: user, groups: [], realtimeConfig: {} as any,
-      hint: buildDateLeaveInstruction(), purpose: '见面离开提醒', meta: { dateLeaveReminder: true },
+      hint: '随便聊聊', purpose: '主动消息', meta: {},
       place: text => [{ text, at: now }], stillWanted: async () => true,
     });
     return localRequest().messages[0].content as string;
@@ -192,7 +176,7 @@ it('资料里有 bio 时，用户所在地节日插在 bio 后面（与云端同
   await runLocalProactiveTurn(char, {
     apiConfig: api, userProfile: { name: '小明', bio: '爱猫' } as any, groups: [],
     realtimeConfig: { userHolidays: { enabled: true } } as any,
-    hint: buildDateLeaveInstruction(), purpose: '见面离开提醒', meta: { dateLeaveReminder: true },
+    hint: '随便聊聊', purpose: '主动消息', meta: {},
     place: text => [{ text, at: now }], stillWanted: async () => true,
   });
   expect(localRequest().messages[0].content).toContain('- 设定/备注: 爱猫\n\n- 小明那边今天是元旦\n\n### 下一节');
@@ -209,7 +193,6 @@ describe('世界书生效场景', () => {
   ] } as any;
   const cloudPack = () => activeMsgClient.buildFirePack(sceneChar, user, [], {} as any, { all: [], categories: [] }, { forCloud: true });
   const awayMeta = { amsgAwayMessage: true, amsgAwayDelayMinutes: DELAY, amsgTaskInstruction: buildAwayTaskInstruction(DELAY) };
-  const dateLeaveMeta = { amsgDateLeave: true, amsgDateLeaveDelayMinutes: 5, amsgTaskInstruction: buildDateLeaveInstruction() };
 
   beforeEach(() => {
     // 能出到点标记的 Worker（见 activeMsgClient 的 workerSupportsTemplateMarkers）。
@@ -228,22 +211,6 @@ describe('世界书生效场景', () => {
     expect(local).not.toContain('CHAT_ONLY_TEXT');
     expect(local).not.toContain('AMSG_WB');
     const cloud = await cloudPrompt(await cloudPack(), ANCHOR + DELAY * MIN, awayMeta);
-    expect(cloud).toBe(local);
-  });
-
-  it('见面离开提醒：本地与云端都去掉只限离开后的条目，前后同名分类标题合并', async () => {
-    const now = ANCHOR + 10 * MIN;
-    vi.spyOn(Date, 'now').mockReturnValue(now);
-    await runLocalProactiveTurn(sceneChar, {
-      apiConfig: api, userProfile: user, groups: [], realtimeConfig: {} as any,
-      hint: buildDateLeaveInstruction(), purpose: '见面离开提醒', meta: { dateLeaveReminder: true },
-      place: text => [{ text, at: now }], stillWanted: async () => true,
-    });
-    const local = localRequest().messages[0].content as string;
-    expect(local).toContain('ALL_SCENES_TEXT_2');
-    expect(local).not.toContain('AWAY_ONLY_TEXT');
-    expect(local.match(/#### \[地点\]/g)).toHaveLength(1);
-    const cloud = await cloudPrompt(await cloudPack(), now, dateLeaveMeta);
     expect(cloud).toBe(local);
   });
 

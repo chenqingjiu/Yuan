@@ -195,8 +195,8 @@ const REQUIRED_WORKER_FEATURES = [
 // 4.0.0-next.3 起 `messageType: 'instant'` 落库即回 202，生成交给 Durable Object 起跳器在后台跑。
 // 即时对话和后台任务都以 instant 任务交上去；旧部署会在请求里当场跑完它，所以前端只往
 // 体检报了 instantBackground 的 Worker 发，旧部署上这两样退回本机，这里提示更新。
-// 4.0.0-next.5 起推迟可以带 reschedule，离开后消息和见面离开提醒推迟时改期。旧部署上推迟超过
-// 60 分钟会被当成过期作废，见面开一个多小时走开就收不到提醒。
+// 4.0.0-next.5 起推迟可以带 reschedule，离开后消息推迟时改期。旧部署上推迟超过
+// 60 分钟会被当成过期作废。
 const REQUIRED_WORKER_VERSION = '4.0.0-next.5';
 // 4.0.0-next.6 把单次模型请求的默认超时从 300 秒放宽到 600 秒。前端不依赖这项变化，旧部署照常能用，
 // 门槛保持 next.5；Worker 自动更新会带上新版。
@@ -2101,7 +2101,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
                         : '暂停后台任务'}
                   </button>
                   <p className="text-xs leading-relaxed text-slate-500">
-                    暂停会摘掉 Worker 的定时触发，期间到点的主动消息、离开后消息和见面提醒都不发。恢复后只补发晚到一小时以内的，更早的作废，每天或每周重复的跳到下一次。
+                    暂停会摘掉 Worker 的定时触发，期间到点的主动消息和离开后消息都不发。恢复后只补发晚到一小时以内的，更早的作废，每天或每周重复的跳到下一次。
                   </p>
                 </>
               ) : null}
@@ -2862,7 +2862,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
     <ConfirmDialog
       isOpen={pauseConfirmOpen}
       title="暂停后台任务"
-      message="暂停后，到点的主动消息、离开后消息和见面提醒都不发，云端生成照常。恢复后只补发晚到一小时以内的，更早的作废，每天或每周重复的跳到下一次。"
+      message="暂停后，到点的主动消息和离开后消息都不发，云端生成照常。恢复后只补发晚到一小时以内的，更早的作废，每天或每周重复的跳到下一次。"
       confirmText="暂停"
       variant="warning"
       onConfirm={() => void applyCronTrigger(false)}

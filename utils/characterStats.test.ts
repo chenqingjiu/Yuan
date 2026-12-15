@@ -35,12 +35,12 @@ describe('read-only character statistics', () => {
             expect(random).not.toHaveBeenCalled();
         } finally { random.mockRestore(); }
     });
-    it('counts only the readable range and separates call/date/chat sources', () => {
+    it('counts only the readable range and separates call/chat sources', () => {
         const char = character({ memoryPalaceEnabled: false, memoryPalaceInjection: 'stale', roomPlatesInjection: 'stale', contextRangeMode: 'adaptive', contextFollowsMemoryPalaceHwm: true });
         const messages = ['chat', 'call', 'date', 'custom'].map((source, index) => ({ id: index + 1, charId: char.id, role: 'user', type: 'text', content: '你好', timestamp: 1, metadata: { source } })) as any;
         const range = computeContextRangeSnapshot(messages, char, 1);
         const stats = buildCharacterStats(char, user, range);
-        expect(stats.sources.map(s => s.name)).toEqual(expect.arrayContaining(['通话 · CallApp', '见面 · DateApp', '其他 · custom']));
+        expect(stats.sources.map(s => s.name)).toEqual(expect.arrayContaining(['通话 · CallApp', '其他 · custom']));
         expect(stats.sources.reduce((n, s) => n + s.count, 0)).toBe(3);
         expect(stats.otherRows.some(r => r.content.includes('stale'))).toBe(false);
         expect(stats.total).toBe(stats.historyCharacters + stats.memoryCharacters + stats.worldbookCharacters + stats.otherCharacters);

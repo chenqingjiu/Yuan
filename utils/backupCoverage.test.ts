@@ -58,7 +58,7 @@ describe('备份覆盖守卫', () => {
         const dbStores = extractDbStoreNames();
         const exported = extractExportStoreNames();
 
-        expect(dbStores.length).toBeGreaterThan(50); // 清单解析成功的基本校验
+        expect(dbStores.length).toBeGreaterThan(40); // 清单解析成功的基本校验
 
         const missing = dbStores.filter(
             name => !exported.has(name) && !(name in EXEMPT_STORES),

@@ -6,8 +6,8 @@ import { loadCharacterContextMessages } from '../utils/chatContextRange';
  *
  * 独立模块，不修改任何已有结构。
  * - 弹窗提示 → 查看 / 没兴趣 / 先检查API
- * - 特殊页面：向AI发送情人节提示词，DateApp风格立绘展示
- * - 对话存入 chat/date 通用上下文
+ * - 特殊页面：向AI发送情人节提示词，立绘展示
+ * - 对话存入通用聊天上下文
  * - 降级入口：桌面第三页 "特别时光" app
  */
 
@@ -138,15 +138,13 @@ const getAvailableEmotions = (char: CharacterProfile): string[] => {
         // Sully 使用情人节专属表情
         return Object.keys(VALENTINE_SPRITES);
     }
-    // 其他角色：从 sprites 配置 + customDateSprites 获取实际可用表情
+    // 其他角色：从 sprites 配置获取实际可用表情
     const REQUIRED = ['normal', 'happy', 'angry', 'sad', 'shy'];
-    const custom = char.customDateSprites || [];
-    const available = [...REQUIRED, ...custom];
     // 只保留角色真正有立绘的
     if (char.sprites) {
-        return available.filter(e => char.sprites![e]);
+        return REQUIRED.filter(e => char.sprites![e]);
     }
-    return available;
+    return REQUIRED;
 };
 
 /** 获取情绪对应的立绘 */
@@ -174,7 +172,7 @@ const getSpriteForEmotion = (emotion: string, char?: CharacterProfile): { type: 
         return { type: 'emoji', value: spriteUrl || VALENTINE_SPRITES['normal'] };
     }
 
-    // 非 Sully 角色：使用角色自己的见面立绘（和 DateApp 一致）
+    // 非 Sully 角色：使用角色自己的立绘
     if (char.sprites) {
         const sprite = char.sprites[emotion] || char.sprites['normal'];
         if (sprite) {
@@ -541,20 +539,20 @@ export const ValentineSession: React.FC<ValentineSessionProps> = ({ charId, onCl
 
             hydrateSessionFromContent(content);
 
-            // 保存到数据库（作为 date 来源，可被 chat 和 dateapp 读到上下文）
+            // 保存到数据库（活动消息留在通用聊天历史，可被私聊与上下文读到）
             await DB.saveMessage({
                 charId: cId,
                 role: 'user',
                 type: 'text',
                 content: '[系统] 情人节特别推送已触发。',
-                metadata: { source: 'date', isOpening: true, valentineEvent: true }
+                metadata: { source: 'valentine_event', isOpening: true, valentineEvent: true }
             });
             await DB.saveMessage({
                 charId: cId,
                 role: 'assistant',
                 type: 'text',
                 content: content,
-                metadata: { source: 'date', valentineEvent: true }
+                metadata: { source: 'valentine_event', valentineEvent: true }
             });
             // 节日推送落进的是通用聊天历史，也是主动消息 2.0 云端快照的素材：
             // 落库点自己负责打脏，别指望下面那次 updateCharacter 顺带带上。
@@ -1461,7 +1459,7 @@ export const SpecialMomentsApp: React.FC = () => {
                 replaySnapshot={qixiReplaySnapshot}
                 onPortraitConfigSave={(spriteConfig) => {
                     updateCharacter(qixiChar.id, { spriteConfig });
-                    addToast('七夕立绘位置已保存，并同步到见面模式', 'success');
+                    addToast('七夕立绘位置已保存', 'success');
                 }}
                 onClose={() => { setShowQixiSession(false); setQixiCharId(''); setQixiReplaySnapshot(null); }}
                 onReturnToChat={handleQixiReturnToChat}

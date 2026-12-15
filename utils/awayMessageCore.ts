@@ -70,11 +70,10 @@ interface MessageLike {
   metadata?: Record<string, any> | null;
 }
 
-// 线下见面与实时通话只在双方同时在场时产生。线上 assistant 消息必须跳过，免得主动消息、
-// 见面离开提醒或手机卡片把离开计时重置；而见面开场白、重随回复、通话挂断记录，以及用户删掉
-// 自己的推进词后留下的见面/通话正文，都代表那个时刻双方刚互动过。后续若新增实时在场渠道，
-// 或把某类见面/通话记录改成后台自动生成，需要同步调整这里的来源集合。
-const IN_PERSON_SOURCES = new Set(['date', 'call', 'call-end-popup']);
+// 实时通话只在双方同时在场时产生。线上 assistant 消息必须跳过，免得主动消息或手机卡片
+// 把离开计时重置；通话挂断记录代表那个时刻双方刚互动过。后续若新增实时在场渠道，
+// 或把通话记录改成后台自动生成，需要同步调整这里的来源集合。
+const IN_PERSON_SOURCES = new Set(['call', 'call-end-popup']);
 
 export const isAwayActivityAnchor = (message: MessageLike): boolean => {
   if (message.metadata?.proactiveHint) return false;
@@ -92,7 +91,7 @@ export const getLastAwayAnchorAt = (messages: MessageLike[]): number | null => {
 };
 
 /**
- * 本地版：消息按时间升序传入。最后一次互动（用户发言，或线下见面/通话记录）已经超过等待时长、
+ * 本地版：消息按时间升序传入。最后一次互动（用户发言，或通话记录）已经超过等待时长、
  * 且那之后还没补过离开后消息时，返回那次互动的时刻；否则 null。一次离开只补一次，再次互动后重新计时。
  */
 export const findAwayGapStart = (messages: MessageLike[], delayMs: number, nowMs: number): number | null => {

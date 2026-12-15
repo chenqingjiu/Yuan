@@ -44,7 +44,7 @@ describe('时间块的分寸框定', () => {
         expect(block).toBe('');
     });
 
-    it('见面纯架空（skipTimeAwareness）同样整段不出现', () => {
+    it('跳过时间感知（skipTimeAwareness）同样整段不出现', () => {
         const block = ContextBuilder.buildTimeAwarenessBlock(charAt(undefined), { skipTimeAwareness: true, conversational: true });
         expect(block).toBe('');
     });
@@ -76,7 +76,7 @@ describe('报时处的对方时区参考', () => {
     const farTz = deviceTz === 'Pacific/Kiritimati' ? 'Pacific/Pago_Pago' : 'Pacific/Kiritimati';
     const tzChar = (tz: string) => ({ ...charAt(undefined), customTimezoneEnabled: true, customTimezone: tz });
 
-    // 只有隔着手机的线上交流要这一行；见面和各类生成器默认不带，由调用方显式打开。
+    // 只有隔着手机的线上交流要这一行；各类生成器默认不带，由调用方显式打开。
     it('默认不带，调用方没打开时即使时区不同也不出', () => {
         expect(ContextBuilder.buildTimeAwarenessBlock(tzChar(farTz), { conversational: true, userName: '小明' }))
             .not.toContain('那边现在是');
@@ -102,7 +102,7 @@ describe('报时处的对方时区参考', () => {
     });
 });
 
-// 线上聊天（私聊、群聊）打开这一行，见面是两个人在同一个地方，不带。
+// 线上聊天（私聊、群聊）打开这一行，各类生成器默认不带。
 describe('对方时区参考按场合开关', () => {
     const deviceTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const farTz = deviceTz === 'Pacific/Kiritimati' ? 'Pacific/Pago_Pago' : 'Pacific/Kiritimati';
@@ -137,18 +137,5 @@ describe('对方时区参考按场合开关', () => {
         const fs = await import('node:fs');
         const src = fs.readFileSync(new URL('../apps/CallApp.tsx', import.meta.url), 'utf8');
         expect(src).toMatch(/timeOptions: \{ conversational: true, includeUserLocation: true, includeUserClock: true \}/);
-    });
-
-    it('见面开场和见面对话都不带', async () => {
-        const { DatePrompts } = await import('./datePrompts');
-        const join = (messages: Array<{ content: any }>) => messages
-            .map(m => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n');
-        const peek = await DatePrompts.buildPeekPayload({ char, userProfile: user, allMsgs: [], emojis: [] });
-        expect(join(peek.messages)).toContain('现在是');
-        expect(join(peek.messages)).not.toContain('那边现在是');
-        const session = await DatePrompts.buildSessionPayload({
-            char, userProfile: user, allMsgs: [], emojis: [], userText: '到了', variant: 'send',
-        });
-        expect(join(session.messages)).not.toContain('那边现在是');
     });
 });

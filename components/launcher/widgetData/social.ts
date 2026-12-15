@@ -17,7 +17,6 @@ import {
     PREVIEW_CALL,
     PREVIEW_CHAT_DAYS,
     PREVIEW_GROUP,
-    PREVIEW_LAST_DATE_DAYS_AGO,
     PREVIEW_UNREAD_ENTRIES,
     sortAnticipations,
     summarizeUnread,
@@ -91,12 +90,6 @@ export function useLastCall(charId: string | undefined, staticPreview: boolean):
         } satisfies WidgetCallInfo;
     });
     return staticPreview ? PREVIEW_CALL : value;
-}
-
-/** 最后一条见面消息的时间。charId 为空时不读。返回 undefined = 还在读，null = 没见过面。 */
-export function useLastDateAt(charId: string | undefined, staticPreview: boolean): number | null | undefined {
-    const value = useForegroundRead(staticPreview ? null : charId || null, async id => (await readLatestMessageBySource(id, 'date'))?.timestamp ?? null);
-    return staticPreview ? Date.now() - PREVIEW_LAST_DATE_DAYS_AGO * 86_400_000 : value;
 }
 
 /** 群里最新一条消息。群消息不改 lastMsgTimestamp，挂载和回到前台时读。返回 undefined = 还在读，null = 群里没消息。 */

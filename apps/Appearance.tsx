@@ -9,10 +9,6 @@ import { deleteBlobRef, putImageBlob, useBlobRefUrl } from '../utils/blobRef';
 import TokenImg from '../components/os/TokenImg';
 import {
     companionAvatarSource,
-    companionSkinSetPatchValue,
-    hasDatePortraits,
-    listCompanionDateOutfits,
-    normalizeCompanionSkinSetId,
 } from '../utils/companionAvatar';
 import { DB } from '../utils/db';
 import { resolveStatusBarMode, type StatusBarMode } from '../utils/iosStandalone';
@@ -558,26 +554,17 @@ const Appearance: React.FC = () => {
   const editingDeco = editingDecoId ? decorations.find(d => d.id === editingDecoId) : null;
   const appearanceCharacter = characters.find(character => character.id === activeCharacterId) || characters[0];
   const companionSource = companionAvatarSource(appearanceCharacter);
-  const companionDateOutfits = listCompanionDateOutfits(appearanceCharacter);
-  const selectedCompanionOutfitId = normalizeCompanionSkinSetId(appearanceCharacter?.companionAvatar?.skinSetId);
-  const selectedCompanionOutfit = companionDateOutfits.find(outfit => outfit.id === selectedCompanionOutfitId)
-      || companionDateOutfits[0];
   const companionPreview = companionSource === 'upload'
       ? appearanceCharacter?.companionAvatar?.imageRef
-      : companionSource === 'date' ? selectedCompanionOutfit?.preview : appearanceCharacter?.avatar;
+      : appearanceCharacter?.avatar;
 
-  const chooseCompanionSource = (source: 'model' | 'upload' | 'date') => {
+  const chooseCompanionSource = (source: 'model' | 'upload') => {
       if (!appearanceCharacter) {
           addToast('请先创建并选择一个角色', 'error');
           return;
       }
       if (source === 'upload' && !appearanceCharacter.companionAvatar?.imageRef) {
           companionPortraitInputRef.current?.click();
-          return;
-      }
-      if (source === 'date' && !hasDatePortraits(appearanceCharacter)) {
-          addToast('这个角色还没有见面立绘，请先去见面模式添加', 'info');
-          openApp(AppID.Date);
           return;
       }
       updateCharacter(appearanceCharacter.id, {
@@ -588,9 +575,9 @@ const Appearance: React.FC = () => {
           },
       });
       trackEvent('切换桌面陪伴形象来源', {
-          来源: source === 'model' ? '动态模型' : source === 'upload' ? '静态图片' : '见面立绘',
+          来源: source === 'model' ? '动态模型' : '静态图片',
       });
-      addToast(source === 'model' ? '桌面已使用动态模型' : source === 'date' ? '已沿用见面模式立绘' : '已使用导入图片', 'success');
+      addToast(source === 'model' ? '桌面已使用动态模型' : '已使用导入图片', 'success');
   };
 
   const handleCompanionPortraitUpload = async (file: File) => {
@@ -629,25 +616,11 @@ const Appearance: React.FC = () => {
       }
   };
 
-  const chooseCompanionOutfit = (outfitId: string) => {
-      if (!appearanceCharacter) return;
-      updateCharacter(appearanceCharacter.id, {
-          companionAvatar: {
-              version: 1,
-              ...appearanceCharacter.companionAvatar,
-              source: 'date',
-              skinSetId: companionSkinSetPatchValue(outfitId),
-          },
-      });
-      trackEvent('切换桌面见面立绘衣服');
-      addToast('桌面衣服已切换，见面模式的选择不会被改动', 'success');
-  };
-
   const removeCompanionUpload = async () => {
       if (!appearanceCharacter?.companionAvatar?.imageRef) return;
       const ok = await requestConfirm({
           title: '移除已导入图片？',
-          message: '将移除当前桌面静态形象图片并切回动态模型或见面立绘；若未保存在衣柜中，原图片也会一并删除。',
+          message: '将移除当前桌面静态形象图片并切回动态模型；若未保存在衣柜中，原图片也会一并删除。',
           confirmText: '确认移除',
           variant: 'danger',
       });
@@ -656,7 +629,7 @@ const Appearance: React.FC = () => {
       updateCharacter(appearanceCharacter.id, {
           companionAvatar: {
               ...appearanceCharacter.companionAvatar,
-              source: hasDatePortraits(appearanceCharacter) ? 'date' : 'model',
+              source: 'model',
               imageRef: undefined,
               fileName: undefined,
               mimeType: undefined,
@@ -1097,7 +1070,7 @@ const Appearance: React.FC = () => {
                                     <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[8px] font-bold tracking-wide text-primary">PNG / GIF</span>
                                 </div>
                                 <p className="mt-1 text-[10px] leading-relaxed text-slate-400">
-                                    桌面与视频通话共用这里的选择。单图保持原样；见面立绘会按 AI 情绪切换同套表情。
+                                    桌面与视频通话共用这里的选择，单图保持原样。
                                 </p>
                                 <button
                                     type="button"
@@ -1113,7 +1086,6 @@ const Appearance: React.FC = () => {
                             {([
                                 ['model', '动态模型'],
                                 ['upload', '图片 / GIF'],
-                                ['date', '见面立绘'],
                             ] as const).map(([source, label]) => (
                                 <button
                                     key={source}
@@ -1127,36 +1099,6 @@ const Appearance: React.FC = () => {
                             ))}
                         </div>
 
-                        {companionSource === 'date' && (
-                            <div className="p-5 pt-4">
-                                <div className="mb-2 flex items-center justify-between">
-                                    <div>
-                                        <div className="text-[11px] font-bold text-slate-600">桌面衣橱</div>
-                                        <div className="mt-0.5 text-[9px] text-slate-400">独立选择，不会改掉见面模式正在穿的衣服</div>
-                                    </div>
-                                    <button type="button" onClick={() => openApp(AppID.Date)} className="text-[9px] font-semibold text-primary">补立绘表情 →</button>
-                                </div>
-                                <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
-                                    {companionDateOutfits.map(outfit => {
-                                        const active = selectedCompanionOutfit?.id === outfit.id;
-                                        return (
-                                            <button
-                                                key={outfit.id}
-                                                type="button"
-                                                onClick={() => chooseCompanionOutfit(outfit.id)}
-                                                className={`w-20 shrink-0 rounded-2xl border p-2 text-left transition active:scale-95 ${active ? 'border-primary bg-primary/10' : 'border-slate-100 bg-slate-50'}`}
-                                            >
-                                                <div className="flex h-16 items-center justify-center overflow-hidden rounded-xl bg-white">
-                                                    <CompanionPortraitPreview value={outfit.preview} alt={outfit.name} />
-                                                </div>
-                                                <div className="mt-1.5 truncate text-[9px] font-bold text-slate-600">{outfit.name}</div>
-                                                <div className={`mt-0.5 text-[8px] ${outfit.expressionCount >= 5 ? 'text-emerald-500' : 'text-amber-500'}`}>{outfit.expressionCount}/5 表情</div>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        )}
 
                         {appearanceCharacter?.companionAvatar?.imageRef && (
                             <button

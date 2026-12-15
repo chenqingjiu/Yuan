@@ -15,7 +15,7 @@ import { importLegacyAsIndependentUser } from './legacyIndependentUserImport';
 import { stripSensitiveCardFields } from './characterCard';
 import { APP_LOCKS_KEY, APP_LOCK_SETTINGS_KEY } from './appLock';
 
-const SETTINGS = JSON.stringify({ apps: ['vrworld'], chat: true, chatAlsoCall: false, chatAlsoDate: true });
+const SETTINGS = JSON.stringify({ apps: ['vrworld'], chat: true, chatAlsoCall: true });
 const LOCKS = JSON.stringify([{ kind: 'app', targetId: 'vrworld', byCharId: 'c1', until: Date.now() + 3_600_000, at: Date.now() }]);
 
 beforeEach(async () => {

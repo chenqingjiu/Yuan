@@ -32,7 +32,7 @@ export interface AmsgFireSkipTaskBrief {
   recurrenceType: 'none' | 'daily' | 'weekly';
 }
 
-export type AmsgProactiveKind = 'away' | 'dateLeave' | 'self' | 'scheduled';
+export type AmsgProactiveKind = 'away' | 'self' | 'scheduled';
 
 export interface AmsgFireSkipUsage {
   promptTokens?: number;
@@ -54,7 +54,7 @@ export interface AmsgFireSkipResult {
   proactiveKind?: AmsgProactiveKind;
 }
 
-const PROACTIVE_KINDS = ['away', 'dateLeave', 'self', 'scheduled'] as const;
+const PROACTIVE_KINDS = ['away', 'self', 'scheduled'] as const;
 
 const normalizeSkipUsage = (value: unknown): AmsgFireSkipUsage | undefined => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;

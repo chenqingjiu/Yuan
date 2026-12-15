@@ -2065,7 +2065,7 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
 /**
  * 定时主动消息末段入库后，把这一轮云端模型调用写进「设置 → API 调用记录」。
  *
- * 固定文案（fixed）不调模型、不入账；其余定时触发（面板排程、角色自排、离开后消息、见面离开提醒、
+ * 固定文案（fixed）不调模型、不入账；其余定时触发（面板排程、角色自排、离开后消息、
  * 纯动作回执）都在云端实打实调了对话模型。凭据不随推送回传，按角色当前默认对话 API 归属。
  */
 const recordProactiveCloudApiLog = async (message: ActiveMsg2InboxMessage): Promise<void> => {
@@ -2088,13 +2088,11 @@ const recordProactiveCloudApiLog = async (message: ActiveMsg2InboxMessage): Prom
       ? '主动消息（纯动作）'
       : (meta.amsgProactiveKind === 'away' || meta.amsgAway === true)
         ? '离开后消息'
-        : (meta.amsgProactiveKind === 'dateLeave' || meta.amsgDateLeave === true)
-          ? '见面离开提醒'
-          : (meta.amsgProactiveKind === 'self'
-            || meta.amsgSelfScheduled === true
-            || char?.activeMsg2Config?.tasks?.some((t) => t.taskUuid === message.taskUuid && t.source === 'character'))
-            ? '角色自排提醒'
-            : '主动消息';
+        : (meta.amsgProactiveKind === 'self'
+          || meta.amsgSelfScheduled === true
+          || char?.activeMsg2Config?.tasks?.some((t) => t.taskUuid === message.taskUuid && t.source === 'character'))
+          ? '角色自排提醒'
+          : '主动消息';
 
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
     const occKey = meta.amsgOccurrenceMs ?? message.occurrenceMs ?? message.sentAt ?? message.messageId;

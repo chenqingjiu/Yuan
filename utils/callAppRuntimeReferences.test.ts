@@ -223,7 +223,6 @@ describe('CallApp runtime references', () => {
     expect(source).toContain('staticPortraitValue={staticVideoPortrait}');
     expect(guideSource).toContain('data-testid="call-setup-guide"');
     expect(guideSource).toContain("['upload', '静态图片']");
-    expect(guideSource).toContain("['date', '见面立绘']");
     expect(guideSource).toContain('校准构图、动作与真·衣橱');
     expect(guideSource).toContain('下次打开仍从关闭开始');
     expect(guideSource).toContain('本地情绪只注入');

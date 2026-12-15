@@ -13,8 +13,6 @@ import { evaluateEmotionBackground } from '../hooks/useChatAI';
 import * as mcpClient from './mcpClient';
 import * as mcpToolBridge from './mcpToolBridge';
 import { BILINGUAL_TAIL_REMINDER } from './chatOutputStylePrompt';
-import { LEGACY_PROACTIVE_HINT_HEADING } from './amsgFirePack';
-import { buildDateLeaveInstruction } from './amsgFireSchedule';
 import * as activeMsgClient from './activeMsgClient';
 import { ActiveMsgStore } from './activeMsgStore';
 import * as userHolidays from './userHolidays';
@@ -164,34 +162,10 @@ it('does not suppress away requests for another character in the same page', asy
   finally { release(); }
 });
 
-it('does not trigger away generation when recent meeting prose exists without user turns', async () => {
-  rows.push({ id: 13, charId: char.id, role: 'assistant', type: 'text', timestamp: NOW - 30 * 60_000,
-    content: 'RECENT_DATE_PROSE', metadata: { source: 'date' } });
-  await runLocalAwayMessages({
-    getCharacters: () => [char],
-    getApiConfig: () => ({ baseUrl: 'https://fixture.invalid/v1', apiKey: '', model: 'fixture' }),
-    getUserProfile: () => ({ name: '小明' } as any), getGroups: () => [], getRealtimeConfig: () => ({} as any),
-    isBusyWith: () => false,
-  });
-  expect(safeFetchJson).not.toHaveBeenCalled();
-});
-
-it('recognizes a recent archived meeting without bringing excluded meeting prose back into the request', async () => {
-  rows.push({ id: 13, charId: char.id, role: 'assistant', type: 'text', timestamp: NOW - 100 * 60_000,
-    content: 'EXCLUDED_DATE_PROSE', metadata: { source: 'date' } });
-  char.contextRangeMode = 'adaptive'; char.autoArchiveEnabled = true;
-  localStorage.setItem(`mp_lastMsgId_${char.id}`, '13');
-  const allText = await generatePrompt();
-  expect(allText).toContain('刚刚在线下见过面，现在暂时分开了');
-  expect(allText).toContain('上一次在线下互动是在');
-  expect(allText).not.toContain('EXCLUDED_DATE_PROSE');
-  expect(saved.some(m => String(m.content).includes('【本次任务】'))).toBe(false);
-});
-
-it('schedules or renews 2.0 cloud away task from recent meeting/call records even without user rows', async () => {
+it('schedules or renews 2.0 cloud away task from recent call records even without user rows', async () => {
   const dateAt = NOW - 5 * 60_000;
   rows.push({ id: 13, charId: char.id, role: 'assistant', type: 'text', timestamp: dateAt,
-    content: 'DATE_OPENING', metadata: { source: 'date' } });
+    content: 'CALL_OPENING', metadata: { source: 'call' } });
   char.activeMsg2Config = { enabled: true, tasks: [] } as any;
   vi.spyOn(amsg2ToolBridge, 'isAmsg2GlobalReady').mockResolvedValue(true);
   vi.mocked(ActiveMsgClient.scheduleCharacterTask).mockResolvedValue({
@@ -296,22 +270,6 @@ it('角色 2.0 关着时不教本地 [schedule_message]（它没有任何上限�
 
 it('到点必发：不给「这次不说」的选项', async () => {
   expect(await generatePrompt()).not.toContain('【开口之前】');
-});
-
-it('见面离开提醒用云端同一份指令，去掉「突然想起对方」的通用提示', async () => {
-  const sent = await runLocalProactiveTurn(char, {
-    apiConfig: { baseUrl: 'https://fixture.invalid/v1', apiKey: '', model: 'fixture' },
-    userProfile: { name: '小明' } as any, groups: [], realtimeConfig: {} as any,
-    hint: buildDateLeaveInstruction(), purpose: '见面离开提醒', meta: { dateLeaveReminder: true },
-    place: text => [{ text, at: NOW }], stillWanted: async () => true,
-  });
-  expect(sent).toBe(true);
-  const body = requestBody();
-  expect(body.messages).toHaveLength(1);
-  const prompt = body.messages[0].content as string;
-  expect(prompt).toContain(`【本次任务】\n${buildDateLeaveInstruction()}`);
-  expect(prompt).not.toContain(LEGACY_PROACTIVE_HINT_HEADING);
-  expect(prompt).not.toContain('【开口之前】');
 });
 
 it('回复落库后跑一次情绪评估，口径与私聊同一份', async () => {

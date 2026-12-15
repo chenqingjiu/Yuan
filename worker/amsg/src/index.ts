@@ -144,8 +144,6 @@ import {
   AMSG_AWAY_DELAY_META,
   AMSG_AWAY_QUIET_META,
   AMSG_AWAY_MESSAGE_META,
-  AMSG_DATE_LEAVE_META,
-  AMSG_DATE_LEAVE_DELAY_META,
 } from '../../../utils/amsgFireSchedule';
 import {
   AMSG_CHAT_PRESENCE_KEY,
@@ -608,7 +606,6 @@ interface FireStash {
   staleStoppedKeys?: string[];
   /** 定时任务细分身份與多轮模型用量累加（供客户端写入「API 调用记录」）。 */
   away?: boolean;
-  dateLeave?: boolean;
   selfScheduled?: boolean;
   llmRounds?: number;
   llmRoundsWithUsage?: number;
@@ -635,11 +632,8 @@ const REPLY_IN_FLIGHT_DEFER_MS = 45_000;
 const AWAY_DUE_TOLERANCE_MS = 60_000;
 /** 上游 defer 的上限是 24 小时。 */
 const AWAY_MAX_DEFER_MS = 24 * 60 * 60_000;
-// 离开后消息和见面离开提醒的推迟都带 reschedule：发送时刻跟着人什么时候走开而定，推迟就是改期。
-// 不带的话上游把推迟当成晚到，唤醒时刻离原定时刻超过 60 分钟（STALE_AFTER_MS）就按过期作废，
-// 一场见面开一个多小时，走开后就收不到提醒。
-// 见面离开提醒的等待时长最短 1 分钟，人还在见面里时剩余时间可能只有十几秒，容差要比上面小得多。
-const DATE_LEAVE_DUE_TOLERANCE_MS = 5_000;
+// 离开后消息的推迟带 reschedule：发送时刻跟着人什么时候走开而定，推迟就是改期。
+// 不带的话上游把推迟当成晚到，唤醒时刻离原定时刻超过 60 分钟（STALE_AFTER_MS）就按过期作废。
 
 /** 两个时间戳取较新的那个；两个都没有为 null。 */
 const laterOf = (a: number | null, b: number | null): number | null =>
@@ -903,9 +897,9 @@ const writeLastSkip = async (
 };
 
 const proactiveKindOf = (
-  stash: Pick<FireStash, 'away' | 'dateLeave' | 'selfScheduled'>,
+  stash: Pick<FireStash, 'away' | 'selfScheduled'>,
 ): AmsgProactiveKind => (
-  stash.away ? 'away' : stash.dateLeave ? 'dateLeave' : stash.selfScheduled ? 'self' : 'scheduled'
+  stash.away ? 'away' : stash.selfScheduled ? 'self' : 'scheduled'
 );
 
 const readStashUsage = (
@@ -1540,7 +1534,7 @@ const condenseToolTrace = (
 };
 
 /**
- * 定时类主动消息（定时任务、离开后消息、见面离开提醒）主生成结束后最多再等评估这么久。
+ * 定时类主动消息（定时任务、离开后消息）主生成结束后最多再等评估这么久。
  * 这几条没有人在等回复，本地每一轮都更新情绪，云端不能因为评估慢一点就漏一轮；等满才不带结论照发。
  * 不导出：入口模块只能导出函数（见 index.test.ts 的具名导出守卫）。
  */
@@ -2086,10 +2080,6 @@ export const amsgHooks = {
     const selfScheduled = taskMeta.amsgSelfScheduled === true;
     // 离开后消息：到点必发、计入连发上限，对方又开过口就原地推迟（见 docs/away-message.md）。
     const away = taskMeta[AMSG_AWAY_MESSAGE_META] === true;
-    // 见面离开提醒：到点必发，提醒本身不受连发和每日上限拦（见 docs/date-leave-reminder.md）。
-    // 原因：一次离开只发一条。这一轮照样能排后续，排出来的是不带豁免的普通自排任务，
-    // 到点照常过连发和每日上限。
-    const dateLeave = taskMeta[AMSG_DATE_LEAVE_META] === true;
     const recurring = ctx.task.recurrenceType === 'daily' || ctx.task.recurrenceType === 'weekly';
 
     // 副 API 凭据落地即取走：这一份 metadata 对象上游还要按引用往下传（onLLMOutput 的
@@ -2158,9 +2148,7 @@ export const amsgHooks = {
     const presence = parseAmsgChatPresence(
       charRows.find((r) => r.key === AMSG_CHAT_PRESENCE_KEY)?.value,
     );
-    // 见面中的租约不在这里推迟，交给下面的 in-person 闸作废（那里才拿得到任务概要）。
-    const inPerson = presence?.scene === 'date' && isFreshChatPresence(presence, charId, ctx.now.getTime());
-    if (!instant && policy === 'expire' && !inPerson && isFreshChatPresence(presence, charId, ctx.now.getTime())) {
+    if (!instant && policy === 'expire' && isFreshChatPresence(presence, charId, ctx.now.getTime())) {
       console.log('[amsg:defer]', {
         taskId: ctx.task.id,
         reason: 'reply-in-flight',
@@ -2285,12 +2273,10 @@ export const amsgHooks = {
     // 「开口之前」），这个时刻只是给它的事实之一。
     const presenceLastUserMessageAt = presence?.charId === charId ? presence.lastUserMessageAt : null;
     const lastUserMessageAt = laterOf(pack.lastUserMessageAt ?? null, presenceLastUserMessageAt);
-    // 已落库的最近一次在场互动：除了线上真实用户发言，也认云端快照里的线下见面/通话记录
-    // （pack.lastAwayAnchorAt），即使用户在见面阅读模式里删掉了自己的推进词也不会退回旧时间。
+    // 已落库的最近一次在场互动：除了线上真实用户发言，也认云端快照里的通话记录
+    // （pack.lastAwayAnchorAt）。
     const lastInteractionAt = laterOf(pack.lastAwayAnchorAt ?? null, lastUserMessageAt);
-    // 离开后消息推迟判定额外把当前新鲜的见面租约（inPerson → presence.activeAt）算进去：
-    // 人正停在见面界面里（哪怕刚进画面还没打字）时，绝不当面弹出离开后消息。
-    const awayAnchorAt = laterOf(lastInteractionAt, inPerson && presence ? presence.activeAt : null);
+    const awayAnchorAt = lastInteractionAt;
     // 两个来源分别留一行，便于排查 fire_pack / presence 是否落后于真实对话。
     // 字段全是时间戳与枚举，不含正文、不含角色名。
     if (!instant) {
@@ -2306,25 +2292,8 @@ export const amsgHooks = {
       });
     }
 
-    // 见面离开提醒：按「见面中」租约最后一次续上的时刻算该什么时候发。人还在见面里（或刚走开）
-    // 就改期到「最后一次见到人 + 等待时长」，不消费任务、不占重试、不留痕。租约行被私聊那边
-    // 盖成了聊天场景，说明走开之后已经在私聊里开过口，这次离开就结束了：按取消处理，不留回执
-    // （客户端开口时会先取消它，这里兜住取消没发出去的情况）。
-    if (!instant && dateLeave && presence?.charId === charId) {
-      if (presence.scene !== 'date') {
-        console.log('[amsg:date-leave-returned]', { taskId: ctx.task.id, charId, presenceActiveAt: presence.activeAt });
-        return { skip: true } as const;
-      }
-      const dueAt = presence.activeAt + Number(taskMeta[AMSG_DATE_LEAVE_DELAY_META]) * 60_000;
-      const waitMs = Number.isFinite(dueAt) ? dueAt - ctx.now.getTime() : 0;
-      if (waitMs > DATE_LEAVE_DUE_TOLERANCE_MS) {
-        console.log('[amsg:defer]', { taskId: ctx.task.id, reason: 'date-leave-not-due', dueAt });
-        return { defer: { afterMs: Math.min(waitMs, AWAY_MAX_DEFER_MS), reschedule: true } } as const;
-      }
-    }
-
     // 离开后消息按「最近一次在场互动 + 等待时长」触发。客户端只在排期差得多时才去改期，
-    // 差的那点在这里补：等待时长内有过聊天、见面或通话（含此刻正在见面），就改期到该来的时候，
+    // 差的那点在这里补：等待时长内有过聊天或通话，就改期到该来的时候，
     // 不消费任务、不占重试。
     if (!instant && away) {
       const delayMs = Number(taskMeta[AMSG_AWAY_DELAY_META]) * 60_000;
@@ -2429,15 +2398,6 @@ export const amsgHooks = {
       return { skip: true } as const;
     }
 
-    // 用户正在和这个角色见面：人就在面前，这时候弹手机消息会穿帮。直接作废、不推迟——
-    // 推迟到见面结束再发，角色每次都得编个「刚才忘了说」来圆。回执送回客户端，见面的
-    // 下一轮当成可提可不提的小事交给角色。到点必发（force）的照发。
-    if (!instant && policy === 'expire' && inPerson) {
-      console.log('[amsg:in-person-skip]', { taskId: ctx.task.id, charId });
-      await recordSkip(ctx, charId, 'in-person', occurrenceMs, taskBrief);
-      return { skip: true } as const;
-    }
-
     const maxUnansweredSends = limits.maxUnansweredSends;
     // 离开后消息也归它管：它发出去就算一次「没回时找你」，后面角色自排的接着往上数。
     // 原因：它这一轮能顺手再排下一条，不放进同一个计数，用户不回时会一路排下去。
@@ -2489,7 +2449,7 @@ export const amsgHooks = {
     const dailyDay = dayKeyInZone(nowMs, pack.userTzId);
     const dailySends = parseDailySends(charRows.find((r) => r.key === AMSG_DAILY_SENDS_KEY)?.value);
     const sentToday = sendsOnDay(dailySends, dailyDay);
-    if (!instant && !dateLeave && sentToday >= limits.dailySendCap) {
+    if (!instant && sentToday >= limits.dailySendCap) {
       console.log('[amsg:daily-limit-skip]', {
         taskId: ctx.task.id, charId, day: dailyDay, sentToday, cap: limits.dailySendCap,
       });
@@ -2540,7 +2500,6 @@ export const amsgHooks = {
     // amsg2ToolsInjected——用户显式关掉的功能不能被云端聊天轮绕开重排任务。
     // 必填字段（parseFirePack 把关），不做缺省——这道闸缺省放行就是 fail-open。
     // limits 那份更新得更快（关 2.0 时第一个写的就是它），任一说关就是关。
-    // 见面离开提醒这一轮也给：豁免只管提醒本身，排出来的子任务照常计入上限（见上面 dateLeave 处）。
     const selfScheduleAllowed = !scheduleOff;
 
     // 老 worker 部署（amsg-server < 2.6.0-next.9）没有这个口子。教了也排不成，
@@ -2605,8 +2564,7 @@ export const amsgHooks = {
       // （resolveFireSceneSong 与 renderFireSceneBlock 共用判定），冻的必然是正文里那首。
       sceneSong: resolveFireSceneSong(pack.scene, ctx.now.getTime(), tz),
       instant,
-      // 见面离开提醒也查：生成期间回到见面或开了口，人已经回来了，这条就不发。
-      overlapGuard: !instant && (policy === 'expire' || dateLeave) ? { lastUserMessageAt } : null,
+      overlapGuard: !instant && policy === 'expire' ? { lastUserMessageAt } : null,
       instantInputKey,
       // 下面即时对话那一支起跑（要等请求消息拼完才知道给评估喂什么）。
       emotionEvalPromise: null,
@@ -2614,7 +2572,6 @@ export const amsgHooks = {
       fireStartedAt,
       sentNoticeIds: parseSentNotices(charRows.find((r) => r.key === AMSG_SENT_NOTICES_KEY)?.value),
       away,
-      dateLeave,
       selfScheduled,
     };
     ctx.scratch.fire = stash;
@@ -2837,13 +2794,7 @@ export const amsgHooks = {
     const taskInstruction = away && pack.awayAnchor
       ? buildAwayFireInstruction({
         userName: pack.targetName,
-        anchor: awayAnchorFresh
-          ? {
-            source: pack.awayAnchor.source,
-            lastDateAt: selfLog.entries.some((e) => e.at > (pack.awayAnchor!.lastDateAt ?? Infinity))
-              ? null : pack.awayAnchor.lastDateAt,
-          }
-          : { source: null, lastDateAt: null },
+        anchor: awayAnchorFresh ? { source: pack.awayAnchor.source } : { source: null },
         anchorAt: lastInteractionAt,
         nowMs,
         showClock: toolPack.timeAwarenessEnabled,
@@ -2869,8 +2820,7 @@ export const amsgHooks = {
       // 「此刻在做什么」里的钟点跟今日节日同一个开关：关掉时间感知的角色不该从日程块
       // 读到「23:00」——那正是这个开关要挡的东西。日程内容本身照给。
       includeClock: toolPack.timeAwarenessEnabled,
-      mustSpeak: away || dateLeave,
-      dateLeave,
+      mustSpeak: away,
     }), userHoliday, pack.userBioLength) + mcpBlock + scheduleBlock + replyScopeBlock
       + (mcpTailReminder ? `\n\n${mcpTailReminder}` : '');
 
@@ -3052,8 +3002,7 @@ export const amsgHooks = {
       const presenceRows = await ctx.readState(amsgStateNamespace(stash.charId), { key: AMSG_CHAT_PRESENCE_KEY });
       const presence = parseAmsgChatPresence(presenceRows.find((r) => r.key === AMSG_CHAT_PRESENCE_KEY)?.value);
       if (chattedDuringFire(presence, stash.charId, Date.now(), stash.overlapGuard.lastUserMessageAt)) {
-        // 生成期间用户进了见面：跟开场那道 in-person 闸同一个原因，回执才会带进见面。
-        const overlapReason = presence?.scene === 'date' ? 'in-person' as const : 'chat-overlap' as const;
+        const overlapReason = 'chat-overlap' as const;
         // shortcut: 这一轮已经用工具改过任务的照常发出——跳过的话客户端收不到这批改动、认领不到新任务；
         // 真撞上再改成拦下时单独 emitResult 送任务改动。
         if (stash.scheduledTasks.length || stash.cancelledTasks.length || stash.renewedTasks.length) {

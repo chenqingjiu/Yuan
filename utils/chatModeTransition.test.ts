@@ -23,7 +23,6 @@ describe('detectChatModeTransition', () => {
     it.each([
         ['call', message(2, 'assistant', 'call'), 'call'],
         ['video', message(2, 'assistant', 'call', { callMode: 'video' }), 'video'],
-        ['date', message(2, 'assistant', 'date'), 'date'],
         ['story', message(2, 'assistant', 'story_theater_memory'), 'story'],
     ] as const)('识别从 %s 回到 ChatApp 的第一轮', (_label, modeMessage, expected) => {
         expect(detectChatModeTransition([
@@ -36,11 +35,11 @@ describe('detectChatModeTransition', () => {
     it('用户连续发送多个气泡时仍能越过它们找到刚结束的模式', () => {
         expect(detectChatModeTransition([
             message(1, 'assistant'),
-            message(2, 'assistant', 'date'),
+            message(2, 'assistant', 'call'),
             message(3, 'system'),
             message(4, 'user'),
             message(5, 'user'),
-        ])).toBe('date');
+        ])).toBe('call');
     });
 
     it('已经产生普通 ChatApp assistant 回复后不再重复提醒', () => {

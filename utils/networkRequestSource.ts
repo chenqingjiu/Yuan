@@ -1331,7 +1331,7 @@ export const identifyApplicationErrorSource = (
         const friendlyMap: Record<string, string> = {
             Embedding: '记忆宫殿 · Embedding',
             MemoryPalace: '记忆宫殿',
-            'DateApp MemoryPalace': '见面 · 记忆宫殿',
+            'DateApp MemoryPalace': '记忆宫殿',
             extractJson: '模型响应 JSON 解析',
             'chat-stop': '消息 · 回复收尾',
             ActiveMsg: '主动消息 2.0',

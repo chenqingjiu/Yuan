@@ -3,7 +3,6 @@ import { DB } from './db';
 import type { BankTransaction, Message } from '../types';
 import { formatChatTextExport } from './chatTextExport';
 import { formatLedgerCsv, ledgerTotals, parseLedgerAmount } from './bankLedger';
-import { buildDateHistoryGroups } from './dateHistory';
 
 it('exports archived private dialogue with original text and timestamps, excluding hidden sources and media data', async () => {
     const charId = 'export-regression';
@@ -24,19 +23,6 @@ it('exports archived private dialogue with original text and timestamps, excludi
     expect(exported.indexOf('User:')).toBeLessThan(exported.indexOf('AI:'));
     expect(exported).toContain('[图片]');
     for (const hidden of ['不要导出', 'PRIVATE', '内心秘密', '系统私密提示', '主动触发提示', '群聊原文']) expect(exported).not.toContain(hidden);
-    localStorage.removeItem(`mp_lastMsgId_${charId}`);
-});
-
-it('history reads all date records before either sort, across the old 500 message boundary', async () => {
-    const charId = 'date-history-regression';
-    for (let i = 0; i < 530; i++) await DB.saveMessage({charId, role: 'assistant', type: 'text', content: `见面${i}`, timestamp: new Date(2025, 0, i + 1).getTime(), metadata: {source: 'date', dateEncounterId: `e-${i}`}});
-    await DB.saveMessage({charId, role: 'user', type: 'text', content: '普通聊天', timestamp: Date.now()});
-    localStorage.setItem(`mp_lastMsgId_${charId}`, '999999');
-    const messages = await DB.getRecentMessagesByCharIdAndSource(charId, 'date', Number.MAX_SAFE_INTEGER);
-    expect(messages).toHaveLength(530);
-    expect(buildDateHistoryGroups(messages, 'date', 'oldest')[0].dateKey).toBe('2025-01-01');
-    expect(buildDateHistoryGroups(messages, 'encounter', 'oldest')[0].messages[0].content).toBe('见面0');
-    expect(buildDateHistoryGroups(messages, 'date', 'newest').at(-1)!.dateKey).toBe('2025-01-01');
     localStorage.removeItem(`mp_lastMsgId_${charId}`);
 });
 

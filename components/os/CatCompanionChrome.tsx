@@ -28,7 +28,6 @@ const CatCompanionChrome: React.FC<CatCompanionChromeProps> = ({
   onHome,
 }) => {
   const quickActions = [
-    { id: AppID.Date, label: '见面', Icon: Icons.Date },
     { id: 'wardrobe', label: '衣橱', Icon: TShirt, action: openWardrobe },
     { id: AppID.Call, label: '通话', Icon: Icons.Call },
   ];

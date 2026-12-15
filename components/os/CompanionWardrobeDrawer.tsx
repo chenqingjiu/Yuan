@@ -34,7 +34,7 @@ type CompanionWardrobeDrawerProps = {
   onDeleteStaticOutfit?: (outfitId: string) => void | Promise<void>;
   onDeleteWardrobeAction?: (actionId: string) => void | Promise<void>;
   staticMode?: boolean;
-  staticSource?: 'upload' | 'date';
+  staticSource?: 'upload';
   discoveryHint?: boolean;
   onOpenComposition: () => void;
   onManageActions: () => void;
@@ -176,7 +176,7 @@ const CompanionWardrobeDrawer: React.FC<CompanionWardrobeDrawerProps> = ({
           </div>
         )}
 
-        <p className="companion-wardrobe-note">{staticSource === 'date' ? '衣服来自见面模式立绘。桌面拥有独立选择，AI 只负责按台词情绪切换同一套衣服里的表情。' : staticSource === 'upload' ? '可以继续导入 PNG / GIF；衣橱只接收相同类型，选中的图片会在首页与视频通话中共用。' : '可收纳同模型的换装按键，也可导入更多同类型整模。当前选择由你锁定，AI 和点击反馈都不能替换。'}</p>
+        <p className="companion-wardrobe-note">{staticSource === 'upload' ? '可以继续导入 PNG / GIF；衣橱只接收相同类型，选中的图片会在首页与视频通话中共用。' : '可收纳同模型的换装按键，也可导入更多同类型整模。当前选择由你锁定，AI 和点击反馈都不能替换。'}</p>
 
         <div className="companion-wardrobe-list">
           {staticMode && staticOutfits.map(outfit => {
@@ -241,18 +241,18 @@ const CompanionWardrobeDrawer: React.FC<CompanionWardrobeDrawerProps> = ({
           {((staticMode && staticOutfits.length === 0) || (!staticMode && modelOutfits.length === 0 && wardrobeActions.length === 0)) && (
             <div className="companion-wardrobe-empty">
               <TShirt weight="duotone" />
-              <strong>{staticSource === 'date' ? '还没有见面衣服' : staticMode ? '单张图片没有额外衣服' : '还没有标记服装动作'}</strong>
-              <span>{staticSource === 'date' ? '去见面模式添加默认立绘或新皮肤，每套衣服可以准备五种基础表情。' : staticMode ? '你可以继续使用当前图片，或进入场景与构图调整桌面。' : '去动作库预览模型按键，把会换装的动作加入衣橱。'}</span>
+              <strong>{staticMode ? '单张图片没有额外衣服' : '还没有标记服装动作'}</strong>
+              <span>{staticMode ? '你可以继续使用当前图片，或进入场景与构图调整桌面。' : '去动作库预览模型按键，把会换装的动作加入衣橱。'}</span>
             </div>
           )}
         </div>
 
         <footer className="companion-wardrobe-footer">
-          {staticSource !== 'date' && onImportOutfit && (
+          {onImportOutfit && (
             <button type="button" onClick={onImportOutfit} disabled={importBusy}><UploadSimple weight="bold" /> {importBusy ? '正在导入…' : `导入更多${staticSource === 'upload' ? '图片' : modelOutfits[0]?.format === 'vrm' ? ' VRM' : ' Live2D'}`}</button>
           )}
-          <button type="button" onClick={onManageActions}><Gear weight="bold" /> {staticSource === 'date' ? '管理见面立绘' : staticMode ? '更换静态图片' : '管理服装动作'}</button>
-          <small>{staticSource === 'date' ? 'DATE SPRITES · 5 EXPRESSIONS' : staticMode ? 'STATIC IMAGE · PNG / GIF · 长按删除' : 'WARDROBE ACTIONS · USER ONLY · 长按删除'}</small>
+          <button type="button" onClick={onManageActions}><Gear weight="bold" /> {staticMode ? '更换静态图片' : '管理服装动作'}</button>
+          <small>{staticMode ? 'STATIC IMAGE · PNG / GIF · 长按删除' : 'WARDROBE ACTIONS · USER ONLY · 长按删除'}</small>
         </footer>
       </section>
 

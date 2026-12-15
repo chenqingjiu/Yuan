@@ -1,5 +1,5 @@
 /**
- * Shared MiniMax TTS utility — used by ChatApp, DateApp, and CallApp
+ * Shared MiniMax TTS utility — used by ChatApp and CallApp
  */
 import type { MessageTtsLookup } from './messageVoiceStorage';
 import { CharacterProfile, APIConfig } from '../types';

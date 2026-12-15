@@ -100,16 +100,6 @@ describe('聊天记录区间永久清理', () => {
         expect('imageUrl' in resolved && resolved.imageUrl).toBe(message.content);
     });
 
-    it('清理剧情陪伴副本后保留中央正文及其他角色，并移除悬空副本引用', async () => {
-        const central = await DB.saveMessage({ charId: 'story-thread', role: 'assistant', type: 'text', content: '剧情正文', metadata: { source: 'story_theater', theaterId: 'story' } });
-        const own = await DB.saveMessage({ charId: 'cleanup-mirror', role: 'assistant', type: 'text', content: '剧情正文', metadata: { source: 'story_theater_memory', theaterId: 'story', theaterCentralId: central } });
-        const other = await DB.saveMessage({ charId: 'other-actor', role: 'assistant', type: 'text', content: '剧情正文' });
-        await DB.updateMessageMetadata(central, () => ({ source: 'story_theater', theaterId: 'story', theaterMirrorIds: { 'cleanup-mirror': own, 'other-actor': other } }));
-        await deleteChatHistoryCleanup(await prepareChatHistoryCleanup('cleanup-mirror', { fromId: own, toId: own }), confirmed);
-        expect((await DB.getMessageById(central))?.metadata?.theaterMirrorIds).toEqual({ 'other-actor': other });
-        expect(await DB.getMessageById(other)).toBeTruthy();
-    });
-
     it('十万条记录可保留最近 200 条，预览只保留 ID 和指纹', async () => {
         const db = await openDB();
         await new Promise<void>((resolve, reject) => {

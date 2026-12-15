@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { AppID, type CharacterProfile } from '../../types';
 import { useOS } from '../../context/OSContext';
 import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
-import { companionAvatarSource, hasDatePortraits, listCompanionDateOutfits, normalizeCompanionSkinSetId } from '../../utils/companionAvatar';
+import { companionAvatarSource } from '../../utils/companionAvatar';
 import { listCompanionModelOutfits, selectCompanionModelOutfit } from '../../utils/companionWardrobe';
 import { CallAvatarOptions } from '../call/CallSetupGuide';
 import { useCallAvatarSetup } from '../call/useCallAvatarSetup';
@@ -22,7 +22,6 @@ export default function CompanionAvatarSettings({ char, close, placement }: { ch
   const source = companionAvatarSource(char);
   const model = char.videoAvatar;
   const models = listCompanionModelOutfits(char);
-  const dateOutfits = listCompanionDateOutfits(char);
   const accentColor = '#ba9be8';
   return <div className="sully-stage-dark absolute inset-0 z-[40] flex flex-col bg-[#1d1827] text-white" role="dialog" aria-modal="true" aria-label="角色形象"
     onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); back(); } }}>
@@ -32,11 +31,10 @@ export default function CompanionAvatarSettings({ char, close, placement }: { ch
     </header>
     <div className="min-h-0 flex-1 overflow-y-auto">
       <CallAvatarOptions modelName={model?.fileName} modelFormat={model?.format} avatarSource={source}
-        staticImageName={char.companionAvatar?.fileName} hasDatePortraits={hasDatePortraits(char)}
-        dateOutfitName={(dateOutfits.find(item => item.id === normalizeCompanionSkinSetId(char.companionAvatar?.skinSetId)) ?? dateOutfits[0])?.name}
+        staticImageName={char.companionAvatar?.fileName}
         accentColor={accentColor} muted="#c6bdcd" line="#ffffff22" onChooseModelFile={setup.chooseAvatarModel}
         onChooseLive2DFolder={setup.chooseLive2DDirectory} onChooseAvatarSource={setup.chooseVideoAvatarSource}
-        onChooseStaticImage={setup.chooseStaticAvatarImage} onManageDatePortraits={() => openApp(AppID.Date)}
+        onChooseStaticImage={setup.chooseStaticAvatarImage}
         onConfigureLive2D={model?.format === 'live2d' ? () => setEditor('advanced') : undefined}/>
       {source === 'model' && model?.format === 'live2d' && model.actions.some(action => action.wardrobe) &&
         <label className="block px-5 py-3 text-sm">穿戴服装

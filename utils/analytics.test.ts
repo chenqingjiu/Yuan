@@ -533,7 +533,7 @@ describe('规模档位', () => {
             maxMemoryCount: 388,
             maxMessageCount: 6431,
             yearReview: {
-                totalMessages: 73_519, groupMessages: 8_642, dateMessages: 3_917, calls: 37, palaceMemories: 1_337,
+                totalMessages: 73_519, groupMessages: 8_642, calls: 37, palaceMemories: 1_337,
                 diaries: 13, galleryImages: 268, emojis: 743, bankTransactions: 86, songs: 4,
             },
             storageBytes: 137_428_992,
@@ -549,7 +549,6 @@ describe('规模档位', () => {
         expect(tracked[0][1]).toMatchObject({
             总消息条数: '50001-100000',
             群聊消息条数: '5001-10000',
-            见面消息条数: '2001-5000',
             记忆条数细档: '201-500',
             记忆宫殿条数: '1001-2000',
             角色数细档: '6-10',

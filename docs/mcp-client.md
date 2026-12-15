@@ -56,7 +56,7 @@ function calling（例如携带 `tools` 就报 401），关闭它后首轮会直
 
 ## 设计要点（改之前必看）
 
-- **两层容错（对标见面观测协议）**。第一层走 function-calling：工具以 OpenAI
+- **两层容错**。第一层走 function-calling：工具以 OpenAI
   `tools` 参数注入，复用瑞幸聊天点单的客户端工具循环（`useChatAI.ts` 3.6 段），
   工具名命中 `mcpToolResolve` 映射 → 分发给对应服务器；没命中且瑞幸模式开着 →
   走瑞幸原逻辑，两类工具可同场。第二层兜"掉格式"（3.6b 段）：不支持 FC 的模型

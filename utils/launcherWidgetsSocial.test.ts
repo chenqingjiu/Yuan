@@ -11,7 +11,6 @@ import { openDB } from './db';
 import { readFirstPrivateMessageAt, readLatestMessageBySource } from './launcherWidgetReads/social';
 import {
     chatDaysSince,
-    dateSpriteFor,
     formatCallDuration,
     impressionView,
     latestPhoneRecords,
@@ -30,7 +29,7 @@ const calls = vi.hoisted(() => ({ openApp: [] as string[], setActive: [] as stri
 const state = vi.hoisted(() => ({ poison: false, os: {} as Record<string, unknown> }));
 
 const previewOS = () => ({
-    theme: {}, isDataLoaded: true, lastMsgTimestamp: 0, activeCharacterId: null, suspendedDate: null,
+    theme: {}, isDataLoaded: true, lastMsgTimestamp: 0, activeCharacterId: null,
     characters: [{ id: 'c1', name: '小明', avatar: '', description: '' }],
     unreadMessages: {}, groups: [], userProfile: { name: '小明', avatar: '', bio: '' },
     virtualTime: { hours: 9, minutes: 0, day: 'Mon' },
@@ -50,7 +49,6 @@ vi.mock('../components/launcher/widgetData/social', async importOriginal => {
             ? { firstAt: Date.now() - (POISON.days - 1) * DAY, count: POISON.count } : actual.useChatDays(charId, preview),
         useLastCall: (charId: string | undefined, preview: boolean) => state.poison
             ? { endedAt: Date.now(), durationSec: POISON.duration, mode: 'video', keepsake: POISON.text } : actual.useLastCall(charId, preview),
-        useLastDateAt: (charId: string | undefined, preview: boolean) => state.poison ? Date.now() - (POISON.days) * DAY : actual.useLastDateAt(charId, preview),
         useGroupLatest: (groupId: string | undefined, preview: boolean) => state.poison
             ? { sender: POISON.name, text: POISON.text, timestamp: Date.now() } : actual.useGroupLatest(groupId, preview),
     };
@@ -113,17 +111,6 @@ describe('纯函数', () => {
         expect(latestPhoneRecords(undefined, 2)).toEqual([]);
     });
 
-    it('dateSpriteFor：挂起时的皮肤和情绪键优先，找不到退回 normal、第一张非 chibi 的图，最后是头像', () => {
-        const char: Pick<CharacterProfile, 'avatar' | 'sprites' | 'dateSkinSets' | 'activeSkinSetId'> = {
-            avatar: 'avatar', sprites: { chibi: 'chibi', happy: 'base-happy' }, activeSkinSetId: 's2',
-            dateSkinSets: [{ id: 's1', name: '一', sprites: { happy: 's1-happy', normal: 's1-normal' } }, { id: 's2', name: '二', sprites: {} }],
-        };
-        expect(dateSpriteFor(char, { currentSpriteKey: 'happy', activeSkinSetId: 's1' })).toBe('s1-happy');
-        expect(dateSpriteFor(char, { currentSpriteKey: 'sad', activeSkinSetId: 's1' })).toBe('s1-normal');
-        // 当前皮肤是空的，退回角色本身的立绘，跳过 chibi
-        expect(dateSpriteFor(char)).toBe('base-happy');
-        expect(dateSpriteFor({ avatar: 'avatar' })).toBe('avatar');
-    });
 });
 
 describe('索引读法', () => {
@@ -143,12 +130,10 @@ describe('索引读法', () => {
             { charId: 'rd1', timestamp: 200 },
             { charId: 'rd1', timestamp: 300, metadata: { source: 'call-end-popup', durationSec: 10 } },
             { charId: 'rd1', timestamp: 400, metadata: { source: 'call-end-popup', durationSec: 20 } },
-            { charId: 'rd1', timestamp: 500, metadata: { source: 'date' } },
             { charId: 'rd2', timestamp: 600, metadata: { source: 'call-end-popup', durationSec: 30 } },
         ]);
         expect(await readFirstPrivateMessageAt('rd1')).toBe(200);
         expect((await readLatestMessageBySource('rd1', 'call-end-popup'))?.metadata?.durationSec).toBe(20);
-        expect((await readLatestMessageBySource('rd1', 'date'))?.timestamp).toBe(500);
     });
 
     it('没有消息时返回 null（只有群消息也算没有私聊）', async () => {
@@ -167,7 +152,6 @@ const WIDGETS = [
     ['lastCall', '../components/launcher/widgets/LastCallWidget', ['2x1', '2x2'], '12:34', ['1:23:45']],
     ['groupLatest', '../components/launcher/widgets/GroupLatestWidget', ['2x2', '2x1', '4x2'], '明天几点集合呀', [POISON.text]],
     ['phoneSnoop', '../components/launcher/widgets/PhoneSnoopWidget', ['2x2', '4x2'], '和室友的聊天', [POISON.text]],
-    ['dateResume', '../components/launcher/widgets/DateResumeWidget', ['2x2', '4x2'], '3 天前', [`${POISON.days} 天前`]],
     ['userCard', '../components/launcher/widgets/UserCardWidget', ['2x1', '2x2'], '今天也在认真生活', [POISON.name]],
 ] as const;
 

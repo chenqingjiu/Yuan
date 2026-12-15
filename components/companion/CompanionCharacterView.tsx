@@ -15,7 +15,7 @@ export const CompanionCharacterView = React.memo(function CompanionCharacterView
   const inferred = React.useMemo(() => spokenText ? inferAvatarPerformanceFromText(spokenText) : undefined, [spokenText]);
   if (!char) return <p className="companion-no-partner">请先选择同行角色</p>;
   const performance = immersive ? direction ?? inferred : undefined;
-  const portrait = view === 'chibi' ? roleChibi(char) : view === 'date' || view === 'upload'
+  const portrait = view === 'chibi' ? roleChibi(char) : view === 'upload'
     ? resolveCompanionPortrait(char, performance?.emotion, performance?.faces, view) : undefined;
   const fallback = <div className="companion-call-avatar">{char.avatar
     ? <TokenImg value={char.avatar} alt={char.name} />

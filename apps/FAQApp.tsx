@@ -45,15 +45,8 @@ const FAQ_DATA = [
         color: 'bg-blue-50 text-blue-700',
     },
     {
-        q: 'iPhone 上怎么退出见面的浅色阅读和头像设置？',
-        reason: '「当前美化」「浅色阅读模式」「阅读模式显示头像」都在见面的「场景布置」页。',
-        solution: IS_IOS_PACKAGE ? '点状态栏下方左上角的返回箭头。' : '点状态栏下方左上角的返回箭头。若旧页面的箭头仍贴着系统状态栏，重新打开糯米机或刷新网页，载入更新后再进入场景布置。',
-        icon: 'https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f4f1.png',
-        color: 'bg-teal-50 text-teal-700',
-    },
-    {
         q: '角色的记忆如何互通？自动与手动整理怎么选？',
-        reason: '聊天、通话、见面与其他 App 的记忆说明。',
+        reason: '聊天、通话与其他 App 的记忆说明。',
         solution: MEMORY_GUIDE_SECTIONS.map(([title, text]) => '**' + title + '**\n' + text).join('\n\n'),
         icon: 'https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f9e0.png',
         color: 'bg-violet-50 text-violet-700',
@@ -155,7 +148,7 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     {
         id: 'changelog-2026-11-24',
         title: '2026 年 11 月 24 日 · 主动消息 2.0 · 同一个人',
-        subtitle: '云端消息的温度、回复长度、心象跟随 API 设置 · 云端看到的聊天记录更准（译文、表情识图、世界书）· 定时消息后心情跟着更新 · 离开后消息与见面离开提醒分清你怎么走开 · 隔着手机也知道你那边几点 · MCP 破坏性工具的云端开关 · 换 API 云端马上跟上',
+        subtitle: '云端消息的温度、回复长度、心象跟随 API 设置 · 云端看到的聊天记录更准（译文、表情识图、世界书）· 定时消息后心情跟着更新 · 离开后消息按角色设勿扰时间 · 隔着手机也知道你那边几点 · MCP 破坏性工具的云端开关 · 换 API 云端马上跟上',
         date: '2026-11-24',
         src: 'changelogs/2026-11-24.html',
         accent: 'from-sky-100 to-violet-100 border-sky-200',
@@ -211,7 +204,7 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     {
         id: CHANGELOG_2026_06_26,
         title: '2026 年 6 月 26 日 · 梦境盲盒',
-        subtitle: '小屋梦境系统（进屋刷新 · 集齐 13 款梦境盲盒）· 查手机联系人模式 + 智能体（char 的小手机）· 见面状态栏与设置前移 · 日程窥得更细 · 时间感知归位神经链接 · TTS 新增鱼声 API',
+        subtitle: '小屋梦境系统（进屋刷新 · 集齐 13 款梦境盲盒）· 查手机联系人模式 + 智能体（char 的小手机）· 日程窥得更细 · 时间感知归位神经链接 · TTS 新增鱼声 API',
         date: '2026-06-26',
         src: 'changelogs/2026-6-26.html',
         accent: 'from-indigo-100 to-violet-100 border-indigo-200',
@@ -259,7 +252,7 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     {
         id: CHANGELOG_2026_05_10,
         title: '2026 年 5 月 10 日 · 小更新',
-        subtitle: '「心象」上线 · 模型思考链可视化 + 约会（见面模式）bug 修复',
+        subtitle: '「心象」上线 · 模型思考链可视化 + 多项 bug 修复',
         date: '2026-05-10',
         src: 'changelogs/2026-5-10.html',
         accent: 'from-purple-100 to-indigo-100 border-purple-200',

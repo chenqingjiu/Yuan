@@ -4,7 +4,7 @@
 
 与原有角色日期/星期/时间、纪念日提示并存。仅当用户所在地当天匹配公共假期或调休补班时增加一句话，普通日期、查不到年度数据时不增加文字；不推断用户实际休息，用户日程与说明优先。角色关闭时间感知时，本地和云端都不注入。
 
-提示词里用实际用户名：前台取 userProfile.name，后台取已有 fire_pack.targetName；名字只在渲染时带入，不写入公共日历缓存、不发送给日历数据源。提醒置于共用 ContextBuilder 的「互动对象 (User)」信息区，聊天、见面、通话等复用用户信息的入口共用，不修改用户原始 bio、人设、世界书或记忆。见面架空模式（skipTimeAwareness）不注入；skipUserProfile 的多人分角色块也不重复注入。
+提示词里用实际用户名：前台取 userProfile.name，后台取已有 fire_pack.targetName；名字只在渲染时带入，不写入公共日历缓存、不发送给日历数据源。提醒置于共用 ContextBuilder 的「互动对象 (User)」信息区，聊天、、通话等复用用户信息的入口共用，不修改用户原始 bio、人设、世界书或记忆。架空模式（skipTimeAwareness）不注入；skipUserProfile 的多人分角色块也不重复注入。
 
 更新引导进入原全局更新队列，提供「去填写」/「我不需要该功能」；选择记录存在 userHolidays.introChoice，随配置备份。拒绝时 enabled=false，后续不反复弹，不取数、不注入。设置中仍可重新开启。
 

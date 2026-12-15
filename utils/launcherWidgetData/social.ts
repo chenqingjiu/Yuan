@@ -2,7 +2,7 @@
  * 桌面「社交」一组组件（TA 眼中的你、TA 在期待、相识天数、未读消息、最近通话、群聊最新、TA 的手机动态、继续见面、我的名片）
  * 的纯计算和静态预览用的示例数据。取数在 components/launcher/widgetData/social.ts。
  */
-import type { CharacterProfile, DateState, GroupProfile, PhoneEvidence, UserImpression } from '../../types';
+import type { CharacterProfile, GroupProfile, PhoneEvidence, UserImpression } from '../../types';
 import type { Anticipation } from '../memoryPalace/types';
 import { getCalendarDayDifference, getLocalDateKey } from '../localDate';
 
@@ -73,25 +73,6 @@ export const latestPhoneRecords = (records: readonly PhoneEvidence[] | undefined
 const PHONE_TYPE_LABELS: Record<string, string> = { chat: '聊天', order: '购物', social: '朋友圈', delivery: '外卖' };
 export const phoneRecordTypeLabel = (type: string): string => PHONE_TYPE_LABELS[type] || '';
 
-/**
- * 见面立绘：照见面里的取法（DateSession 的 resolveSpriteFromState），
- * 按挂起时的皮肤和情绪键找；找不到用当前皮肤的 normal / default / 第一张，最后退回头像。
- */
-export function dateSpriteFor(
-    char: Pick<CharacterProfile, 'avatar' | 'sprites' | 'dateSkinSets' | 'activeSkinSetId'>,
-    state?: Pick<DateState, 'currentSpriteKey' | 'activeSkinSetId'> | null,
-): string {
-    const skinSprites = (skinId?: string) => {
-        const skin = skinId && char.dateSkinSets?.find(s => s.id === skinId);
-        return skin && Object.keys(skin.sprites || {}).length ? skin.sprites : undefined;
-    };
-    const sprites = skinSprites(state?.activeSkinSetId) || skinSprites(char.activeSkinSetId) || char.sprites || {};
-    const key = state?.currentSpriteKey;
-    if (key && sprites[key]) return sprites[key];
-    const fallback = sprites.normal || sprites.default || Object.entries(sprites).find(([k, v]) => k !== 'chibi' && v)?.[1];
-    return fallback || char.avatar || '';
-}
-
 // ---- 静态预览的示例数据 ----
 
 export const PREVIEW_IMPRESSION: ImpressionView = {
@@ -117,5 +98,4 @@ export const PREVIEW_PHONE_RECORDS: PhoneEvidence[] = [
     { id: 'p3', type: 'social', title: '朋友圈', detail: '发了一张晚霞', timestamp: Date.now() - 26 * 3600_000 },
 ];
 export const PREVIEW_PHONE_CONTACTS = 12;
-export const PREVIEW_LAST_DATE_DAYS_AGO = 3;
 export const PREVIEW_USER_CARD = { name: '我', avatar: '', bio: '今天也在认真生活。' };

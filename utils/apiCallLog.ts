@@ -196,7 +196,6 @@ const FALLBACK_APP_LABELS: Record<string, string> = {
     groupchat: '群聊',
     character: '神经链接',
     settings: '设置',
-    date: '见面',
     call: '电话',
     checkphone: '查手机',
     bank: '银行',

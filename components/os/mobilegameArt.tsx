@@ -87,7 +87,7 @@ const Smartphone: React.FC = () => (
     </svg>
 );
 
-// 日记本（带爱心）· 见面
+// 日记本（带爱心）
 const Diary: React.FC = () => (
     <svg viewBox="0 0 64 64" className="w-full h-full">
         <defs><linearGradient id="mg-diary" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={A.pink1} /><stop offset="1" stopColor={A.pink2} /></linearGradient></defs>
@@ -163,7 +163,6 @@ const MG_ART: Partial<Record<AppID, React.FC>> = {
     [AppID.Call]: Phone,
     [AppID.Room]: House,
     [AppID.CheckPhone]: Smartphone,
-    [AppID.Date]: Diary,
     [AppID.User]: Folder,
     [AppID.LifeRecord]: Diary,
     [AppID.Bank]: Jar,

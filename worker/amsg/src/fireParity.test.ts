@@ -2,8 +2,6 @@
 //
 // 回归守卫（云端 fire 与本地生成的提示词一致）：
 //   A1/A2 离开后消息到点按起点类型现算说法，关了时间感知不报钟、不报等了多少分钟；
-//   D1    见面离开提醒去掉「突然想起对方」口吻的通用提示；
-//   #13   见面离开提醒这一轮也给排程工具，排出来的子任务不带豁免、照常被上限拦；
 //   T7    定时类到点并行跑情绪评估，结果随最后一条推送回去；
 //   #14   MCP 说明块带用户名、即时对话抬头不提主动消息、末尾提醒只在 native 模式加。
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -26,11 +24,10 @@ vi.mock('./realtimeWorld', async (importOriginal) => ({
 import { amsgFireSettled, amsgHooks, runFireScheduleTool } from './index';
 import {
   AMSG_FIRE_PACK_KEY, AMSG_SELF_LOG_KEY, AMSG_SENT_NOTICES_KEY, AMSG_SLOT_TASK_INSTRUCTION, FIRE_PACK_VERSION,
-  LEGACY_PROACTIVE_HINT_HEADING, LEGACY_PROACTIVE_TONE_RULE,
 } from '../../../utils/amsgFirePack';
 import { AMSG_TOOL_CONFIG_KEY, AMSG_TOOL_PACK_KEY } from '../../../utils/amsgToolPack';
 import { AMSG_LIMITS_KEY } from '../../../utils/amsgLimits';
-import { AMSG_DATE_LEAVE_META, AMSG_FIRE_SCHEDULE_TOOL } from '../../../utils/amsgFireSchedule';
+import { AMSG_FIRE_SCHEDULE_TOOL } from '../../../utils/amsgFireSchedule';
 import { MCP_TAIL_REMINDER } from '../../../utils/mcpFireCore';
 
 const CHAR_ID = 'char-parity';
@@ -94,21 +91,10 @@ afterEach(() => { vi.unstubAllGlobals(); });
 describe('A1/A2 离开后消息到点现算说法', () => {
   const awayMeta = { amsgAwayMessage: true, amsgAwayDelayMinutes: 90, amsgExpirePolicy: 'force' };
 
-  it('刚见过面：按见面起点说，切到刚分开的语境，不报等了多少分钟', async () => {
-    const { ctx } = makeCtx({
-      metadata: awayMeta,
-      pack: { lastAwayAnchorAt: NOW.getTime() - 100 * MIN, awayAnchor: { source: 'date', lastDateAt: NOW.getTime() - 100 * MIN } },
-    });
-    const text = (await prompt(ctx)).messages[0].content;
-    expect(text).toContain('上一次在线下互动是在 7月25日 18:20');
-    expect(text).toContain('刚刚在线下见过面');
-    expect(text).not.toContain('超过 90 分钟');
-  });
-
   it('关掉时间感知：不报钟也不报时长', async () => {
     const { ctx } = makeCtx({
       metadata: awayMeta, toolPack: { timeAwarenessEnabled: false },
-      pack: { lastAwayAnchorAt: NOW.getTime() - 100 * MIN, awayAnchor: { source: 'call', lastDateAt: null } },
+      pack: { lastAwayAnchorAt: NOW.getTime() - 100 * MIN, awayAnchor: { source: 'call' } },
     });
     const text = (await prompt(ctx)).messages[0].content;
     expect(text).toContain('通话结束后这段时间小明没有在线上给你发消息');
@@ -119,64 +105,15 @@ describe('A1/A2 离开后消息到点现算说法', () => {
   it('打包之后用户又在线上说过话：按线上发言说，不再算刚分开', async () => {
     const { ctx } = makeCtx({
       metadata: awayMeta,
-      pack: { lastUserMessageAt: NOW.getTime() - 95 * MIN, lastAwayAnchorAt: NOW.getTime() - 150 * MIN, awayAnchor: { source: 'date', lastDateAt: NOW.getTime() - 150 * MIN } },
+      pack: { lastUserMessageAt: NOW.getTime() - 95 * MIN, lastAwayAnchorAt: NOW.getTime() - 150 * MIN, awayAnchor: { source: 'call' } },
     });
     const text = (await prompt(ctx)).messages[0].content;
     expect(text).toContain('小明最后一次在线上给你发消息是在');
-    expect(text).not.toContain('刚刚在线下见过面');
   });
 
   it('旧包没带起点信息：退回任务 metadata 里那份指令', async () => {
     const { ctx } = makeCtx({ metadata: awayMeta, pack: { lastAwayAnchorAt: NOW.getTime() - 100 * MIN } });
     expect((await prompt(ctx)).messages[0].content).toContain('旧指令');
-  });
-});
-
-describe('见面离开提醒', () => {
-  const dateLeaveMeta = { [AMSG_DATE_LEAVE_META]: true, amsgDateLeaveDelayMinutes: 5, amsgExpirePolicy: 'force' };
-  const template = [
-    '【重要规则】', LEGACY_PROACTIVE_TONE_RULE, '',
-    LEGACY_PROACTIVE_HINT_HEADING, '这不是 小明 正在和你聊天，而是你突然想起了 小明，想主动发条消息给他/她。', '',
-    '【本次任务】', AMSG_SLOT_TASK_INSTRUCTION,
-  ].join('\n');
-
-  it('D1 去掉「突然想起对方」口吻的通用提示', async () => {
-    const { ctx } = makeCtx({ metadata: dateLeaveMeta, pack: { template } });
-    const text = (await prompt(ctx)).messages[0].content;
-    expect(text).not.toContain('突然想起');
-    expect(text).toContain('【本次任务】');
-  });
-
-  it('#13 这一轮给排程工具和额度说明', async () => {
-    const { ctx } = makeCtx({ metadata: dateLeaveMeta });
-    ctx.scheduleTask = vi.fn();
-    const out = await prompt(ctx);
-    expect(out.tools?.some((t) => t.function.name === AMSG_FIRE_SCHEDULE_TOOL)).toBe(true);
-  });
-
-  it('#13 排出来的子任务不带见面豁免，到点按普通自排过连发上限', async () => {
-    const { ctx, scratch } = makeCtx({ metadata: dateLeaveMeta });
-    const scheduleTask = vi.fn(async () => ({ uuid: 'child-uuid', nextSendAt: new Date(NOW.getTime() + 3600_000).toISOString() }));
-    ctx.scheduleTask = scheduleTask;
-    await prompt(ctx);
-    const res = await runFireScheduleTool(scratch.fire as any, scheduleTask as any,
-      { send_at: '2026-07-25T21:30:00' }, NOW.getTime());
-    expect(res.ok).toBe(true);
-    const childMeta = (scheduleTask.mock.calls[0] as any)[0].metadata;
-    expect(childMeta[AMSG_DATE_LEAVE_META]).toBeUndefined();
-    expect(childMeta.amsgSelfScheduled).toBe(true);
-
-    const selfLog = JSON.stringify({
-      v: 4, basePackAt: NOW.getTime() - 3 * 3600_000, anchorUserMsgAt: null, entries: [], unansweredSends: 3, tasks: [],
-    });
-    const child = makeCtx({
-      metadata: { ...childMeta, amsgTaskInstruction: '子任务' },
-      extraRows: [
-        { key: AMSG_LIMITS_KEY, value: JSON.stringify({ v: 1, selfScheduleEnabled: true, maxUnansweredSends: 3 }) },
-        { key: AMSG_SELF_LOG_KEY, value: selfLog },
-      ],
-    });
-    await expect(amsgHooks.onBeforeFire(child.ctx)).resolves.toEqual({ skip: true });
   });
 });
 

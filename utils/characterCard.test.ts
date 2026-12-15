@@ -41,13 +41,11 @@ describe('stripSensitiveCardFields', () => {
       thinkingChainCustomPrompt: '私人的心象提示词',
       // 语言
       chatVoiceLang: 'ja',
-      dateVoiceLang: 'en',
       memoryPalaceWaterline: { preset: 'offline' },
       // 运行时状态
       activeBuffs: [{ id: 'b1' }],
       buffInjection: '（开心）',
       phoneState: { records: [] },
-      savedDateState: { foo: 1 },
       videoCallPerformancePersona: '只在本机使用的表演人格摘要',
       videoCallPerformancePersonaGeneratedAt: 123456,
       companionTouchSettings: { enabledZones: ['head'], reactions: { head: [{ id: 'head-1', text: '私人台词', performance: {} }] } },
@@ -63,7 +61,7 @@ describe('stripSensitiveCardFields', () => {
     // 全部被剥离
     for (const key of ['bubbleStyle', 'chatFineTune', 'chromeCustomCss', 'embeddedTheme', 'chatBackground',
       'thinkingChainPromptMode', 'thinkingChainPromptScope', 'thinkingChainCustomPrompt',
-      'chatVoiceLang', 'dateVoiceLang', 'activeBuffs', 'buffInjection', 'phoneState', 'savedDateState',
+      'chatVoiceLang', 'activeBuffs', 'buffInjection', 'phoneState',
       'videoCallPerformancePersona', 'videoCallPerformancePersonaGeneratedAt', 'companionTouchSettings']) {
       expect(out).not.toHaveProperty(key);
     }

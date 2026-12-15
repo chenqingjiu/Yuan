@@ -6,14 +6,14 @@ import { startContractActivity } from './contractActivity';
  * 以**第三人称「上帝视角」**生成角色在这个时间点的一小段行为演出 —— 角色完全
  * 不知道自己被观看（纯纪录片式窥视），逐行播放，像看一段小短剧。
  *
- * 注入面与见面（DateApp）/ 日程对齐，复用同一批零件：
+ * 注入面与日程对齐，复用同一批零件：
  *   - 人设全量：ContextBuilder.buildCoreContext(char, user, true)
  *   - 该时段的硬事实：activity / location / description
  *   - 当天意识流底色：flowNarrative（按时段）或 slot.innerThought
  *   - 情绪 buff：char.buffInjection
- *   - 文风：复用见面侧 DATE_STYLE_PRESETS（取 char.dateStyleConfig 的风格，缺省电影感）
+ *   - 文风：电影感镜头与具体细节叙述
  *
- * 输出沿用见面的 VN「一行一拍」格式：每行 `[氛围] 文本`，解析成 TheaterLine[]，
+ * 输出沿用「一行一拍」格式：每行 `[氛围] 文本`，解析成 TheaterLine[]，
  * 缓存进 slot.theater，可反复重看，不重复烧 token。
  */
 
@@ -23,7 +23,6 @@ import { DB } from './db';
 import { safeResponseJson, extractContent } from './safeApi';
 import { isScheduleFeatureOn } from './scheduleGenerator';
 import { getFlowNarrativeKey } from './scheduleInjection';
-import { DATE_STYLE_PRESETS } from './datePrompts';
 import { injectMemoryPalace } from './memoryPalace/pipeline';
 
 interface ApiConfig {
@@ -41,11 +40,9 @@ function pickNarrativeBackdrop(schedule: DailySchedule, slot: ScheduleSlot): str
     return fromFlow && fromFlow.trim() ? fromFlow.trim() : '';
 }
 
-/** 取见面侧文风预设的一句话提示，作为小剧场的文风线索（缺省电影感）。 */
-function pickStyleHint(char: CharacterProfile): string {
-    const styleId = char.dateStyleConfig?.style || 'cinematic';
-    const preset = DATE_STYLE_PRESETS.find(p => p.id === styleId) || DATE_STYLE_PRESETS[0];
-    return preset.peekHint;
+/** 小剧场的文风线索。 */
+function pickStyleHint(): string {
+    return '电影感：用有画面感的镜头语言和具体细节叙述，节奏舒缓，留白自然，不堆砌形容词。';
 }
 
 function buildTheaterPrompt(
@@ -193,7 +190,7 @@ export async function generateSlotTheater(
         const characterContextInput = { char: recallChar, user: userProfile, includeDetailedMemories: true };
 
         const backdrop = pickNarrativeBackdrop(schedule, slot);
-        const styleHint = pickStyleHint(char);
+        const styleHint = pickStyleHint();
         const prompt = buildTheaterPrompt('', char, userProfile, slot, backdrop, styleHint);
 
         const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {

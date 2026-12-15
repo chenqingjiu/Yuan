@@ -561,7 +561,6 @@ export function bucketFineCount(count: number, edges: readonly number[]): string
 export interface YearReviewCounts {
   totalMessages: number | null;
   groupMessages: number | null;
-  dateMessages: number | null;
   calls: number | null;
   palaceMemories: number | null;
   diaries: number | null;
@@ -577,7 +576,6 @@ function yearReviewProps(params: { characterCount: number; memoryCount: number; 
   const rows: [string, number | null, readonly number[]][] = [
     ['总消息条数', y.totalMessages, YEAR_REVIEW_MESSAGE_EDGES],
     ['群聊消息条数', y.groupMessages, YEAR_REVIEW_MESSAGE_EDGES],
-    ['见面消息条数', y.dateMessages, YEAR_REVIEW_MESSAGE_EDGES],
     ['记忆条数细档', params.memoryCount, YEAR_REVIEW_MEMORY_EDGES],
     ['记忆宫殿条数', y.palaceMemories, YEAR_REVIEW_MEMORY_EDGES],
     ['角色数细档', params.characterCount, YEAR_REVIEW_SMALL_EDGES],

@@ -5,7 +5,6 @@ import Character from '../../apps/Character';
 import Settings from '../../apps/Settings';
 import { DB } from '../../utils/db';
 import type { ApiCallLogEntry } from '../../utils/apiCallLog';
-import DateSettings from '../../components/date/DateSettings';
 import AmsgReproductionPanel from '../../components/AmsgReproductionPanel';
 import { requestSettingsFocus } from '../../utils/settingsNavigation';
 import NavigationBall from '../../components/os/NavigationBall';
@@ -75,10 +74,9 @@ function Preview() {
       <button onClick={() => setPage('character')}>神经链接</button>
       <button onClick={() => setPage('settings')}>设置</button>
       <button onClick={() => setPage('push')}>测试推送配置</button>
-      <button onClick={() => setPage('date')}>场景布置</button>
     </nav>
     {logHint && <p role="status" className="text-xs px-4 py-1 text-slate-500">{logHint}</p>}
-    <main className="relative min-h-0 flex-1">{page === 'push' ? <AmsgReproductionPanel apiConfig={os.apiConfig} apiPresets={os.apiPresets} /> : page === 'character' ? <Character /> : page === 'date' && os.characters[0] ? <DateSettings char={os.characters[0]} onBack={() => setPage('character')} /> : <Settings />}</main>
+    <main className="relative min-h-0 flex-1">{page === 'push' ? <AmsgReproductionPanel apiConfig={os.apiConfig} apiPresets={os.apiPresets} /> : page === 'character' ? <Character /> : <Settings />}</main>
   </div>;
 }
 function FloatingSettingsPreview() {

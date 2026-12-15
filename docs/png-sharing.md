@@ -41,7 +41,7 @@ PNG 内含原文件的完整字节，图片本身不需要联网才能恢复内�
 ## 验证
 
 ```sh
-node node_modules/vitest/vitest.mjs run utils/pngShare.test.ts utils/shareExport.test.ts utils/shareExportNative.test.ts utils/exportShareAudit.test.ts utils/characterCard.test.ts utils/exportGuard.test.ts utils/worldbook.test.ts utils/storyTheater.test.ts
+node node_modules/vitest/vitest.mjs run utils/pngShare.test.ts utils/shareExport.test.ts utils/shareExportNative.test.ts utils/exportShareAudit.test.ts utils/characterCard.test.ts utils/exportGuard.test.ts utils/worldbook.test.ts
 node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5188 --strictPort
 node scripts/test-png-share-ui.mjs
 ```

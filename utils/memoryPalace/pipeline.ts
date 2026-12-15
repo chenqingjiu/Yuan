@@ -407,7 +407,7 @@ export interface RecallRetrievalOptions {
     recallPlan?: RecallPlan;
     /** 调用方专用的最终召回/格式化上限；默认聊天仍保持 15。 */
     formatterMaxOutputItems?: number;
-    /** 隐去召回结果上的现实日期与「今天/距今X天」标注（用于虚构剧场与关掉线下时间感知的见面）。 */
+    /** 隐去召回结果上的现实日期与「今天/距今X天」标注（用于虚构剧场）。 */
     omitDates?: boolean;
 }
 
@@ -478,7 +478,7 @@ export async function retrieveMemories(
         // 带尾随省略号的合法输入能进池，且 query 里完整保留上下文。
         //
         // 二次拆分（sub-spike）：
-        //   一条消息内部如果有标点/空格分隔多段语义（DateApp 见面模式的
+        //   一条消息内部如果有标点/空格分隔多段语义（
         //   叙述格式 `"对白" 旁白 "对白"`、或者用户在一条消息里用逗号/
         //   句号串了多件事），单一 spike 会让真实意图被气泡内的其他片段
         //   稀释。把消息按 [\s\p{P}]+ 拆成子片段，每个 ≥ MIN_SPIKE_LEN 的
@@ -1649,7 +1649,7 @@ export function getMemoryPalaceHighWaterMark(charId: string): number {
 
 /**
  * 水位节奏的唯一读取入口。配置跟随 CharacterProfile 存在 IndexedDB；调用方无需
- * 判断消息来自私聊、见面、通话还是剧情，整个 charId 时间线统一使用同一份档位。
+ * 判断消息来自私聊、通话还是其他入口，整个 charId 时间线统一使用同一份档位。
  */
 async function loadCharacterWaterline(
     charId: string,
@@ -2237,7 +2237,7 @@ export async function processNewMessages(
         console.log(`🏰 [Pipeline] 开始处理缓冲区：${toProcess.length} 条消息`);
         console.log(`🏰 [Pipeline]   消息ID范围: ${toProcess[0].id} ~ ${toProcess[toProcess.length - 1].id}`);
         console.log(`🏰 [Pipeline]   总消息: ${totalCount}, 热区: ${hotZoneSizeForLog}, 缓冲区: ${buffer.length}, hwm: ${lastProcessedId}`);
-        // 全局广播：聊天/见面/通话共用同一条消息流与水位线，触发整理的可能是
+        // 全局广播：聊天/通话共用同一条消息流与水位线，触发整理的可能是
         // 任何一个入口。OS 层监听此事件统一弹「xx正在整理记忆」，用户不管在哪个
         // App 都能立刻看到。只在真正进入处理路径后才广播——skip 不打扰。
         try {

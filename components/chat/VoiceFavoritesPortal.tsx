@@ -51,7 +51,6 @@ const voiceFilters: Array<{ value: VoiceSourceFilter; label: string }> = [
     { value: 'chat', label: '聊天' },
     { value: 'call', label: '通话' },
     { value: 'companion', label: '同行' },
-    { value: 'date', label: '见面' },
 ];
 
 const timeFormatter = new Intl.DateTimeFormat('zh-CN', {
@@ -250,7 +249,7 @@ const FavoritesPortal: React.FC<FavoritesPortalProps> = ({ onClose, onJumpToMess
 
     const confirmUnfavorite = () => requestConfirm({
         title: '取消收藏这条内容？',
-        message: '取消后如果原消息已删除或来自通话/见面，收藏里保留的快照与音频将无法找回。',
+        message: '取消后如果原消息已删除或来自通话，收藏里保留的快照与音频将无法找回。',
         confirmText: '取消收藏',
     });
 
@@ -427,7 +426,7 @@ const FavoritesPortal: React.FC<FavoritesPortalProps> = ({ onClose, onJumpToMess
     const emptyText = tab === 'chat'
         ? '长按消息可单条收藏，也可进入多选，将一段对话合并收藏。'
         : tab === 'voice'
-            ? '在聊天、通话或见面里长按语音，就能收藏到这里。'
+            ? '在聊天或通话里长按语音，就能收藏到这里。'
             : '在聊天或相册里收藏图片；这里只保存引用，不复制图片。';
 
     const portal = (

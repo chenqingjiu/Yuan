@@ -15,7 +15,7 @@ import { CLOUD_GEN_PURPOSE_META, CLOUD_GEN_PURPOSES, type CloudGenPurpose } from
 
 export type AmsgCapabilityState = 'ok' | 'bad' | 'off' | 'checking';
 /** instant 是私聊的云端生成（全局即时对话开关），cloudGen 是日程、人格模拟、梦境的云端生成。 */
-export type AmsgCapabilityId = 'worker' | 'push' | 'schedule' | 'instant' | 'cloudGen' | 'away' | 'date' | 'mcp';
+export type AmsgCapabilityId = 'worker' | 'push' | 'schedule' | 'instant' | 'cloudGen' | 'away' | 'mcp';
 
 /** 红叉的原因落在哪个开关或页面上，点这一行就去那儿。 */
 export type AmsgCapabilityCause = 'master' | 'worker' | 'push' | 'cron';
@@ -37,7 +37,7 @@ export interface AmsgCapabilityInput {
   worker: 'checking' | 'ok' | 'unreachable' | 'outdated';
   /** 这台设备的通知登记 */
   push: 'checking' | 'ok' | 'none' | 'error';
-  /** 后台任务（Worker 的定时触发）被用户暂停。定时主动消息、离开后消息、见面离开提醒的云端任务都靠它到点投递。 */
+  /** 后台任务（Worker 的定时触发）被用户暂停。定时主动消息、离开后消息的云端任务都靠它到点投递。 */
   cronPaused: boolean;
   instantOn: boolean;
   /** 私聊云端生成开着但被挡住的原因（Worker 不支持等），没有为空 */
@@ -50,7 +50,6 @@ export interface AmsgCapabilityInput {
   cloudGenSupport: 'checking' | 'supported' | 'unsupported' | 'unknown';
   scheduleChars: number;
   awayChars: number;
-  dateChars: number;
   /** 会上云的 MCP 服务器数 */
   mcpServers: number;
 }
@@ -62,11 +61,10 @@ const LABELS: Record<AmsgCapabilityId, string> = {
   instant: '私聊云端生成',
   cloudGen: '云端生成（日程 / 人格模拟 / 梦境）',
   away: '离开后消息',
-  date: '见面离开提醒',
   mcp: '后台调用 MCP 工具',
 };
 
-const ORDER: AmsgCapabilityId[] = ['worker', 'push', 'schedule', 'instant', 'cloudGen', 'away', 'date', 'mcp'];
+const ORDER: AmsgCapabilityId[] = ['worker', 'push', 'schedule', 'instant', 'cloudGen', 'away', 'mcp'];
 
 export function buildAmsgCapabilityRows(input: AmsgCapabilityInput): AmsgCapabilityRow[] {
   const row = (id: AmsgCapabilityId, state: AmsgCapabilityState, note = '', cause?: AmsgCapabilityCause): AmsgCapabilityRow =>
@@ -129,7 +127,6 @@ export function buildAmsgCapabilityRows(input: AmsgCapabilityInput): AmsgCapabil
     instant,
     cloudGen,
     dependent('away', input.awayChars, { ...scheduled, okNote: characters(input.awayChars) }),
-    dependent('date', input.dateChars, { ...scheduled, okNote: characters(input.dateChars) }),
     dependent('mcp', input.mcpServers, { offNote: '还没有可上云的服务器', okNote: `${input.mcpServers} 台服务器` }),
   ];
 }

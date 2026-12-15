@@ -1,4 +1,4 @@
-// amsg2 打脏缺口补完后的接线守卫（通话 / 群聊 / 见面 / 日程 / 生活记录 / 听歌加歌单 /
+// amsg2 打脏缺口补完后的接线守卫（通话 / 群聊 / 日程 / 生活记录 / 听歌加歌单 /
 // 改用户资料 / 世界书 / 情绪广播 / 角色自排任务 / 备份导入）。
 //
 // 和 amsgStateSync.wiring.test.ts 同一套路数：仓库的 vitest 是纯 Node 环境（没装 jsdom，
@@ -160,21 +160,6 @@ describe('其余打脏入口接线', () => {
       ['const triggerRoundRobin = async', '// 触发入口'],
     ] as const) {
       expect(sliceBetween(src, start, end), `${start} 里少了对成员打脏`).toContain('markGroupMembersDirty(');
-    }
-  });
-
-  it('DateApp：轮次落库与删改处理器都打脏（对齐 Chat.tsx）', () => {
-    const src = read('../apps/DateApp.tsx');
-    for (const [start, end] of [
-      ['const handleSendMessage = async', 'const handleReroll'],
-      ['const handleReroll = async', '// --- Editing & Deletion ---'],
-      ['const handleDeleteMessage = async', 'const handleDeleteMessages'],
-      ['const handleDeleteMessages = async', 'const confirmEditMessage'],
-      ['const confirmEditMessage = async', '// --- History Long Press ---'],
-      ['const handleHistoryDelete = async', 'const handleHistoryEditOpen'],
-      ['const handleHistoryEditConfirm = async', 'const onExitSession'],
-    ] as const) {
-      expect(sliceBetween(src, start, end), `${start} 里少了打脏调用`).toContain('markDateTurnDirty(');
     }
   });
 

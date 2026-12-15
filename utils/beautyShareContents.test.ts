@@ -27,12 +27,12 @@ it('lists every structured whitebox part and keeps only checked sections',()=>{
  expect(Object.keys(selected.parts).sort()).toEqual(['css','psyche']);expect(selected.parts.css).toContain('.frame{}');expect(selected.parts.css).not.toContain('.bg{}');expect(selected.parts.css).not.toContain('.header');
 });
 it('supports each app style and keeps sound declarations when CSS alone is deselected',()=>{
- for(const part of ['date','story','schedule','journal'])expect(beautyShareContents({format:'sullyos-chat-decoration',parts:{[part]:{preset:'paper'}}}).map(x=>x.key)).toEqual([part]);
+ for(const part of ['schedule','journal'])expect(beautyShareContents({format:'sullyos-chat-decoration',parts:{[part]:{preset:'paper'}}}).map(x=>x.key)).toEqual([part]);
  const result=selectBeautyShareContents(pack,{css:false});expect(result.theme.chatSound.src).toBe('personal');expect(result.theme.chatChromeCustomCss).toBeUndefined();
 });
 it('removes each desktop auxiliary section without dropping the base theme',()=>{
- const value={...pack,customIcons:{chat:'icon'},chatLayout:{id:'layout'},theme:{...pack.theme,chatBackground:'bg',chatBackgroundStyle:'plain',chatPsyche:{styleId:'echo'},scheduleCardAppearance:{preset:'paper'},journalAppearance:{preset:'paper'},storyAppearance:{preset:'novel'}}};
- const result=selectBeautyShareContents(value,{icons:false,css:false,layout:false,bubbles:false,background:false,psyche:false,sound:false,schedule:false,journal:false,story:false});
+ const value={...pack,customIcons:{chat:'icon'},chatLayout:{id:'layout'},theme:{...pack.theme,chatBackground:'bg',chatBackgroundStyle:'plain',chatPsyche:{styleId:'echo'},scheduleCardAppearance:{preset:'paper'},journalAppearance:{preset:'paper'}}};
+ const result=selectBeautyShareContents(value,{icons:false,css:false,layout:false,bubbles:false,background:false,psyche:false,sound:false,schedule:false,journal:false});
  expect(result.theme).toEqual({wallpaper:'image'});expect(result.customIcons).toBeUndefined();expect(result.chatThemes).toBeUndefined();expect(result.chatLayout).toBeUndefined();
 });
 // 桌面组件库的几项：布局与组件、自制模板、组件样式、照片组件里的照片

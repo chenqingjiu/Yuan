@@ -115,7 +115,7 @@ function WardrobeDetail({ entry, initial, onClose, onApply,onEdit,onExport,onSha
       </div>
     </div>
     {loaded&&error&&<p role="alert">{error}</p>}
-    <footer>{trial && entry.kind==='chat-decoration' && !entry.categories?.some(c=>['date','story','collaboration','journal','schedule'].includes(c)) ?
+    <footer>{trial && entry.kind==='chat-decoration' && !entry.categories?.some(c=>['collaboration','journal','schedule'].includes(c)) ?
       <button type="button" className="is-secondary" disabled={!loaded||starting} onClick={async()=>{
         if(!loaded)return;
         setStarting(true);setError('');

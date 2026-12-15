@@ -12,8 +12,6 @@ interface CallSetupGuideProps {
   modelFormat?: 'live2d' | 'vrm';
   avatarSource: CompanionAvatarSource;
   staticImageName?: string;
-  hasDatePortraits: boolean;
-  dateOutfitName?: string;
   cameraMode: UserCameraMode;
   hasFakeImage: boolean;
   accentColor: string;
@@ -23,7 +21,6 @@ interface CallSetupGuideProps {
   onChooseLive2DFolder: () => void;
   onChooseAvatarSource: (source: CompanionAvatarSource) => void;
   onChooseStaticImage: () => void;
-  onManageDatePortraits: () => void;
   onConfigureLive2D?: () => void;
   onCameraModeChange: (mode: UserCameraMode) => void;
   onChooseFakeImage: () => void;
@@ -45,25 +42,21 @@ const CAMERA_OPTIONS: Array<{
 ];
 
 type AvatarOptionsProps = Pick<CallSetupGuideProps,
-  'modelName' | 'modelFormat' | 'avatarSource' | 'staticImageName' | 'hasDatePortraits' | 'dateOutfitName' | 'accentColor' |
-  'onChooseModelFile' | 'onChooseLive2DFolder' | 'onChooseAvatarSource' | 'onChooseStaticImage' | 'onManageDatePortraits' | 'onConfigureLive2D'> & { muted: string; line: string };
+  'modelName' | 'modelFormat' | 'avatarSource' | 'staticImageName' | 'accentColor' |
+  'onChooseModelFile' | 'onChooseLive2DFolder' | 'onChooseAvatarSource' | 'onChooseStaticImage' | 'onConfigureLive2D'> & { muted: string; line: string };
 
-export function CallAvatarOptions({ modelName, modelFormat, avatarSource, staticImageName, hasDatePortraits, dateOutfitName,
-  accentColor, onChooseModelFile, onChooseLive2DFolder, onChooseAvatarSource, onChooseStaticImage, onManageDatePortraits,
+export function CallAvatarOptions({ modelName, modelFormat, avatarSource, staticImageName,
+  accentColor, onChooseModelFile, onChooseLive2DFolder, onChooseAvatarSource, onChooseStaticImage,
   onConfigureLive2D, muted, line }: AvatarOptionsProps) {
-  const visualAvailable = avatarSource === 'model' ? Boolean(modelName) : avatarSource === 'upload' ? Boolean(staticImageName) : hasDatePortraits;
+  const visualAvailable = avatarSource === 'model' ? Boolean(modelName) : Boolean(staticImageName);
   const visualName = avatarSource === 'upload'
     ? staticImageName || '尚未导入静态图片'
-    : avatarSource === 'date'
-      ? dateOutfitName || '尚未准备见面立绘'
-      : modelName || '尚未绑定动态模型';
+    : modelName || '尚未绑定动态模型';
   const visualDetail = avatarSource === 'upload'
     ? 'PNG / GIF · 单图保持原样'
-    : avatarSource === 'date'
-      ? '见面立绘 · 按通话情绪切换同套表情'
-      : modelFormat === 'live2d'
-        ? 'Live2D · 可校准构图、动作与衣橱'
-        : modelFormat === 'vrm' ? 'VRM · 测试支持' : '支持 Live2D ZIP / 文件夹与 VRM';
+    : modelFormat === 'live2d'
+      ? 'Live2D · 可校准构图、动作与衣橱'
+      : modelFormat === 'vrm' ? 'VRM · 测试支持' : '支持 Live2D ZIP / 文件夹与 VRM';
 
   return (
     <>
@@ -86,7 +79,6 @@ export function CallAvatarOptions({ modelName, modelFormat, avatarSource, static
           {([
             ['model', '动态模型'],
             ['upload', '静态图片'],
-            ['date', '见面立绘'],
           ] as const).map(([source, label]) => {
             const active = avatarSource === source;
             return (
@@ -124,16 +116,10 @@ export function CallAvatarOptions({ modelName, modelFormat, avatarSource, static
               </button>
             )}
           </>
-        ) : avatarSource === 'upload' ? (
+        ) : (
           <button type="button" onClick={onChooseStaticImage} className="grid w-full grid-cols-[2.5rem_1fr_auto] items-center gap-3 px-5 py-4 text-left active:bg-current/[.035]">
             <ImageSquare size={18} style={{ color: accentColor }} />
             <span><span className="block text-[13px] font-medium">{staticImageName ? '更换 PNG / GIF' : '导入 PNG / GIF'}</span><span className="mt-0.5 block text-[10px]" style={{ color: muted }}>同一张图会同时用于陪伴桌面与视频通话</span></span>
-            <ArrowRight size={14} style={{ color: muted }} />
-          </button>
-        ) : (
-          <button type="button" onClick={onManageDatePortraits} className="grid w-full grid-cols-[2.5rem_1fr_auto] items-center gap-3 px-5 py-4 text-left active:bg-current/[.035]">
-            <ImageSquare size={18} style={{ color: accentColor }} />
-            <span><span className="block text-[13px] font-medium">{hasDatePortraits ? '管理见面立绘表情' : '添加见面立绘'}</span><span className="mt-0.5 block text-[10px]" style={{ color: muted }}>沿用见面模式的服装与表情；AI 只按通话情绪切同套表情</span></span>
             <ArrowRight size={14} style={{ color: muted }} />
           </button>
         )}
@@ -142,9 +128,7 @@ export function CallAvatarOptions({ modelName, modelFormat, avatarSource, static
       <p className="border-t px-5 py-3 text-[10px] leading-5" style={{ borderColor: line, color: muted }}>
         {avatarSource === 'model'
           ? '导入 Live2D 后会自动进入动作与衣橱设置。衣橱动作强制仅手动；VRM 目前仍是测试功能。'
-          : avatarSource === 'date'
-            ? '见面立绘会随通话情绪切换静态立绘，不会触发 Live2D 动作；服装仍由你手动选择。'
-            : '单张 PNG / GIF 不切换表情；需要情绪表情时可选择见面立绘。'}
+          : '单张 PNG / GIF 不切换表情。'}
       </p>
     </>
   );
@@ -157,8 +141,6 @@ const CallSetupGuide: React.FC<CallSetupGuideProps> = ({
   modelFormat,
   avatarSource,
   staticImageName,
-  hasDatePortraits,
-  dateOutfitName,
   cameraMode,
   hasFakeImage,
   accentColor,
@@ -168,7 +150,6 @@ const CallSetupGuide: React.FC<CallSetupGuideProps> = ({
   onChooseLive2DFolder,
   onChooseAvatarSource,
   onChooseStaticImage,
-  onManageDatePortraits,
   onConfigureLive2D,
   onCameraModeChange,
   onChooseFakeImage,
@@ -216,7 +197,7 @@ const CallSetupGuide: React.FC<CallSetupGuideProps> = ({
               </h2>
               <p className="mt-2 text-[11px] leading-5" style={{ color: muted }}>
                 {step === 'model'
-                  ? `动态模型、静态图片和见面立绘都在这里切换，桌面与视频通话共用同一选择。`
+                  ? `动态模型、静态图片和已上传立绘都在这里切换，桌面与视频通话共用同一选择。`
                   : '选择只对本次通话生效；下次打开仍从关闭开始。'}
               </p>
             </div>
@@ -240,9 +221,9 @@ const CallSetupGuide: React.FC<CallSetupGuideProps> = ({
           {step === 'model' ? (
             <CallAvatarOptions
               modelName={modelName} modelFormat={modelFormat} avatarSource={avatarSource}
-              staticImageName={staticImageName} hasDatePortraits={hasDatePortraits} dateOutfitName={dateOutfitName}
+              staticImageName={staticImageName}
               accentColor={accentColor} onChooseModelFile={onChooseModelFile} onChooseLive2DFolder={onChooseLive2DFolder}
-              onChooseAvatarSource={onChooseAvatarSource} onChooseStaticImage={onChooseStaticImage} onManageDatePortraits={onManageDatePortraits}
+              onChooseAvatarSource={onChooseAvatarSource} onChooseStaticImage={onChooseStaticImage}
               onConfigureLive2D={onConfigureLive2D}
               muted={muted} line={line}/>
           ) : (

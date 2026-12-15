@@ -205,15 +205,15 @@ describe('世界书生效场景筛选', () => {
     const trpgOnly = book('trpg', { position: 1, scenes: ['apps.trpg'] });
     const everywhere = book('all', { position: 1 });
 
-    it('限定跑团的条目不进见面请求，进跑团请求；不传场景时不筛', async () => {
+    it('限定跑团的条目不进通话请求，进跑团请求；不传场景时不筛', async () => {
         const character = char([trpgOnly, everywhere]);
-        const date = JSON.stringify(await ContextBuilder.buildCharacterRequest({ char: character, user, scene: 'offline.date' }, []));
+        const date = JSON.stringify(await ContextBuilder.buildCharacterRequest({ char: character, user, scene: 'offline.call' }, []));
         expect(date).not.toContain('WB_trpg_正文');
         expect(date).toContain('WB_all_正文');
         const trpg = JSON.stringify(await ContextBuilder.buildCharacterRequest({ char: character, user, scene: 'apps.trpg' }, []));
         expect(trpg).toContain('WB_trpg_正文');
         expect(await ContextBuilder.buildCoreContext(character, user)).toContain('WB_trpg_正文');
-        expect(await ContextBuilder.buildCoreContext(character, user, true, undefined, undefined, { worldbookScene: 'offline.date' }))
+        expect(await ContextBuilder.buildCoreContext(character, user, true, undefined, undefined, { worldbookScene: 'offline.call' }))
             .not.toContain('WB_trpg_正文');
     });
 
@@ -221,7 +221,7 @@ describe('世界书生效场景筛选', () => {
         const random = vi.spyOn(Math, 'random').mockReturnValue(0.1);
         try {
             const character = char([book('chance', { useProbability: true, probability: 50, scenes: ['apps.trpg'] })]);
-            await ContextBuilder.buildCharacterRequest({ char: character, user, scene: 'offline.date' }, []);
+            await ContextBuilder.buildCharacterRequest({ char: character, user, scene: 'offline.call' }, []);
             expect(random).not.toHaveBeenCalled();
         } finally { random.mockRestore(); }
     });
@@ -230,7 +230,7 @@ describe('世界书生效场景筛选', () => {
         const render = (slots: { before: string; after: string }, history: { role: string; content: any }[]) =>
             [{ role: 'system', content: slots.before + slots.after }, ...history];
         const custom = ContextBuilder.buildWorldbookRequest({
-            books: [trpgOnly], charName: '角色甲', userName: '用户甲', history: [], render, scene: 'offline.date',
+            books: [trpgOnly], charName: '角色甲', userName: '用户甲', history: [], render, scene: 'offline.call',
         });
         expect(JSON.stringify(custom)).not.toContain('WB_trpg_正文');
         const a = char([trpgOnly]);
@@ -240,7 +240,7 @@ describe('世界书生效场景筛选', () => {
         expect(ContextBuilder.buildGroupSharedScene([a, b], user, [], 'group.groupChat').text).not.toContain('WB_trpg_正文');
         expect(ContextBuilder.buildGroupSharedScene([a, b], user, [], 'apps.trpg').text).toContain('WB_trpg_正文');
         // 统计预览里不属于本场景的条目照样列出、标成 otherScene，只是不计入。
-        expect(ContextBuilder.inspectWorldbooks(a, user, [], 'offline.date').map(b => b.status)).toEqual(['otherScene']);
+        expect(ContextBuilder.inspectWorldbooks(a, user, [], 'offline.call').map(b => b.status)).toEqual(['otherScene']);
         expect(ContextBuilder.inspectWorldbooks(a, user, [], 'apps.trpg').map(b => b.status)).not.toContain('otherScene');
     });
 });

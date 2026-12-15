@@ -40,15 +40,13 @@ export const resolveTtsProvider = (apiConfig?: Pick<APIConfig, 'ttsProvider'> | 
 
 /**
  * 用户自定义「语音表演指南」覆盖。
- * 与 ttsProvider 单例同一套思路：chatPrompts / datePrompts 拼语音格式指导时拿不到 apiConfig，
+ * 与 ttsProvider 单例同一套思路：chatPrompts 拼语音格式指导时拿不到 apiConfig，
  * 所以 OSContext 在 apiConfig.voicePrompts 变化时调 setVoicePromptOverrides() 同步，
  * prompt 侧用 getVoicePromptOverride() 读最新值。某项留空 → 返回 undefined → 调用方回退内置默认。
  *
- * 三个键：
- *   - 'minimax' / 'fishaudio' / 'elevenlabs'：聊天 + 电话共用，按当前服务商注入。
- *   - 'dateVoice'：见面（DateApp）专用的 [v:xxx] 语音情绪规则，与服务商无关、单独一份。
+ * 三个键：'minimax' / 'fishaudio' / 'elevenlabs'，聊天 + 电话共用，按当前服务商注入。
  */
-export type VoicePromptKey = TtsProvider | 'dateVoice';
+export type VoicePromptKey = TtsProvider;
 
 let voicePromptOverrides: Partial<Record<VoicePromptKey, string>> = {};
 
@@ -57,7 +55,6 @@ export function setVoicePromptOverrides(overrides: APIConfig['voicePrompts'] | u
     minimax: typeof overrides?.minimax === 'string' ? overrides.minimax : undefined,
     fishaudio: typeof overrides?.fishaudio === 'string' ? overrides.fishaudio : undefined,
     elevenlabs: typeof overrides?.elevenlabs === 'string' ? overrides.elevenlabs : undefined,
-    dateVoice: typeof overrides?.dateVoice === 'string' ? overrides.dateVoice : undefined,
   };
 }
 

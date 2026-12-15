@@ -31,7 +31,7 @@ export default function UserHolidaySettings({ value, onChange }: { value: UserHo
             <AwarenessSwitch aria-label="开启节假日感知" checked={value.enabled} onChange={e => onChange({ ...value, enabled: e.target.checked })} />
         </label>
         {value.enabled && <>
-            <p className="text-xs text-amber-800/70 leading-relaxed">选择你生活的国家／地区。假期或调休补班时，在用户信息中加一句提醒，聊天、见面等场景共用；普通日期不额外提示。</p>
+            <p className="text-xs text-amber-800/70 leading-relaxed">选择你生活的国家／地区。假期或调休补班时，在用户信息中加一句提醒，聊天等场景共用；普通日期不额外提示。</p>
             <input aria-label="搜索国家或地区" placeholder="搜索国家／地区" value={search} onChange={e => setSearch(e.target.value)} className="w-full bg-white border border-amber-100 rounded-xl px-3 py-2 text-sm" />
             <select aria-label="生活所在国家或地区" value={value.countryCode} onChange={e => onChange({ ...value, countryCode: e.target.value, subdivisionCode: undefined, timeZone: deviceTimeZone() })} className="w-full bg-white border border-amber-100 rounded-xl px-3 py-2 text-sm">
                 <option value="">请选择国家／地区</option>

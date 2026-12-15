@@ -1133,7 +1133,7 @@ ${isInitialGeneration ? `
       // 导出前明文密钥体检 + 二次确认：正常为「安全，可分享」；若意外检出密钥则中止并提示上报。
       if (!(await confirmExportSafety(exportData))) return;
 
-      // 角色身上的图（Q 版形象 sprites、见面皮肤 dateSkinSets）存的是令牌，令牌只有本机认得，
+      // 角色身上的图（Q 版形象 sprites）存的是令牌，令牌只有本机认得，
       // 原样导出对方只会拿到一串死字符串、图全空。所以先在一份深拷贝上把令牌换回内嵌的 data URL
       // （resolveBlobRefsDeep 是原地改的，绝不能拿 formData 去喂，那等于把用户自己的角色图改没了）。
       const portableData: CharacterExportData =
@@ -1558,20 +1558,6 @@ ${isInitialGeneration ? `
                                    )}
                                </div>
 
-                               {/* 3. 线下时间感知（约会 / 见面 App） */}
-                               <div className="border-t border-slate-100 pt-3">
-                                   <div className="flex items-center justify-between gap-3">
-                                       <div className="min-w-0">
-                                           <p className="text-xs font-bold text-slate-700">线下时间感知（约会）</p>
-                                           <p className="text-[10px] text-slate-400 mt-0.5 leading-relaxed">默认开。见面时剧情会跟着现实时间走。关掉后剧情脱离现实时间线，更适合纯架空。</p>
-                                       </div>
-                                       <Switch
-                                           aria-label="线下时间感知（约会）"
-                                           checked={formData.dateTimeAwarenessEnabled !== false}
-                                           onChange={() => handleChange('dateTimeAwarenessEnabled', formData.dateTimeAwarenessEnabled === false ? undefined : false)}
-                                       />
-                                   </div>
-                               </div>
                            </div>
 
                            </CharacterSettingsSection>
@@ -1702,7 +1688,7 @@ ${isInitialGeneration ? `
                                    </div>
                                    <p className="text-[10px] text-slate-400 leading-relaxed">
                                        {formData.voiceProfile?.minimaxParamVersion === 'natural-v2'
-                                           ? '对齐捏声音试听与聊天、见面、电话参数，保留模型原生韵律，不再自动给每个标点插停顿。'
+                                           ? '对齐捏声音试听与聊天、电话参数，保留模型原生韵律，不再自动给每个标点插停顿。'
                                            : '保留现有自动停顿、参数限幅和动态情感优先规则，历史效果不会改变。'}
                                    </p>
                                </div>

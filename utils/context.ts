@@ -130,13 +130,13 @@ export const ContextBuilder = {
 
 
     /**
-     * SAR 模块的唯一上下文出口。调用方按自身输出格式选择 chat/date，避免把模块规则
+     * SAR 模块的唯一上下文出口。调用方按自身输出格式选择 chat/home，避免把模块规则
      * 复制进每个 App，也避免误改基础人设、记忆召回或情绪状态本身。
      */
     buildSARModuleContext: (
         char: CharacterProfile,
         user: UserProfile,
-        surface: 'chat' | 'date' | 'home',
+        surface: 'chat' | 'home',
     ): string => buildSARModulePrompt(char, user, surface),
 
     /**
@@ -251,7 +251,7 @@ export const ContextBuilder = {
             lastInteractionTs?: number;
             skipTimeAwareness?: boolean;
             /**
-             * 这次注入是不是「正有人在跟角色说话」（私聊、见面这类实时对话）。
+             * 这次注入是不是「正有人在跟角色说话」（私聊这类实时对话）。
              * 只有这时才补那句语境框定，见下方注释。默认 false：日程 / 歌单 / 攻略 /
              * 手册 / 小剧场这些生成器同样走 buildCoreContext，但那边并没有人在对话。
              */
@@ -259,13 +259,13 @@ export const ContextBuilder = {
             /** 「对方那边现在几点」那一行里对方的称呼；不传写「对方」。 */
             userName?: string;
             /**
-             * 带不带「对方那边现在几点」。只有隔着手机的线上交流（私聊、群聊）要它；见面是
-             * 两个人在同一个地方，各类生成器也没有「对方」在这个点说话，默认不带。
+             * 带不带「对方那边现在几点」。只有隔着手机的线上交流（私聊、群聊）要它；各类
+             * 生成器也没有「对方」在这个点说话，默认不带。
              */
             includeUserClock?: boolean;
         },
     ): string => {
-        // skipTimeAwareness：见面纯架空时由调用方传入，彻底抑制时间注入（修「线下时间感知」关掉后仍漏时间）。
+        // skipTimeAwareness：由调用方传入，彻底抑制时间注入。
         if (char.timeAwarenessEnabled === false || timeOptions?.skipTimeAwareness) return '';
         // 自定义时区（异国恋等）：开启后这里的"当前时间"按角色所在时区折算，并附时差提示，
         // 让查手机/人际关系/通话等所有直连 buildCoreContext 的路径都拿到正确的本地时间。
@@ -628,9 +628,9 @@ const renderCoreContext = async (
         timeOptions?: {
             /** 传入「最后一次和用户互动的时间戳」→ 统一注入「距离上次联系多久」（受 timeAwarenessEnabled 控制）。 */
             lastInteractionTs?: number;
-            /** 抑制整段时间感知（当前时间/时差/距上次联系）。见面纯架空（dateTimeAwarenessEnabled=false）时用。 */
+            /** 抑制整段时间感知（当前时间/时差/距上次联系）。 */
             skipTimeAwareness?: boolean;
-            /** 正有人在跟角色实时对话（私聊 / 见面）。见 buildTimeAwarenessBlock 同名字段。 */
+            /** 正有人在跟角色实时对话（私聊）。见 buildTimeAwarenessBlock 同名字段。 */
             conversational?: boolean;
             /** 带「对方那边现在几点」，只给线上聊天。见 buildTimeAwarenessBlock 同名字段。 */
             includeUserClock?: boolean;
@@ -645,7 +645,7 @@ const renderCoreContext = async (
             worldbookScene?: WorldbookSceneId;
         },
         layout?: {
-            /** 见面自备素材取舍与回应规则，避免公共防套话段重复施压。 */
+            /** 生成器自备素材取舍与回应规则，避免公共防套话段重复施压。 */
             skipAntiFiller?: boolean;
             /**
              * 把「每轮/每分钟都会变」的三块（当前时间、记忆宫殿召回、情绪 buff）从本函数输出里
@@ -804,7 +804,7 @@ const renderCoreContext = async (
         // 7. 表达底线 (Anti-Filler) —— 全 App 通用的精简版防套话提示。
         // 模型八股（空泛感慨、万能句式）是"没话找话"时的填充物，这里只做正向引导
         // （去挖具体素材），不列任何禁语——把禁语写进提示词反而会激活它（粉色大象）。
-        // 完整方法版在 datePrompts 的 DIG_DEEPER_BLOCK（见面模式专用，可按角色开关）。
+
         // 群聊流（groupOptions）跳过：多成员场景会重复注入 N 份，群聊侧暂不接入。
         if (!groupOptions && !layout?.skipAntiFiller) {
             context += `### 表达底线 (Anti-Filler)\n当你觉得"没什么可说"的时候，不要用空泛的感慨、万能句式或华丽排比去填充——那是没话找话，对方一眼就能看出来。素材永远比你以为的多：对方的用词、ta 怎么说的、ta 没说的部分、此刻的情境、你们的过去、你心里闪过的念头——挑一两条往深处走就够了。宁可一个具体的小细节，不要一句谁都能说的话。\n\n`;

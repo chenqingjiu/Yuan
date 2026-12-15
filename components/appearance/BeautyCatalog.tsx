@@ -43,7 +43,7 @@ function CatalogDetail({entry,onClose,onReceive}:{entry:BeautyCatalogEntry;onClo
     }
     return {latest,data:await downloadBeauty(latest,latest.kind)};
   };
-  const canTry = trial && entry.kind==='chat-decoration' && !entry.categories.some(category=>['date','story','collaboration','journal','schedule'].includes(category));
+  const canTry = trial && entry.kind==='chat-decoration' && !entry.categories.some(category=>['collaboration','journal','schedule'].includes(category));
   const run=async(work:()=>Promise<void>)=>{setBusy(true);setError('');try{await work();}catch(e){setError(e instanceof Error?e.message:'操作失败，请重试');}finally{setBusy(false);}};
   return createPortal(<dialog ref={dialog} className="wardrobe-detail" aria-label={entry.metadata.name+'装扮详情'} onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
     <header><button disabled={busy} aria-label="返回装扮库" onClick={onClose}>‹</button><span>装扮预览</span><span className="wardrobe-detail-label">公开作品</span></header>

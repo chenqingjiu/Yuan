@@ -11,7 +11,7 @@ interface Props {
     onDeleted: (plan: ChatCleanupPlan) => void | Promise<void>;
 }
 type Phase = 'select' | 'review' | 'confirm' | 'deleting' | 'done';
-const sourceLabels: Record<string, string> = { date: '见面', call: '通话', home: '3D 小屋', story_theater_memory: '剧情陪伴' };
+const sourceLabels: Record<string, string> = { call: '通话', home: '3D 小屋' };
 const sourceLabel = (message: Message) => sourceLabels[String(message.metadata?.source)] || '聊天';
 
 /** 独立清理入口；不调用总结 API，也不更改 AI 可见范围和记忆水位线。 */
@@ -120,7 +120,7 @@ export default function ChatHistoryCleanupModal({ character, onClose, onDeleted 
             <button type='button' disabled={preparing || loading || (mode === 'range' ? !start || !end : !Number.isSafeInteger(Number(keep)) || Number(keep) < 1)} onClick={() => void preview()} className='flex-1 rounded-2xl bg-red-50 px-3 py-3 text-sm font-bold text-red-700 disabled:opacity-40'>{preparing ? '正在统计选区…' : '预览清理范围'}</button>
         </>}>
             <div className='space-y-4 text-xs text-slate-600'>
-                <p><b>{character.name}</b> 的聊天、见面、通话及剧情陪伴记录。清理会永久删除原文和对应聊天语音缓存；已存入的记忆、收藏及剧情正文保留。</p>
+                <p><b>{character.name}</b> 的聊天、通话及 3D 小屋记录。清理会永久删除原文和对应聊天语音缓存；已存入的记忆、收藏保留。</p>
                 <div className='flex rounded-xl bg-slate-100 p-1 gap-1'>
                     <button type='button' disabled={preparing} onClick={() => { setMode('range'); setError(''); }} className={`flex-1 rounded-lg p-2 font-bold ${mode === 'range' ? 'bg-white text-slate-800' : ''}`}>指定起止区间</button>
                     <button type='button' disabled={preparing} onClick={() => { setMode('keep'); setError(''); }} className={`flex-1 rounded-lg p-2 font-bold ${mode === 'keep' ? 'bg-white text-slate-800' : ''}`}>保留最近 N 条</button>

@@ -124,9 +124,6 @@ import {
 import {
   companionAvatarSource,
   companionPortraitConfig,
-  companionSkinSetPatchValue,
-  listCompanionDateOutfits,
-  normalizeCompanionSkinSetId,
   resolveCompanionPortrait,
 } from '../../utils/companionAvatar';
 import { trackEvent } from '../../utils/analytics';
@@ -420,7 +417,7 @@ const CompanionHome: React.FC = () => {
     [characters, activeCharacterId],
   );
   const activeCompanionSource = companionAvatarSource(character);
-  const staticCompanionActive = activeCompanionSource === 'upload' || activeCompanionSource === 'date';
+  const staticCompanionActive = activeCompanionSource === 'upload';
   const [portraitConfigDraft, setPortraitConfigDraft] = useState(() => companionPortraitConfig(character));
   const [portraitPerformance, setPortraitPerformance] = useState(DEFAULT_AVATAR_PERFORMANCE);
   useEffect(() => { setPortraitPerformance(DEFAULT_AVATAR_PERFORMANCE); }, [character?.id, activeCompanionSource]);
@@ -901,7 +898,7 @@ const CompanionHome: React.FC = () => {
   );
   const touchPackContentLabel = activeCompanionSource === 'upload'
     ? '台词'
-    : activeCompanionSource === 'date' ? '台词与表情' : '台词与动作';
+    : '台词与动作';
   const modelActions = useMemo<AvatarTouchModelAction[]>(() => {
     if (staticCompanionActive) return [];
     if (character?.videoAvatar?.format === 'live2d') {
@@ -924,21 +921,19 @@ const CompanionHome: React.FC = () => {
     [character?.videoAvatar, character?.videoAvatarWardrobe, staticCompanionActive],
   );
   const staticOutfits = useMemo(
-    () => activeCompanionSource === 'date'
-      ? listCompanionDateOutfits(character)
-      : activeCompanionSource === 'upload'
-        ? listUploadedCompanionOutfits(character?.companionAvatar).map(outfit => ({
-            id: outfit.imageRef,
-            name: outfit.fileName || '图片 / GIF',
-            preview: outfit.imageRef,
-            expressionCount: 1,
-          }))
-        : [],
+    () => activeCompanionSource === 'upload'
+      ? listUploadedCompanionOutfits(character?.companionAvatar).map(outfit => ({
+          id: outfit.imageRef,
+          name: outfit.fileName || '图片 / GIF',
+          preview: outfit.imageRef,
+          expressionCount: 1,
+        }))
+      : [],
     [activeCompanionSource, character],
   );
   const activeStaticOutfitId = activeCompanionSource === 'upload'
     ? character?.companionAvatar?.imageRef
-    : normalizeCompanionSkinSetId(character?.companionAvatar?.skinSetId);
+    : undefined;
 
   const selectWardrobeAction = (action: Live2DAction) => {
     if (!character || character.videoAvatar?.format !== 'live2d' || !action.wardrobe) return;
@@ -950,25 +945,11 @@ const CompanionHome: React.FC = () => {
   };
 
   const selectStaticOutfit = (outfitId: string) => {
-    if (!character) return;
-    if (activeCompanionSource === 'upload') {
-      const companionAvatar = selectUploadedCompanionOutfit(character.companionAvatar, outfitId);
-      if (!companionAvatar) return;
-      updateCharacter(character.id, { companionAvatar });
-      addToast('静态衣服已切换', 'success');
-      return;
-    }
-    if (activeCompanionSource !== 'date') return;
-    updateCharacter(character.id, {
-      companionAvatar: {
-        version: 1,
-        ...character.companionAvatar,
-        source: 'date',
-        skinSetId: companionSkinSetPatchValue(outfitId),
-      },
-    });
-    trackEvent('切换桌面见面立绘衣服');
-    addToast('桌面衣服已切换', 'success');
+    if (!character || activeCompanionSource !== 'upload') return;
+    const companionAvatar = selectUploadedCompanionOutfit(character.companionAvatar, outfitId);
+    if (!companionAvatar) return;
+    updateCharacter(character.id, { companionAvatar });
+    addToast('静态衣服已切换', 'success');
   };
 
   const selectModelOutfit = (assetId: string) => {
@@ -995,11 +976,9 @@ const CompanionHome: React.FC = () => {
       ? 'model'
       : character.companionAvatar?.imageRef
         ? 'upload'
-        : listCompanionDateOutfits(character).length
-          ? 'date'
-          : 'model';
+        : 'model';
     const companionAvatar = character.companionAvatar?.source === 'model'
-      ? { ...character.companionAvatar, version: 1 as const, source: fallbackSource as 'model' | 'upload' | 'date' }
+      ? { ...character.companionAvatar, version: 1 as const, source: fallbackSource as 'model' | 'upload' }
       : character.companionAvatar;
     const nextCharacter = { ...character, ...patch, companionAvatar };
     if (removingActive) {
@@ -1030,7 +1009,6 @@ const CompanionHome: React.FC = () => {
       || item.companionAvatar?.imageRef === imageRef
       || (item.companionAvatar?.imageWardrobe || []).some(outfit => outfit.imageRef === imageRef)
       || Object.values(item.sprites || {}).includes(imageRef)
-      || (item.dateSkinSets || []).some(skin => Object.values(skin.sprites).includes(imageRef))
     ));
     if (!usedElsewhere) await deleteBlobRefIfUnreferenced(imageRef);
     addToast(`${removed.fileName || '图片 / GIF'} 已从衣橱删除${usedElsewhere ? '（共享图片文件仍保留）' : ''}`, 'success');
@@ -1049,7 +1027,7 @@ const CompanionHome: React.FC = () => {
   };
 
   const importWardrobeOutfit = () => {
-    if (!character || wardrobeImportBusy || activeCompanionSource === 'date') return;
+    if (!character || wardrobeImportBusy) return;
     const input = document.createElement('input');
     input.type = 'file';
     input.style.display = 'none';
@@ -1195,7 +1173,7 @@ const CompanionHome: React.FC = () => {
   const saveCompositionEditor = () => {
     if (!character) return;
     if (staticCompanionActive) {
-      const source = activeCompanionSource as 'upload' | 'date';
+      const source = activeCompanionSource as 'upload';
       updateCharacter(character.id, prev => ({
         companionAvatar: {
           version: 1, source, ...prev.companionAvatar,
@@ -1765,9 +1743,7 @@ const CompanionHome: React.FC = () => {
         zones: touchDraftZones,
         modelActions,
         voiceLanguage: touchVoiceLanguage,
-        outputMode: activeCompanionSource === 'upload'
-          ? 'text'
-          : activeCompanionSource === 'date' ? 'expression' : 'full',
+        outputMode: activeCompanionSource === 'upload' ? 'text' : 'full',
       });
       if (!mountedRef.current || requestToken !== requestTokenRef.current) return;
 
@@ -1810,9 +1786,7 @@ const CompanionHome: React.FC = () => {
       setTouchPresetName(saved.preset.name);
       touchCursorRef.current = {};
       trackEvent('生成桌面触碰反馈', {
-        形象: activeCompanionSource === 'upload'
-          ? '图片 / GIF'
-          : activeCompanionSource === 'date' ? '见面立绘' : '动态模型',
+        形象: activeCompanionSource === 'upload' ? '图片 / GIF' : '动态模型',
         语音: touchGenerateVoice,
       });
       const voiceSummary = touchGenerateVoice ? ` · 本地语音 ${voiceGenerated}/${voiceTotal}` : '';
@@ -2589,7 +2563,7 @@ const CompanionHome: React.FC = () => {
         importBusy={wardrobeImportBusy}
         onManageActions={() => {
           closeWardrobe();
-          openApp(activeCompanionSource === 'date' ? AppID.Date : activeCompanionSource === 'upload' ? AppID.Appearance : AppID.Call);
+          openApp(activeCompanionSource === 'upload' ? AppID.Appearance : AppID.Call);
         }}
         onClose={closeWardrobe}
       />
@@ -2644,7 +2618,7 @@ const CompanionHome: React.FC = () => {
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate text-[13px] font-semibold tracking-wide sm:text-[15px]">{character.name}</span>
-                  <span className="block text-[8px] tracking-[0.14em] text-white/50 sm:text-[9px]">{period.label} · {activeCompanionSource === 'upload' ? '图片 / GIF' : activeCompanionSource === 'date' ? '见面表情同步' : character.videoAvatar ? '动作同步中' : '等待形象'}</span>
+                  <span className="block text-[8px] tracking-[0.14em] text-white/50 sm:text-[9px]">{period.label} · {activeCompanionSource === 'upload' ? '图片 / GIF' : character.videoAvatar ? '动作同步中' : '等待形象'}</span>
                 </span>
               </button>
               <div className="flex shrink-0 items-center gap-2">
@@ -3598,7 +3572,7 @@ const CompanionHome: React.FC = () => {
                 <div className="mt-3" data-testid="companion-character-crop-editor">
                   {staticCompanionActive ? (
                     <div className="space-y-4 rounded-2xl border border-white/15 p-4" data-testid="companion-portrait-composition">
-                      <p className="text-xs text-white/70">{activeCompanionSource === 'upload' ? '图片 / GIF' : '见面立绘'}的位置独立保存，不影响其他模式。</p>
+                      <p className="text-xs text-white/70">图片 / GIF 的位置独立保存，不影响其他模式。</p>
                       {([['scale', '大小', .25, 3, .01], ['x', '左右位置', -100, 100, 1], ['y', '上下位置', -100, 100, 1]] as const).map(([key, label, min, max, step]) => (
                         <label key={key} className="block text-xs text-white/70">{label} · {portraitConfigDraft[key].toFixed(key === 'scale' ? 2 : 0)}
                           <input aria-label={label} className="mt-2 block w-full" type="range" min={min} max={max} step={step} value={portraitConfigDraft[key]} onChange={event => setPortraitConfigDraft(current => ({ ...current, [key]: Number(event.target.value) }))} />

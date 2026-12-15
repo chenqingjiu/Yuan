@@ -25,7 +25,6 @@ export const CARD_STRIPPED_FIELDS = [
   'proactiveConfig',         // 已下线的主动消息 1.0，旧数据里可能还带着副 API 凭据
   'activeMsg2Config',
   'awayMessage',             // 离开后消息：发卡人本机的提醒偏好
-  'dateLeaveReminder',       // 见面离开提醒：同上
   'appLockEnabled',          // 应用锁：允许 TA 锁收卡人的手机，要收卡人自己决定开不开
   'appLockProactive',        // 同上：允许主动上锁
 
@@ -37,8 +36,6 @@ export const CARD_STRIPPED_FIELDS = [
   'chatSound',
   'chatSoundBound',
   'chatBackground',
-  'dateBackground',
-  'dateEntryBackground',
   'thinkingChainStyle',
   'thinkingChainCustomColors',
   'thinkingChainCustomPrompt',
@@ -51,14 +48,9 @@ export const CARD_STRIPPED_FIELDS = [
   // 3) 语言 / 语音 / 组织类本地偏好
   'groupId',                 // 角色分组是发卡人自己的整理方式，指向的分组 id 在接收方本地也不存在
   'chatVoiceLang',
-  'dateVoiceLang',
   'callVoiceLang',
   'chatVoiceEnabled',
   'chatVoiceAutoPlay',
-  'dateVoiceEnabled',
-  'dateActionChoicesEnabled', // 本地交互偏好，随个人备份保存
-  'dateExtraPresets',        // 用户私有补充预设随系统备份保存，不随角色卡分享
-  'dateStyleConfig',         // 陪伴默认体验含用户场景与私人补充，保留在个人备份
   'memoryPalaceWaterline', // 发卡人的使用节奏；接收方按自己的聊天习惯选择
   'hideMonthlyRecallPrompt', // ChatApp 的旧版记忆调阅提示偏好由接收方自己决定
   'monthlyRecallEnabled', // 自主月度查阅与 API 消耗偏好由接收方决定
@@ -71,7 +63,6 @@ export const CARD_STRIPPED_FIELDS = [
   'videoCallPerformancePersonaGeneratedAt',
   'companionTouchSettings',
   'companionAvatar',
-  'savedDateState',
   'savedRoomState',
   'lastRoomDate',
   'phoneState',

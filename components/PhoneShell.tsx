@@ -40,7 +40,6 @@ const GroupChat = lazyApp(() => import('../apps/GroupChat'));
 const ThemeMaker = lazyApp(() => import('./chat/LegacyBubbleMakerEntry'));
 const Appearance = lazyApp(() => import('../apps/Appearance'));
 const Gallery = lazyApp(() => import('../apps/Gallery'));
-const DateApp = lazyApp(() => import('../apps/DateApp'));
 const UserApp = lazyApp(() => import('../apps/UserApp'));
 const LifeRecordApp = lazyApp(() => import('../apps/LifeRecordApp'));
 const JournalApp = lazyApp(() => import('../apps/JournalApp'));
@@ -72,7 +71,7 @@ const SpecialMomentsApp = lazyApp(() => import('./ValentineEvent').then(m => ({ 
 // 高频 App 在前；低端设备/省流量/2G 由 shouldUseIdleAppPreload 整体跳过。
 const APP_IDLE_PRELOAD_ORDER: PreloadableLazy[] = [
   Chat, Character, Settings, Appearance, GroupChat, RoomApp, CheckPhone,
-  JournalApp, ScheduleApp, SocialApp, MusicApp, CallApp, Gallery, DateApp, UserApp, LifeRecordApp,
+  JournalApp, ScheduleApp, SocialApp, MusicApp, CallApp, Gallery, UserApp, LifeRecordApp,
   GameApp, BankApp, WorldbookApp, MemoryPalaceApp,
   VRWorldApp, SongwritingApp, FAQApp, HotNewsApp,
   XhsStockApp, XhsFreeRoamApp, VoiceDesignerApp, ThemeMaker,
@@ -90,7 +89,7 @@ const APP_BY_ID: Partial<Record<AppID, PreloadableLazy>> = {
   [AppID.WatchRoom]: WatchRoomApp,
   [AppID.Settings]: Settings, [AppID.Character]: Character, [AppID.Chat]: Chat,
   [AppID.GroupChat]: GroupChat, [AppID.ThemeMaker]: ThemeMaker, [AppID.Appearance]: Appearance,
-  [AppID.Gallery]: Gallery, [AppID.Date]: DateApp, [AppID.User]: UserApp, [AppID.LifeRecord]: LifeRecordApp,
+  [AppID.Gallery]: Gallery, [AppID.User]: UserApp, [AppID.LifeRecord]: LifeRecordApp,
   [AppID.Journal]: JournalApp, [AppID.Schedule]: ScheduleApp, [AppID.Room]: RoomApp,
   [AppID.CheckPhone]: CheckPhone, [AppID.Social]: SocialApp,
   [AppID.FAQ]: FAQApp, [AppID.Game]: GameApp, [AppID.GameHub]: GameHubApp, [AppID.Worldbook]: WorldbookApp,
@@ -476,11 +475,11 @@ const AppEnterStage: React.FC<{
   );
 };
 
-// 通话中／见面中横条的高度（h-7），也是每条横条在 --chrome-top 里占的预留
+// 通话中横条的高度（h-7），也是横条在 --chrome-top 里占的预留
 const TOP_BANNER_REM = 1.75;
 
 const PhoneShell: React.FC = () => {
-  const { theme, isLocked, unlock, activeApp, closeApp, openApp, virtualTime, isDataLoaded, toasts, unreadMessages, characters, groups, handleBack, suspendedCall, resumeCall, suspendedDate, resumeDate, activeCharacterId, errorDialog, dismissError, sysOperation } = useOS();
+  const { theme, isLocked, unlock, activeApp, closeApp, openApp, virtualTime, isDataLoaded, toasts, unreadMessages, characters, groups, handleBack, suspendedCall, resumeCall, activeCharacterId, errorDialog, dismissError, sysOperation } = useOS();
   const useIOSStandaloneLayout = isIOSStandaloneWebApp();
   const reducedBlur = useReducedBlur();
   const deploymentNotice = useDeploymentNotice();
@@ -503,11 +502,10 @@ const PhoneShell: React.FC = () => {
     document.documentElement.classList.toggle('sully-statusbar-compact', statusBarMode === 'compact');
   }, [statusBarMode]);
 
-  // 通话中／见面中横条的高度并进 --chrome-top：按 --chrome-top 让位的顶栏整体下移，横条画在多出来的那段里，
+  // 通话中横条的高度并进 --chrome-top：按 --chrome-top 让位的顶栏整体下移，横条画在多出来的那段里，
   // 盖不到 App 的返回键和右上按钮。外壳兜底的 App 见下方 paddingTop。layout effect 免得横条先压在顶栏上闪一帧。
   const showCallBanner = !!suspendedCall && activeApp !== AppID.Call;
-  const showDateBanner = !!suspendedDate && activeApp !== AppID.Date;
-  const topBannerCount = Number(showCallBanner) + Number(showDateBanner);
+  const topBannerCount = Number(showCallBanner);
   useLayoutEffect(() => {
     const rootStyle = document.documentElement.style;
     if (topBannerCount) rootStyle.setProperty('--sully-top-banners', `${topBannerCount * TOP_BANNER_REM}rem`);
@@ -980,7 +978,7 @@ const PhoneShell: React.FC = () => {
     );
   }
 
-  // 拦在渲染处而不是 openApp：通知点击、推送打开、见面返回、恢复通话都不经过 openApp（docs/app-lock.md）。
+  // 拦在渲染处而不是 openApp：通知点击、推送打开、恢复通话都不经过 openApp（docs/app-lock.md）。
   const renderApp = () => {
     const now = Date.now();
     const appLock = findAppLock(appLocks, 'app', activeApp, now);
@@ -1000,7 +998,6 @@ const PhoneShell: React.FC = () => {
       case AppID.ThemeMaker: return <ThemeMaker />;
       case AppID.Appearance: return <Appearance />;
       case AppID.Gallery: return <Gallery />;
-      case AppID.Date: return <DateApp />; 
       case AppID.User: return <UserApp />;
       case AppID.LifeRecord: return <LifeRecordApp />;
       case AppID.Journal: return <JournalApp />; 
@@ -1113,7 +1110,7 @@ const PhoneShell: React.FC = () => {
               </Suspense>
             </AppErrorBoundary>
             <CompanionSessionSlot foreground={activeApp === AppID.Companion} resume={() => openApp(AppID.Companion)}
-              otherCallBars={Number(Boolean(suspendedCall && activeApp !== AppID.Call)) + Number(Boolean(suspendedDate && activeApp !== AppID.Date))}>
+              otherCallBars={Number(Boolean(suspendedCall && activeApp !== AppID.Call))}>
               {retain => <AppErrorBoundary resetKey={AppID.Companion} onCloseApp={() => { retain(false); closeApp(); }}>
                 <Suspense fallback={<AppLoadingFallback onReturn={closeApp} animationEnabled={theme.appLoadingAnimationEnabled !== false}/>}>
                   <CompanionApp foreground={activeApp === AppID.Companion} onRetentionChange={retain}/>
@@ -1126,7 +1123,7 @@ const PhoneShell: React.FC = () => {
               错误指示器、系统调试终端与开关无关、始终在。 */}
           <StatusBar />
           
-          {/* 两条横条画在 --chrome-top 末尾多出来的那段里（预留见上方 --sully-top-banners），通话条在上、见面条在下。 */}
+          {/* 通话条画在 --chrome-top 末尾多出来的那段里（预留见上方 --sully-top-banners）。 */}
           {showCallBanner && (
             <button
               onClick={resumeCall}
@@ -1135,16 +1132,6 @@ const PhoneShell: React.FC = () => {
             >
               <span className="w-2 h-2 rounded-full bg-white animate-ping" />
               <span>通话中 · {suspendedCall!.charName}</span>
-              <span className="opacity-70">点击返回</span>
-            </button>
-          )}
-          {showDateBanner && (
-            <button
-              onClick={resumeDate}
-              className="absolute left-0 w-full h-7 z-[55] flex items-center justify-center gap-2 bg-rose-400 text-white text-xs font-bold cursor-pointer active:bg-rose-500 transition-colors"
-              style={{ top: `calc(var(--chrome-top) - var(--sully-top-banners, 0px)${showCallBanner ? ` + ${TOP_BANNER_REM}rem` : ''})` }}
-            >
-              <span>见面中 · {suspendedDate!.charName}</span>
               <span className="opacity-70">点击返回</span>
             </button>
           )}
@@ -1221,12 +1208,12 @@ const PhoneShell: React.FC = () => {
 
        <FeedbackInvitation
          ready={isDataLoaded && !isLocked && (bootDone || !bootAnimationEnabled)}
-         blocked={activeApp !== AppID.Launcher || !!suspendedCall || !!suspendedDate || !!errorDialog || sysOperation.status !== 'idle' || invitationBlocked}
+         blocked={activeApp !== AppID.Launcher || !!suspendedCall || !!errorDialog || sysOperation.status !== 'idle' || invitationBlocked}
        />
 
        <BeautyRepoInvitation
          ready={isDataLoaded && !isLocked && (bootDone || !bootAnimationEnabled)}
-         blocked={activeApp !== AppID.Launcher || !!suspendedCall || !!suspendedDate || !!errorDialog || sysOperation.status !== 'idle' || invitationBlocked}
+         blocked={activeApp !== AppID.Launcher || !!suspendedCall || !!errorDialog || sysOperation.status !== 'idle' || invitationBlocked}
        />
        {/* 「该备份啦」提醒（local-first 数据只在本机，隔 N 天没导出弹一次） */}
        {!beforeBackupBlocked && showBackupReminder && (

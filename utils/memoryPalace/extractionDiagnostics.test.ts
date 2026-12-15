@@ -31,9 +31,9 @@ describe('the memory extraction error shown in the status bar', () => {
         const reports = vi.mocked(console.error).mock.calls.map(args => args[0]).filter(r => r instanceof ApplicationErrorReport);
         expect(reports).toHaveLength(1);
         const item = reports[0];
-        const log = buildConsoleErrorSystemLog({ message: String(item), report: item, ambientMeta: {appName: '见面'} });
+        const log = buildConsoleErrorSystemLog({ message: String(item), report: item, ambientMeta: {appName: '电话'} });
         expect(log.context).toMatchObject({attributionMode: 'explicit', appName: '记忆宫殿', purpose: '记忆提取', model: config.model});
-        expect(log.detail).not.toContain('见面');
+        expect(log.detail).not.toContain('电话');
         expect(JSON.stringify(log)).not.toContain(config.apiKey);
         expect(JSON.stringify(log)).not.toContain(messages[0].content);
         const card = selfCheck(log);

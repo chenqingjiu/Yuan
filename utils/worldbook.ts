@@ -385,7 +385,6 @@ export const AMSG_PROACTIVE_KIND_SCENES = {
     scheduled: 'proactive.scheduled',
     self: 'proactive.self',
     away: 'proactive.away',
-    dateLeave: 'proactive.dateLeave',
 } as const satisfies Record<AmsgProactiveKind, WorldbookSceneId>;
 
 const PROACTIVE_KINDS = Object.keys(AMSG_PROACTIVE_KIND_SCENES) as AmsgProactiveKind[];

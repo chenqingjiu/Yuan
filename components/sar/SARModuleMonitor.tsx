@@ -5,7 +5,7 @@ import { endSARModuleRuntime } from '../../utils/vrWorld/sarModuleRuntime';
 import { trackSARModuleEnd } from '../../utils/sarAnalytics';
 import './sar-module-monitor.css';
 
-/** 挂在手机外壳，切换聊天、见面或彼方都能看见同一份实时运行状态。 */
+/** 挂在手机外壳，切换聊天或彼方都能看见同一份实时运行状态。 */
 export function SARModuleMonitor() {
     const { characters, userProfile, updateCharacter, updateUserProfile, addToast } = useOS();
     const entries = [

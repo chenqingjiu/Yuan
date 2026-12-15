@@ -67,9 +67,8 @@
 //   emojis url                       ← Chat 表情导入（http 外链不是本机资源，不转）
 //   user_profile avatar / perCharAvatars ← 个人档案的头像上传 / 分角色聊天头像
 //   user_profile vrState.chibi.img   ← 手办柜 / 彼方（ChibiStudio、VRWorldApp）
-//   characters sprites / dateSkinSets[].sprites ← 见面场景布置的立绘上传（DateSettings）
+//   characters sprites ← 角色立绘上传
 //   characters chatBackground        ← 聊天页的背景图上传（Chat）
-//   characters dateBackground        ← 见面场景布置的背景图上传（DateSettings）
 //   characters vrState.chibi.img     ← 手办柜 / 彼方
 //   characters phoneState.contacts[].avatar ← 查手机通讯录（值是角色头像的副本）
 //   characters specialMomentRecords.*.image ← 活动留存的大图（白色情人节明信片、520 定妆照）
@@ -352,7 +351,7 @@ export async function optimizeResourceStorage(
             convertWith(value, async blob => ({ token: await putImageBlob(blob), reused: false }));
 
         /** 一袋立绘（情绪键 → 图）整袋转成令牌，返回有没有动过。
-         *  袋子里除了见面情绪立绘还混着小小窝的 chibi，两者都在令牌链路上，一起转。 */
+         *  袋子里除了角色立绘还混着小小窝的 chibi，两者都在令牌链路上，一起转。 */
         const migrateSpriteMap = async (sprites: unknown): Promise<boolean> => {
             if (!sprites || typeof sprites !== 'object') return false;
             let touched = false;
@@ -495,24 +494,6 @@ export async function optimizeResourceStorage(
         for await (const c of iterateStoreRows<CharacterProfile>('characters')) {
             tick('角色头像与小屋');
             let changed = false;
-            // ⚠️ 这一段必须跑在下面转立绘之前：它靠「立绘的字面值」反查情绪键，
-            // 立绘一旦换成令牌就再也对不上了。
-            //
-            // savedDateState.currentSprite 是历史残留——见面存档现在只记情绪键
-            // （DateSession 的 currentSpriteKey），types.ts 也把它标了 @deprecated。
-            // 它躺的是整张立绘的 base64 副本，一条就能占近 1 MB。
-            // 这里不转成令牌而是直接扔掉：转了也只是把「拿值反查键」这条脆链路
-            // 从 base64 换成令牌，两边同进同退才成立；反查出键补上再删字段，
-            // 空间归零，恢复存档时照样定位得到当时那个表情。
-            const saved = (c as any).savedDateState;
-            if (saved && typeof saved.currentSprite === 'string' && saved.currentSprite) {
-                if (!saved.currentSpriteKey) {
-                    const inferred = inferSavedSpriteKey(c, saved);
-                    if (inferred) saved.currentSpriteKey = inferred;
-                }
-                delete saved.currentSprite;
-                changed = true;
-            }
             // 头像是两用字段：可能是图，也可能是个 emoji，还可能是 http 外链或已经是令牌。
             // convert 只认 data:image/ 开头的值，其余一律原样不动。
             const avatarToken = await convert(c.avatar);
@@ -566,10 +547,9 @@ export async function optimizeResourceStorage(
                     }
                 }
             }
-            // 聊天页背景与见面场景背景。两个字段的读写端都已改成认令牌
-            // （Chat / ChatModals / DateSettings / DateSession / CheckPhone / PersonaSim），
+            // 聊天页背景。读写端都已改成认令牌（Chat / ChatModals / CheckPhone / PersonaSim），
             // 这里收存量。
-            for (const key of ['chatBackground', 'dateBackground', 'dateEntryBackground'] as const) {
+            for (const key of ['chatBackground'] as const) {
                 const token = await convert((c as any)[key]);
                 if (token) { (c as any)[key] = token; changed = true; }
             }
@@ -604,14 +584,8 @@ export async function optimizeResourceStorage(
                     if (token) { chatCard.charAvatar = token; changed = true; }
                 }
             }
-            // 见面立绘：角色默认那套 + 每个换装套装各一套，结构一样，走同一个转换。
-            // 漏掉换装那侧是这一面最容易犯的错——不报错也不破图，只是没省下来。
+            // 角色立绘走同一个转换。
             if (await migrateSpriteMap((c as any).sprites)) changed = true;
-            if (Array.isArray((c as any).dateSkinSets)) {
-                for (const skin of (c as any).dateSkinSets) {
-                    if (await migrateSpriteMap(skin?.sprites)) changed = true;
-                }
-            }
             if (changed) { await writeRow(() => DB.saveCharacter(c)); await yieldMain(); }
         }
 
@@ -865,30 +839,6 @@ export async function optimizeResourceStorage(
         trace.clear();
         releaseMaintenanceLock();
     }
-}
-
-/**
- * 见面存档里那张立绘对应哪个情绪键——趁立绘还是原值的时候反查出来。
- *
- * 取值顺序照搬 DateSession 的 getSpritesForSkin：先看存档自己记的换装套装，
- * 再看角色当前套装，最后才是角色默认那套。顺序错了会反查到另一套里同名的键上。
- */
-function inferSavedSpriteKey(char: any, saved: any): string {
-    const src = saved?.currentSprite;
-    if (typeof src !== 'string' || !src) return '';
-    const skins: any[] = Array.isArray(char?.dateSkinSets) ? char.dateSkinSets : [];
-    const candidates: Array<Record<string, string> | undefined> = [];
-    const bySavedSkin = saved.activeSkinSetId ? skins.find(sk => sk?.id === saved.activeSkinSetId) : undefined;
-    if (bySavedSkin?.sprites) candidates.push(bySavedSkin.sprites);
-    const byCharSkin = char?.activeSkinSetId ? skins.find(sk => sk?.id === char.activeSkinSetId) : undefined;
-    if (byCharSkin?.sprites) candidates.push(byCharSkin.sprites);
-    candidates.push(char?.sprites);
-    for (const sprites of candidates) {
-        if (!sprites) continue;
-        const hit = Object.entries(sprites).find(([, value]) => value === src);
-        if (hit) return hit[0];
-    }
-    return '';
 }
 
 /** 外观预设里参与令牌迁移的图片字段快照（顺序稳定，before/after 逐位对比用）。

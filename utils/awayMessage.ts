@@ -344,7 +344,6 @@ const laterOf = (a: number | null | undefined, b: number | null | undefined): nu
 
 /** 按 worker 到点的同一组参数填模板，只少 worker 末尾追加的排程 / MCP / 回复范围块。 */
 const renderLocalProactivePrompt = (pack: AmsgFirePack, nowMs: number, instruction: string, opts: {
-  dateLeave: boolean;
   includeClock: boolean;
   realtimeWorldBlock: string;
   userHoliday: string;
@@ -352,9 +351,7 @@ const renderLocalProactivePrompt = (pack: AmsgFirePack, nowMs: number, instructi
   realtimeWorldBlock: opts.realtimeWorldBlock,
   includeClock: opts.includeClock,
   lastUserMessageAt: laterOf(pack.lastAwayAnchorAt, pack.lastUserMessageAt),
-  // 两种都是到点必发，云端同样拿掉【开口之前】。
   mustSpeak: true,
-  dateLeave: opts.dateLeave,
 }), opts.userHoliday, pack.userBioLength);
 
 /** worker 到点现取的实时世界与用户所在地节日：本地按同样的开关现取，取不到就整段不出现。 */
@@ -411,7 +408,6 @@ export const runLocalProactiveTurn = async (char: CharacterProfile, turn: LocalP
   const api = resolveDialogueApi(turn.apiConfig, char);
   if (!api.baseUrl) return false;
   const { userProfile, groups, realtimeConfig } = turn;
-  const dateLeave = turn.meta.dateLeaveReminder === true;
   const renderAt = turn.renderAt ?? Date.now();
 
   const [range, allEmojis, allCategories] = await Promise.all([
@@ -420,7 +416,7 @@ export const runLocalProactiveTurn = async (char: CharacterProfile, turn: LocalP
   const { emojis, categories } = ChatPrompts.filterVisibleEmojis(allEmojis, allCategories, char.id);
   // 本地这一刻就知道是哪一类：世界书生效场景在打包时直接按这一类挑（与 worker 到点按类型
   // 去掉标记块的结果逐字一致，见 worldbook 的 renderWorldbookRolls）。
-  const proactiveKind = dateLeave ? 'dateLeave' : 'away';
+  const proactiveKind = 'away';
   const built = await buildFirePack(char, userProfile, groups, realtimeConfig, { all: allEmojis, categories: allCategories }, { proactiveKind });
   // 万一模板里带着推迟标记（概率条目等到点再抽），本地这一刻就是「到点」，
   // 用 Worker 同一个函数当场判一次。整轮（含二轮请求）共用这一次的结果。
@@ -431,7 +427,7 @@ export const runLocalProactiveTurn = async (char: CharacterProfile, turn: LocalP
   const toMessages = (instruction: string) => [{
     role: 'user',
     content: renderLocalProactivePrompt(pack, renderAt, instruction, {
-      dateLeave, includeClock: char.timeAwarenessEnabled !== false, ...timely,
+      includeClock: char.timeAwarenessEnabled !== false, ...timely,
     }),
   }];
   const messages = toMessages(turn.hint);

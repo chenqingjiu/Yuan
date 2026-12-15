@@ -123,14 +123,7 @@ export const isWhiteDayEventAvailable = (): boolean => {
 // 非情绪的 sprite key，不应作为可用情绪标签
 const NON_EMOTION_KEYS = new Set(['chibi', 'default', 'thumbnail', 'icon', 'avatar']);
 
-const getActiveSprites = (char: CharacterProfile): Record<string, string> => {
-    // 优先使用当前激活的皮肤组，否则回退到默认立绘
-    if (char.activeSkinSetId && char.dateSkinSets) {
-        const skin = char.dateSkinSets.find(s => s.id === char.activeSkinSetId);
-        if (skin) return skin.sprites;
-    }
-    return char.sprites || {};
-};
+const getActiveSprites = (char: CharacterProfile): Record<string, string> => char.sprites || {};
 
 const createDefaultCustomImage = (src: string): CustomImage => ({
     src,

@@ -715,7 +715,7 @@ const ApiSettingsPanel: React.FC<{
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-xs font-semibold text-slate-700">{MODE_LABELS[mode]} · API 连接</h3>
-                <p className="mt-0.5 text-[10px] text-slate-400">每个模式只保存自己的选择，不会修改 ChatApp、见面或通用 API 预设</p>
+                <p className="mt-0.5 text-[10px] text-slate-400">每个模式只保存自己的选择，不会修改 ChatApp 或通用 API 预设</p>
               </div>
               <span className="max-w-[45%] truncate text-[10px] font-medium text-indigo-500">
                 {profile.source === 'chat' ? '跟随当前聊天 API' : (profile.sourceName || '协同专用配置')}

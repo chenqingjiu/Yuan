@@ -9,7 +9,6 @@ export enum AppID {
   Music = 'music',
   ThemeMaker = 'thememaker', // Legacy shortcut ID; opens the embedded bubble maker, not an installed App.
   Appearance = 'appearance',
-  Date = 'date',
   User = 'user',
   Journal = 'journal',
   Schedule = 'schedule',
@@ -191,7 +190,6 @@ export interface OSTheme {
   /** 时光契约 App 与桌面月历共用；缺省兼容旧 schedule_app_theme。 */
   timeContractPinnedCovers?: Record<string, string>;
   scheduleAppTheme?: 'system' | 'cyber' | 'soft' | 'minimal';
-  storyAppearance?: import('./utils/meetingAppearance').MeetingAppearance;
   hue: number;
   saturation: number;
   lightness: number;
@@ -497,14 +495,11 @@ export interface APIConfig {
   // 用户自定义「语音表演指南」——注入到角色 system prompt、教模型怎么写出有情绪的语音台词。
   // minimax / fishaudio / elevenlabs：聊天 + 电话共用，按 TTS 服务商分别存；
   //   留空 → 用内置默认（minimaxTts.VOICE_ACTING_GUIDE / fishAudioTts.FISH_VOICE_ACTING_GUIDE）。
-  // dateVoice：见面（DateApp）专用的 [v:xxx] 语音情绪规则，与服务商无关、单独一份；
-  //   留空 → 用内置默认（datePrompts.DATE_VOICE_GUIDE）。
   // 在「设置 → 语音与写歌 → 语音提示词」里二次编辑，存 localStorage（随 apiConfig）。
   voicePrompts?: {
     minimax?: string;
     fishaudio?: string;
     elevenlabs?: string;
-    dateVoice?: string;
   };
   // Replicate token (r8_xxx) for ACE-Step song generation in 写歌 App.
   aceStepApiKey?: string;
@@ -654,8 +649,6 @@ export interface ActiveMsg2TaskRecord {
   lastError?: string;
   /** 「离开后消息」的云端任务：每个角色最多一条，对方开口后往后推，见 docs/away-message.md。 */
   away?: boolean;
-  /** 「见面离开提醒」的云端任务：见面中途走开时建，回到见面或开口就取消，见 docs/date-leave-reminder.md。 */
-  dateLeave?: boolean;
 }
 
 export interface ActiveMsg2CharacterConfig {
@@ -885,12 +878,6 @@ export interface SpriteConfig {
   y: number;
 }
 
-export interface SkinSet {
-  id: string;
-  name: string;
-  sprites: Record<string, string>; // emotion -> image URL or base64
-}
-
 export interface CallRolePlacement {
   /** Translation in percent of the camera stage, scale multiplier, clockwise degrees. */
   x: number;
@@ -900,12 +887,12 @@ export interface CallRolePlacement {
 }
 
 export interface CompanionAvatarConfig {
-  videoCallCameraChoice?: 'date' | 'chibi' | 'model';
+  videoCallCameraChoice?: 'chibi' | 'model';
   version: 1;
-  /** Shared desktop/video visual source: model uses VRM/Live2D; upload/date use a flat portrait. */
-  source: 'model' | 'upload' | 'date';
-  /** Desktop composition is independent for uploaded images and date portraits. */
-  portraitConfigs?: Partial<Record<'upload' | 'date', SpriteConfig>>;
+  /** Shared desktop/video visual source: model uses VRM/Live2D; upload uses a flat portrait. */
+  source: 'model' | 'upload';
+  /** Desktop composition is independent for uploaded images. */
+  portraitConfigs?: Partial<Record<'upload', SpriteConfig>>;
   callPlacements?: Partial<Record<'companion' | 'video', CallRolePlacement>>;
   /** Original PNG / GIF stored in blob_assets. Kept while switching sources. */
   imageRef?: string;
@@ -920,35 +907,6 @@ export interface CompanionAvatarConfig {
     mimeType?: string;
     importedAt?: number;
   }>;
-  /** Independent from Date mode's active outfit; desktop and video calls share this selected outfit. */
-  skinSetId?: string;
-}
-
-// 见面模式文风配置。由「场景布置」面板调整，datePrompts 构建 VN 提示词时读取，
-// 改动即时生效于后续生成（system prompt 每次请求重建）。
-export interface DateStyleConfig {
-  /** 写作风格预设 id，见 datePrompts.DATE_STYLE_PRESETS；缺省 = cinematic（电影感） */
-  style?: string;
-  /** 叙事人称：third-name=「B看着A」 third-you=「B看着你」 first-you=「我看着你」；缺省 = 不注入人称指令 */
-  pov?: 'third-name' | 'third-you' | 'first-you';
-  /** 细节深挖引导：教模型从任意输入里挖素材 + 每轮轮换聚焦线索，对冲"没话找话"式的模型八股；缺省 = 开启 */
-  digDeeper?: boolean;
-  /** 当前角色所有见面共用的补充要求，原样追加进风格块。 */
-  extra?: string;
-  /** 互动基调独立于文风；缺省沿用人物自身。 */
-  tone?: 'character' | 'daily_warm' | 'push_pull' | 'direct_affection';
-  /** 用户为本场指定的情境，不代表已经发生的共同经历。 */
-  sceneSeed?: string;
-}
-
-/** 一键体验只覆盖写法与情境，不覆盖人称、语音、观测或时间偏好。 */
-export type DateExperienceConfig = Pick<DateStyleConfig, 'style' | 'tone' | 'digDeeper' | 'sceneSeed' | 'extra'>;
-export interface DateExperiencePreset {
-  id: string;
-  name: string;
-  /** 保留旧补充预设格式；没有 experience 时仅应用 content。 */
-  content: string;
-  experience?: DateExperienceConfig;
 }
 
 export interface RoomItem {
@@ -2040,236 +1998,6 @@ export interface SongSheet {
     coverImage?: string;
 }
 
-// --- DATE APP TYPES ---
-export interface DialogueItem {
-    text: string;
-    /** 立绘情绪 key（[happy]/[sad]/…）—— 只驱动立绘表情，不再直接当语音情绪。 */
-    emotion?: string;
-    /** 语音情绪，来自独立标记 [v:xxx]，跟立绘分开。仅取合法 MiniMax emotion，否则 undefined。 */
-    voiceEmotion?: string;
-}
-
-/**
- * 「观测协议 OBSERVE」结构化观测数据：开启后由 LLM 在正文最前面输出一段
- * ⟦OBSERVE⟧ 块，前端解析成这四个维度，渲染成可独立查看的全息 HUD。
- * 所有字段可缺省——模型偶尔漏写某项时不应让面板崩掉。
- */
-export interface DateObservation {
-    /** 时间：结合场景的当前时刻（不一定等于系统时间） */
-    time?: string;
-    /** 地点：角色此刻所在的具体地点 */
-    place?: string;
-    /** 状态：角色的身心状态 */
-    state?: string;
-    /** 细节：正在发生的动作 / 微小细节 */
-    detail?: string;
-    /** 用户追加的自定义维度的值，按 DateObserveCustomField.id 存 */
-    extra?: Record<string, string>;
-}
-
-/**
- * 观测协议追加的自定义维度（在 时间/地点/状态/细节 之外另开一格）。
- * label 同时是「线格式字段名」和「HUD 标签」——解析时按 label 匹配回该维度。
- */
-export interface DateObserveCustomField {
-    id: string;        // 稳定 id，作为 DateObservation.extra 的 key
-    label: string;     // 字段名 / HUD 标签（如「天气」「穿着」）
-    hint?: string;     // 生成提示：这一格写什么
-    enabled?: boolean; // 默认 true
-}
-
-/** 观测协议 OBSERVE 的 HUD 视觉样式 id */
-export type DateObserveStyleId = 'hologram' | 'ink' | 'neon' | 'crystal' | 'terminal';
-
-/**
- * 观测协议单个维度的自定义：显示标签 + 生成提示 + 是否启用。任一项留空即回落默认。
- * 注意：自定义 label 只影响 HUD 展示——注入提示词时字段名始终用固定中文 key
- * （时间/地点/状态/细节），保证解析稳定，用户改名不会让 extractObservation 失配。
- */
-export interface DateObserveFieldConfig {
-    /** HUD 上显示的标签（仅展示用，不参与解析） */
-    label?: string;
-    /** 注入提示词：这个维度具体要生成什么内容 */
-    hint?: string;
-    /** 是否启用该维度（默认 true）。关掉则不注入提示、HUD 也不渲染该行。 */
-    enabled?: boolean;
-}
-
-/** 观测协议 OBSERVE 的 per-character 配置 */
-export interface DateObserveConfig {
-    enabled?: boolean;
-    /** HUD 视觉样式，默认 hologram */
-    style?: DateObserveStyleId;
-    /** 四个维度的标签 / 提示自定义；不填回落默认值 */
-    fields?: Partial<Record<keyof DateObservation, DateObserveFieldConfig>>;
-    /** 用户追加的自定义维度（在四个默认维度之外） */
-    custom?: DateObserveCustomField[];
-}
-
-export interface DateState {
-    dialogueQueue: DialogueItem[];
-    dialogueBatch: DialogueItem[];
-    currentText: string;
-    /** @deprecated 旧版恢复快照会复制背景图，可能是超大 base64；新版恢复优先读角色上的 dateBackground。 */
-    bgImage?: string;
-    /** @deprecated 旧版恢复快照会复制立绘图，可能是超大 base64；新版恢复优先读 currentSpriteKey。 */
-    currentSprite?: string;
-    /** 当前立绘对应的情绪 key，只存引用信息，避免把 base64 立绘重复塞进 savedDateState。 */
-    currentSpriteKey?: string;
-    /** 恢复时优先按当时的皮肤集找 currentSpriteKey，皮肤不存在再回退当前皮肤/默认立绘。 */
-    activeSkinSetId?: string;
-    isNovelMode: boolean;
-    timestamp: number;
-    peekStatus: string;
-    /** 当前批次解析出的观测数据（开了 OBSERVE 才有），用于恢复会话时回填 HUD */
-    observation?: DateObservation;
-    /** 挂起那一刻最后一条 AI 回复的正文：恢复后据此判断离开期间有没有新回复要接着播。 */
-    lastAssistantContent?: string;
-    /** 还停在开场白上（用户没开过口）：恢复后照旧不给开场白配音。 */
-    showingOpening?: boolean;
-    /** 没发出去的输入框草稿。 */
-    draftInput?: string;
-}
-
-/** 见面对话中途走开时挂起的见面，只存在内存里（见 docs/date-leave-reminder.md）。 */
-export interface SuspendedDate {
-    charId: string;
-    charName: string;
-    encounterId: string;
-    peekStatus: string;
-    cameFromChat: boolean;
-    state: DateState | null;
-    suspendedAt: number;
-    /** 切走时还没回来的那次回复；恢复后据此显示「正在输入」，落定后刷新记录。 */
-    pendingTurn?: Promise<unknown>;
-    experience?: DateExperienceConfig;
-    openingMode?: 'approach' | 'invite';
-}
-
-// ─── 见面 · 剧情剧场 ────────────────────────────────────────────────
-
-/** 独立剧场达到水位后，旧正文的归档去向。切换策略只影响之后的新归档。 */
-export type StoryTheaterArchiveStrategy = 'summary' | 'vector';
-
-export interface StoryTheaterArchive {
-    id: string;
-    strategy: StoryTheaterArchiveStrategy;
-    fromMessageId: number;
-    toMessageId: number;
-    messageCount: number;
-    /** summary 策略的事件盒正文；vector 策略留空，由独立 charId 分区召回。 */
-    summary?: string;
-    createdAt: number;
-    /** 用户主动转为角色记忆的回执；与聊天高水位无关，随整机备份保留。 */
-    memoryConversions?: Record<string, {
-        date: string;
-        convertedAt: number;
-        destination: 'palace' | 'neural';
-        memoryIds: string[];
-        skipped: number;
-    }>;
-}
-
-/** 剧场里用户所扮演的身份；已有角色按 characterId 动态读取，自定义身份来自面具箱。 */
-export type StoryTheaterMaskSelection =
-    | { type: 'user' }
-    | { type: 'character'; id: string }
-    | { type: 'custom'; id: string };
-
-/** 独立于用户档案与神经链接的可复用原创人物身份。 */
-export interface StoryTheaterMask {
-    id: string;
-    name: string;
-    avatar?: string;
-    description: string;
-    coreInstruction?: string;
-    worldview?: string;
-    createdAt: number;
-    updatedAt: number;
-}
-
-/**
- * 一条可反复进入的剧情。演员与世界书只保存 id/沙盒选择，不反写外部挂载配置。
- * 消息正文复用 messages 表，charId 使用 `story-theater:${id}` 独立线程；仅显式开启时镜像到角色记忆流。
- */
-export interface StoryTheaterEntry {
-    id: string;
-    title: string;
-    premise: string;
-    /** 谁写下本剧情第一段：用户当前身份或模型故事正文。 */
-    openingMode?: 'user' | 'assistant';
-    /** 本剧情中用户执笔的身份；缺省时使用真实用户档案。 */
-    mask?: StoryTheaterMaskSelection;
-    characterIds: string[];
-    /** true=像【陪伴】一样，把第三人称正文分别写入每个角色的正常记忆流。 */
-    writesToCharacterMemory: boolean;
-    /** 每位演员各自的剧情时间锚点（datetime-local 字符串），允许跨时区/跨世界线。 */
-    characterMemoryDates: Record<string, string>;
-    /** 虚构剧场的记忆输入开关；真实陪伴固定为 true。 */
-    carryCharacterMemory: boolean;
-    /** 携带记忆时，每位演员附带的最近原文条数，默认 100。 */
-    characterContextLimits: Record<string, number>;
-    /** 独立剧场累计多少条未归档正文后触发归档。 */
-    archiveAfter: number;
-    /** 归档时至少留在会话里的最近楼层数；旧数据默认 5。 */
-    archiveKeepRecent?: number;
-    archiveMode?: 'auto' | 'manual';
-    archiveStrategy: StoryTheaterArchiveStrategy;
-    archives: StoryTheaterArchive[];
-    /** 从演员挂载世界书去重得到；只影响本剧情，不改外部挂载。 */
-    selectedWorldbookIds: string[];
-    presetId?: string;
-    /** 会话内快速预设只覆盖本剧场，不修改预设库。 */
-    presetOverride?: StoryTheaterPresetDocument;
-    /** 仅供拒绝 assistant prefill、要求最后一条消息必须为 user 的接口使用；默认关闭以保留原生预设效果。 */
-    forceUserLastMessage?: boolean;
-    /** 兼容不接受酒馆高级采样参数的接口；默认关闭，完整发送预设中的 top_p 与两项 penalty。 */
-    omitSamplingParams?: boolean;
-    createdAt: number;
-    updatedAt: number;
-}
-
-export interface StoryTheaterPresetPrompt {
-    id: string;
-    name: string;
-    enabled: boolean;
-    role: 'system' | 'user' | 'assistant';
-    content: string;
-    /** 自定义大区边界，仅用于编辑器组织，不发送给模型。 */
-    section?: { id: string; name: string; edge: 'start' | 'end' };
-    /** marker 由发送器替换为角色/世界书/用户/场景/历史，不把占位条目当普通正文。 */
-    marker?: 'characters' | 'world_before' | 'user' | 'world_after' | 'scenario' | 'examples' | 'history';
-}
-
-export interface StoryTheaterPresetDocument {
-    schema: 'sullyos.story-preset';
-    version: 1;
-    name: string;
-    description?: string;
-    generation: {
-        temperature: number;
-        topP: number;
-        frequencyPenalty: number;
-        presencePenalty: number;
-        maxTokens: number;
-    };
-    prompts: StoryTheaterPresetPrompt[];
-    assistantPrefill?: string;
-}
-
-/** 糯米机专属剧情预设。导入器只接受 sullyos.story-preset，不兼容其它应用格式。 */
-export interface StoryTheaterPreset {
-    id: string;
-    name: string;
-    sourceFileName?: string;
-    format: 'sullyos-story-preset';
-    document: StoryTheaterPresetDocument;
-    builtIn?: boolean;
-    createdAt: number;
-    updatedAt: number;
-}
-
-
 export interface SpecialMomentRecord {
     content: string;
     image?: string; // 活动留存的大图，存 blobref 令牌（二进制在 blob_assets）
@@ -2922,25 +2650,9 @@ export interface CharacterProfile {
   /** 旧版归档内部隐藏线；新版 AI 原文范围不再拿它当用户断点。 */
   hideBeforeMessageId?: number; 
   
-  dateBackground?: string;
-  dateEntryBackground?: string;
   sprites?: Record<string, string>;
   spriteConfig?: SpriteConfig;
-  customDateSprites?: string[]; // User-added custom emotion names for date mode (per-character)
-  dateLightReading?: boolean;   // Light reading mode for novel/text view in date
   chatProfileAppearance?: import('./utils/chatProfileAppearance').ChatProfileAppearance;
-  dateAppearance?: import('./utils/meetingAppearance').MeetingAppearance;
-  dateReadingShowAvatars?: boolean; // Show both participants' avatars beside messages in date reading mode
-  dateSkinSets?: SkinSet[];     // Multiple skin sets for portrait mode
-  activeSkinSetId?: string;     // Currently active skin set ID
-  dateStyleConfig?: DateStyleConfig; // 见面模式文风（写作风格 / 叙事人称 / 自定义补充）
-  dateExtraPresets?: DateExperiencePreset[]; // 私有体验预设；兼容旧的纯补充文本
-  /** 观测协议 OBSERVE：开启后每条回复注入「时间/地点/状态/细节」结构化观测，渲染成全息 HUD（样式/字段可自定义） */
-  dateObserve?: DateObserveConfig;
-  /** 陪伴回复附带可编辑行动建议；默认关闭，不随文风预设切换。 */
-  dateActionChoicesEnabled?: boolean;
-
-  savedDateState?: DateState;
   specialMomentRecords?: Record<string, SpecialMomentRecord>;
 
   /** QQ捏人工坊（神经链接）：三处 Q 版形象的捏人器 state 与 520 兜底图，见 ChibiStudioData */
@@ -3026,9 +2738,6 @@ export interface CharacterProfile {
   customTimezoneEnabled?: boolean;
   customTimezone?: string; // IANA 时区 id，如 'Asia/Tokyo'
 
-  // 线下时间感知（约会 / 见面 App）：默认开启，独立控制见面的当前真实时间、
-  // 历史消息时间戳与互动间隔。关闭后按剧情时间衔接，不按现实间隔跳时。
-  dateTimeAwarenessEnabled?: boolean;
 
   // ─── 生活记录注入（档案 App「生活记录」→ 聊天提示词，per-character）───
   // 总开关：默认关（opt-in）。开启后才注入「用户生活记录」section（潜意识背景约束 +
@@ -3051,8 +2760,6 @@ export interface CharacterProfile {
   // 只管 AI 自动发来的语音；用户主动点「转换语音」/ 点空语音条生成的，仍然生成完就播。
   chatVoiceAutoPlay?: boolean;
   chatVoiceLang?: string;
-  dateVoiceEnabled?: boolean;
-  dateVoiceLang?: string;
   // Call (voice phone) — remembered translation language for this character
   callVoiceLang?: string;
 
@@ -3063,8 +2770,6 @@ export interface CharacterProfile {
    * 开着主动消息 2.0 的角色走云端推送，其余在下次打开页面时本地补上。
    */
   awayMessage?: { enabled: boolean; delayMinutes?: number; /** 勿扰时段（用户时区一天中的分钟），见 awayMessageCore.AwayQuietHours */ quietHours?: { start: number; end: number; zone?: 'char' } };
-  /** 见面离开提醒：见面对话中走开多久，角色在私聊里找对方（见 docs/date-leave-reminder.md）。 */
-  dateLeaveReminder?: { enabled: boolean; delayMinutes?: number };
   activeBuffs?: CharacterBuff[];
   buffInjection?: string;   // 注入到systemPrompt的叙事型情绪底色描述
   emotionConfig?: {
@@ -3797,9 +3502,6 @@ export interface FullBackupData {
     characterGroups?: CharacterGroup[];
     groups?: GroupProfile[];
     messages?: Message[];
-    storyTheaters?: StoryTheaterEntry[];
-    storyTheaterPresets?: StoryTheaterPreset[];
-    storyTheaterMasks?: StoryTheaterMask[];
     customThemes?: ChatTheme[];
     savedEmojis?: Emoji[]; 
     emojiCategories?: EmojiCategory[]; 
@@ -3873,12 +3575,9 @@ export interface FullBackupData {
         companionAvatar?: CompanionAvatarConfig;
         companionTouchSettings?: CompanionTouchSettings;
         sprites?: Record<string, string>;
-        dateSkinSets?: SkinSet[];
-        activeSkinSetId?: string;
-        customDateSprites?: string[];
         spriteConfig?: SpriteConfig;
         roomItems?: Record<string, string>;
-        backgrounds?: { chat?: string; date?: string; dateEntry?: string; roomWall?: string; roomFloor?: string };
+        backgrounds?: { chat?: string; roomWall?: string; roomFloor?: string };
     }[];
 
     xhsActivities?: XhsActivityRecord[];
@@ -3945,7 +3644,6 @@ export interface FullBackupData {
     groupchatContextLimit?: number;
     bm25Mode?: string;
     lastActiveCharId?: string;
-    storyTheaterAppearance?: string;
     eventNotifFlags?: Record<string, string>;  // sullyos_* 事件通知标记
     hotNewsSnapshots?: HotNewsSnapshot[];
     dreamCollection?: Record<string, { firstAt: number; count: number }>;  // 梦境盲盒收藏册（os_dream_collection，账号级 localStorage）
@@ -4102,7 +3800,7 @@ export interface VideoApiConfig {
 export interface OfflineConfig {
   /** 线下模式总开关 */
   enabled?: boolean;
-  /** 叙事文风预设 id：cinematic/plain/lyrical/playful/intense，复用 datePrompts 风格预设；缺省 = cinematic */
+  /** 叙事文风预设 id：cinematic/plain/lyrical/playful/intense，沿用内置文风预设；缺省 = cinematic */
   style?: string;
   /** 自定义文风描述，原样注入 prompt（优先级高于风格预设） */
   customStyle?: string;

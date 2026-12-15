@@ -30,7 +30,6 @@ const loadApiConfigSnapshot = (): APIConfig => {
 
 const skippedProactivePurpose = (kind?: AmsgProactiveKind): string => {
   if (kind === 'away') return '离开后消息（未发送）';
-  if (kind === 'dateLeave') return '见面离开提醒（未发送）';
   if (kind === 'self') return '角色自排提醒（未发送）';
   return '主动消息（未发送）';
 };

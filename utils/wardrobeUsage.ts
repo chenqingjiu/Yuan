@@ -50,7 +50,7 @@ export function createWardrobeUsageReader(theme: OSTheme, char: CharacterProfile
    sound:sound(resolveActiveSound(char?.chromeCustomCss,char?.chatSound,effective.chatChromeCustomCss,theme.chatSound)),
    css:[effective.chatChromeCustomCss,char?.chromeCustomCss].filter(Boolean).join('\n'),
    profile:char?.chatProfileAppearance || theme.chatProfileAppearance || {customCss:''},
-   psyche:psyche(resolvePsycheAppearance(theme,char)),date:app(char?.dateAppearance,'none'),story:app(theme.storyAppearance,'none'),
+   psyche:psyche(resolvePsycheAppearance(theme,char)),
    schedule:app(theme.scheduleCardAppearance,'original'),journal:app(theme.journalAppearance,'original'),
   };
  };
@@ -75,7 +75,7 @@ export function createWardrobeUsageReader(theme: OSTheme, char: CharacterProfile
     if(key==='bubbles')expected=bubble(value);
     if(key==='sound')expected=sound(value);
     if(key==='psyche')expected=psyche(value);
-    if(['date','story','schedule','journal'].includes(key))expected=app(value,key==='date'||key==='story'?'none':'original');
+    if(['schedule','journal'].includes(key))expected=app(value,'original');
     if(key==='bubbles'){
      const bodyMatched=await equal(expected,actual);
      const hasEmbeddedFrame=Boolean(expected?.user?.avatarDecoration||expected?.ai?.avatarDecoration);

@@ -6,7 +6,7 @@ import { createBuiltinSullyLive2DConfig } from '../../utils/builtinSullyLive2D';
 import type { CharacterProfile } from '../../types';
 import chibi from '../../assets/sar/caian-chibi.png';
 
-const character = { id: 'qa', name: 'QA', vrState: { chibi: { img: chibi } }, sprites: { chibi, normal: chibi, happy: chibi }, dateSkinSets: [{ id: 'coat', name: '冬装', sprites: { sad: chibi } }], chibiStudio: { like520: { img: chibi } }, videoAvatar: createBuiltinSullyLive2DConfig() } as unknown as CharacterProfile;
+const character = { id: 'qa', name: 'QA', vrState: { chibi: { img: chibi } }, sprites: { chibi, normal: chibi, happy: chibi }, chibiStudio: { like520: { img: chibi } }, videoAvatar: createBuiltinSullyLive2DConfig() } as unknown as CharacterProfile;
 // Opt-in synthetic landscape sensor: orientation QA never opens a physical camera.
 const synthetic = new URLSearchParams(location.search).has('synthetic');
 const interruptedStart = new URLSearchParams(location.search).has('interruptedStart');

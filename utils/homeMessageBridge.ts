@@ -6,7 +6,7 @@ import {deleteLinkedSecretNotes, announceSecretNotesChanged, HOME_HISTORY_COMMIT
 import {isSharedHomeRecord,preserveHomeSharedIdentity} from './homeSharedEvents';
 import {syncHomeSharedMessages} from './homeSharedMessageBridge';
 
-/** Persist the room journal and its shared-history projection atomically, as DateApp does for messages.
+/** Persist the room journal and its shared-history projection atomically.
  * String input migrates only the stored character, never a stale React snapshot.
  */
 export function persistCharacterWithHomeMessages(db:IDBDatabase,input:CharacterProfile|string,onInsert:(tx:IDBTransaction,charId:string,id:number)=>void):Promise<void>{

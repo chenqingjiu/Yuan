@@ -21,14 +21,13 @@ export interface AppLockSettings {
     apps: string[];
     chat: boolean;
     chatAlsoCall: boolean;
-    chatAlsoDate: boolean;
 }
 
 export const APP_LOCKS_KEY = 'os_app_locks_v1';
 export const APP_LOCK_SETTINGS_KEY = 'os_app_lock_settings_v1';
 export const APP_LOCKS_CHANGED_EVENT = 'sullyos:app-locks-changed';
 
-export const DEFAULT_APP_LOCK_SETTINGS: AppLockSettings = { apps: [], chat: false, chatAlsoCall: false, chatAlsoDate: false };
+export const DEFAULT_APP_LOCK_SETTINGS: AppLockSettings = { apps: [], chat: false, chatAlsoCall: false };
 
 /**
  * 始终打得开、不进可锁名单的 App。设置必须在这里：一键解除在设置里。
@@ -82,7 +81,6 @@ export const readAppLockSettings = (): AppLockSettings => {
             apps: Array.isArray(value.apps) ? value.apps.filter((id: unknown) => typeof id === 'string') : [],
             chat: value.chat === true,
             chatAlsoCall: value.chatAlsoCall === true,
-            chatAlsoDate: value.chatAlsoDate === true,
         };
     } catch { return { ...DEFAULT_APP_LOCK_SETTINGS }; }
 };

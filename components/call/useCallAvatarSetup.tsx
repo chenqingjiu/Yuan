@@ -7,7 +7,7 @@ import { inspectAvatarFile, deleteAvatarModel, saveAvatarModel } from '../../uti
 import { saveLive2DModelFromFiles, saveLive2DModelFromZip } from '../../utils/live2dModelStore';
 import { preloadLive2DRuntime } from '../../utils/live2dCore';
 import { putImageBlob } from '../../utils/blobRef';
-import { hasDatePortraits, type CompanionAvatarSource } from '../../utils/companionAvatar';
+import type { CompanionAvatarSource } from '../../utils/companionAvatar';
 import { addCompanionModelOutfit, addUploadedCompanionOutfit } from '../../utils/companionWardrobe';
 import VRoidBetaWarning from './VRoidBetaWarning';
 
@@ -136,11 +136,6 @@ export function useCallAvatarSetup(selectedChar: CharacterProfile | null, onSele
       chooseStaticAvatarImage();
       return;
     }
-    if (source === 'date' && !hasDatePortraits(selectedChar)) {
-      addToast('还没有见面立绘，先去见面模式补一套表情', 'info');
-      openApp(AppID.Date);
-      return;
-    }
     updateCharacter(selectedChar.id, {
       companionAvatar: {
         version: 1,
@@ -149,7 +144,7 @@ export function useCallAvatarSetup(selectedChar: CharacterProfile | null, onSele
       },
     });
     onSelected();
-    addToast(source === 'model' ? '已使用动态模型' : source === 'date' ? '已沿用见面立绘' : '已使用静态图片', 'success');
+    addToast(source === 'model' ? '已使用动态模型' : '已使用静态图片', 'success');
   };
 
   const chooseAvatarModel = () => {

@@ -53,7 +53,6 @@ export function GameNightUpdatePopup({ onDone, onVisit }: { onDone: () => void; 
                     <li>上传过的字体可以在「外观 › 全局字体 › 本地文件」里换回或删掉；纯文字备份不再带字体文件，小了很多。</li>
                     <li>应用外观预设前可以勾选要用哪些部分，没勾的保留本机现有的。</li>
                     <li>Spark 可以设置帖子保留多少条、保存多久，收藏的和自己发的不会被清掉。</li>
-                    <li>见面「剧情」里收进事件盒的正文可以拆回来，也能从某一层起整段删掉重推。</li>
                     <li>世界书首页重排了书目和分组，导入 TXT 或 DOCX 可以先看正文草稿再保存。</li>
                 </ul>
                 <aside className="november-notice-worker"><strong>勿扰时间和聊天图片需要新版 Worker</strong><p>开着自动更新的会自己跟上。</p></aside>

@@ -49,7 +49,7 @@ describe('条目 id 解析', () => {
 });
 
 describe('内置种类表', () => {
-    it('按设计登记49种，一个不多一个不少', () => {
+    it('按设计登记44种，一个不多一个不少', () => {
         const rows = Object.values(BUILTIN_WIDGET_KINDS).map(def => [
             def.kind, def.name, def.app, sizeList(def.sizes).join(','), def.landscapeSizes ? sizeList(def.landscapeSizes).join(',') : '',
             (def.fields || []).join(','), def.inGallery === false ? '不进库' : '', def.removable === false ? '不可移除' : '',
@@ -77,7 +77,6 @@ describe('内置种类表', () => {
             'lastCall|最近通话|call|2x1,2x2||character||',
             'groupLatest|群聊最新|group_chat|2x2,2x1,4x2||group||',
             'phoneSnoop|TA 的手机动态|check_phone|2x2,4x2||character||',
-            'dateResume|继续见面|date|2x2,4x2||character||',
             'userCard|我的名片|user|2x1,2x2||||',
             'bankToday|今日预算|bank|2x1,2x2||||',
             'bankGoals|存钱目标|bank|2x2,4x2||||',

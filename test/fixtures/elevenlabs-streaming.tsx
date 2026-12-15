@@ -7,7 +7,6 @@ import type { APIConfig, CharacterProfile, Message } from '../../types';
 import Chat from '../../apps/Chat';
 import CallApp from '../../apps/CallApp';
 import GroupChat from '../../apps/GroupChat';
-import DateSession from '../../components/date/DateSession';
 import DialogueVoicePanel from '../../components/voice/DialogueVoicePanel';
 import StreamingVoiceBar from '../../components/voice/StreamingVoiceBar';
 import { useStreamingVoice } from '../../hooks/useStreamingVoice';
@@ -15,7 +14,7 @@ import { IncrementalCallSpeech } from '../../utils/incrementalCallSpeech';
 import { safeFetchJson } from '../../utils/safeApi';
 
 // Standalone QA origin only. All model/audio requests use synthetic text and PCM.
-const characters = ['甲', '乙'].map((name, i) => ({ id: `qa-voice-${i}`, name: `配音${name}`, avatar: '', systemPrompt: '用于语音模拟验收。', voiceProfile: { elevenLabsVoiceId: `voice_test_${i}` }, chatVoiceEnabled: true, chatVoiceAutoPlay: true, dateVoiceEnabled: true, dateAppearance: { preset: 'paper' }, showThinkingChain: false } as CharacterProfile));
+const characters = ['甲', '乙'].map((name, i) => ({ id: `qa-voice-${i}`, name: `配音${name}`, avatar: '', systemPrompt: '用于语音模拟验收。', voiceProfile: { elevenLabsVoiceId: `voice_test_${i}` }, chatVoiceEnabled: true, chatVoiceAutoPlay: true, showThinkingChain: false } as CharacterProfile));
 const config = { ttsProvider: 'elevenlabs', elevenLabsApiKey: 'qa-only', elevenLabsModel: 'eleven_v4', baseUrl: '/qa-voice/v1', apiKey: 'qa-only', model: 'qa-only', stream: false } as APIConfig;
 const telemetry = { requests: [] as { text: string; at: number; dialogue: boolean }[], audioStarts: [] as number[], textDone: 0, cancelled: 0, openAudio: 0 };
 (window as any).voiceQA = { telemetry, DB };
@@ -93,7 +92,7 @@ function Lab() {
     } catch (e) { voice.stop(); setError(String(e)); }
   };
   return <div className="h-full flex flex-col bg-slate-100">
-    <nav className="flex gap-2 p-2 bg-white shrink-0">{['基础', '聊天', '电话', '群聊', '见面'].map(name => <button key={name} onClick={() => setPage(name)} className="px-2 py-1 border rounded">{name}</button>)}</nav>
+    <nav className="flex gap-2 p-2 bg-white shrink-0">{['基础', '聊天', '电话', '群聊'].map(name => <button key={name} onClick={() => setPage(name)} className="px-2 py-1 border rounded">{name}</button>)}</nav>
     <main className="relative flex-1 min-h-0">
       {page === '基础' && <div className="p-5 space-y-4">
         <h1>ElevenLabs 模拟验收</h1><p>合成音为轻声正弦波，接口与文字均为测试数据。</p>
@@ -106,7 +105,6 @@ function Lab() {
       {page === '聊天' && <Chat />}
       {page === '电话' && <CallApp />}
       {page === '群聊' && <GroupChat />}
-      {page === '见面' && <DateSession char={characters[0]} userProfile={userProfile} messages={[{ id: 90001, charId: characters[0].id, role: 'assistant', type: 'text', content: '[happy]“今天来读一段长故事。”\n故事的后半段也会接着读。', timestamp: 1 } as Message]} peekStatus="" onSendMessage={async () => ''} onReroll={async () => ''} onExit={() => setPage('基础')} onEditMessage={() => {}} onDeleteMessage={() => {}} onDeleteMessages={async () => {}} onSettings={() => {}} />}
     </main>
   </div>;
 }

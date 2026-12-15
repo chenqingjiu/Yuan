@@ -34,10 +34,10 @@ describe('voice favorites repository', () => {
         expect(makeVoiceFavoriteId('chat', base.sourceKey)).not.toBe(makeVoiceFavoriteId('call', base.sourceKey));
 
         await saveVoiceFavorite({ ...base, favoritedAt: 10, blob: new Blob(['a'], { type: 'audio/mpeg' }) });
-        await saveVoiceFavorite({ ...base, source: 'date', sourceKey: 'date-1', favoritedAt: 20, blob: new Blob(['b'], { type: 'audio/ogg' }) });
+        await saveVoiceFavorite({ ...base, source: 'call', sourceKey: 'call-1', favoritedAt: 20, blob: new Blob(['b'], { type: 'audio/ogg' }) });
 
         const items = await listVoiceFavorites();
-        expect(items.map(item => item.source)).toEqual(['date', 'chat']);
+        expect(items.map(item => item.source)).toEqual(['call', 'chat']);
         expect(items[0]).not.toHaveProperty('blob');
         expect((await getVoiceFavoriteBlob(items[0].id))?.type).toBe('audio/ogg');
     });

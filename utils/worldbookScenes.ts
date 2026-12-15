@@ -40,7 +40,6 @@ export const WORLDBOOK_SCENE_CATEGORIES = [
             { id: 'proactive.scheduled', label: '定时主动消息' },
             { id: 'proactive.self', label: '角色自己约的下一条' },
             { id: 'proactive.away', label: '离开后消息' },
-            { id: 'proactive.dateLeave', label: '见面离开提醒' },
         ],
     },
     {
@@ -51,7 +50,6 @@ export const WORLDBOOK_SCENE_CATEGORIES = [
     },
     {
         id: 'offline', label: '线下在场', subs: [
-            { id: 'offline.date', label: '见面' },
             { id: 'offline.call', label: '通话' },
             { id: 'offline.outing', label: '同行' },
             { id: 'offline.home3d', label: '3D 小屋' },
@@ -61,7 +59,6 @@ export const WORLDBOOK_SCENE_CATEGORIES = [
     },
     {
         id: 'apps', label: '其他 App 玩法', subs: [
-            { id: 'apps.storyTheater', label: '见面·剧情', appManaged: true },
             { id: 'apps.trpg', label: '跑团' },
             { id: 'apps.spark', label: 'Spark' },
             { id: 'apps.checkPhone', label: '查手机' },

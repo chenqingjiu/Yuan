@@ -35,7 +35,7 @@ const lock = (over: Partial<AppLock> = {}): AppLock =>
 
 const characters = [{ id: 'c1', name: '阿澈' }, { id: 'c2', name: '小明' }];
 const lockableApps = [{ id: 'vrworld', name: '彼方' }, { id: 'music', name: '音乐' }];
-const allOn: AppLockSettings = { apps: ['vrworld', 'music'], chat: true, chatAlsoCall: false, chatAlsoDate: false };
+const allOn: AppLockSettings = { apps: ['vrworld', 'music'], chat: true, chatAlsoCall: false };
 
 const exec = (over: Partial<ExecuteAppLockInput>) => executeAppLockDirective({
     directive: { op: 'lock', kind: 'app', target: '彼方', minutes: 45 },
