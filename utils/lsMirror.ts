@@ -40,7 +40,6 @@ export const MIRRORED_KEYS: readonly string[] = [
     'os_remote_vector_config',
     'os_cloud_backup_config',            // 丢了连"从云端恢复"都要重新配
     'os_dream_collection',               // 梦境盲盒收藏册（账号级图鉴，纯积累不可再生）
-    'world_home_api',                    // 家园全局 API 覆盖
     'world_custom_styles',               // 家园自定义文风收藏
     'check_phone_api',                   // 查手机独立 API
     'push_vapid_v1',                     // VAPID 密钥对，须与浏览器既有推送订阅匹配
@@ -84,8 +83,6 @@ export const MIRRORED_KEYS: readonly string[] = [
     // 彼方/家园定时排程
     'vr_schedules',
     'vr_last_fire_map',
-    'world_home_schedules',
-    'world_home_last_fire_map',
     // 彼方邮局身份与信号坠落处归属
     'vr_po_base',
     'vr_po_device',
@@ -94,13 +91,10 @@ export const MIRRORED_KEYS: readonly string[] = [
     'signal_notice_ack',
     // 网络代理、搜索与其它全局偏好
     'sully_proxy_worker_url',
-    'browser_brave_key',
-    'browser_use_real_search',
     'sully_firecrawl_api_key',
     'sullyos_chat_input_preferences_v1',
     'os_thinking_help_seen_v1',
     'schedule_app_theme',
-    'handbook_lifestream_depth',
     'groupchat_context_limit',
     'bm25_mode',
     'spark_char_handles',

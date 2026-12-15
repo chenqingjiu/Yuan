@@ -35,7 +35,7 @@ describe('collaboration installable makers', () => {
     expect(validateInstallableArtifact({ ...artifact, payload: { ...artifact.payload, version: 333 } }).join()).toContain('暂不支持');
   });
   it('whitebox defaults to core content while accepting optional card styles',()=>{
-    const css='.sully-psyche-body{color:#345!important}.sully-chat-card[data-card-kind="world_card"] .sully-chat-card-surface{border-radius:12px}';
+    const css='.sully-psyche-body{color:#345!important}.sully-chat-card[data-card-kind="room_card"] .sully-chat-card-surface{border-radius:12px}';
     expect(validateInstallableArtifact({kind:'whitebox-css',title:'完整白框',payload:{css}})).toEqual([]);
     expect(COLLABORATION_MAKER_MAP['whitebox-css'].prompt).toContain('其他 App 卡片仅在用户明确点名时增加样式');
     expect(COLLABORATION_MAKER_MAP['whitebox-css'].prompt).toContain('.sully-psyche-body');

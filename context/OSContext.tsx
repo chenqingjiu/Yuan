@@ -74,9 +74,6 @@ import { runVRSession } from '../utils/vrWorld/runSession';
 import { allowsAutomaticVR } from '../utils/vrWorld/participation';
 import { logVRApiCall } from '../utils/vrWorld/vrApi';
 import { VR_DEFAULT_INTERVAL_MIN } from '../utils/vrWorld/constants';
-import { WorldScheduler, toTickEntries } from '../utils/worldHome/scheduler';
-import { runWorldEpisode, rerollWorldCharBeat } from '../utils/worldHome/engine';
-import { migrateWorldDaySegs } from '../utils/worldHome/prompts';
 import { extractSseStreamError, isChatCompletionUrl, isSseResponseText, safeFetchJson } from '../utils/safeApi';
 import { captureApiRequestOnce, getApiCallAmbientContext, recordApiCall, setApiCallAmbientContext, updateApiRequestCaptureUsage } from '../utils/apiCallLog';
 import { beginLocalGen, endLocalGen } from '../utils/localGenInterruption';
@@ -167,7 +164,6 @@ import { cleanupInstantPushLegacyData } from '../utils/instantPushLegacyCleanup'
 // 备份用：把存在 localStorage 的本机配置随导出一起带走（键名须与 importFullData 对齐）
 import { exportPostOfficeLocal } from '../utils/vrWorld/postOffice';
 import { exportSignalLocal } from '../utils/vrWorld/signal';
-import { exportWorldHomeLocal } from '../utils/worldHome/localBackup';
 import { exportLuckinLocal } from '../utils/luckinMcpClient';
 import { exportMcdLocal } from '../utils/mcdMcpClient';
 import { exportMcpLocal } from '../utils/mcpClient';
@@ -2885,78 +2881,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               .map(c => ({ charId: c.id, intervalMinutes: c.vrState?.intervalMinutes || VR_DEFAULT_INTERVAL_MIN }))
       );
 
-      // 「家园」演绎 —— 引擎跑在全局：用户不在家园界面（可能正在和别人私聊）时，
-      // 观测/离线 tick 触发的一轮链式演绎照样完成并注入 world_card。
-      const runWorld = async (worldId: string, trigger: 'observe' | 'tick') => {
-          if (!userProfileRef.current) return;
-          try {
-              const world = await DB.getWorld(worldId);
-              if (!world) return;
-              await runWorldEpisode({
-                  world,
-                  characters: charactersRef.current,
-                  apiConfig: apiConfigRef.current,
-                  userProfile: userProfileRef.current,
-                  groups: groupsRef.current,
-                  realtimeConfig: realtimeConfigRef.current,
-                  memoryPalaceConfig: memoryPalaceConfigRef.current,
-                  trigger,
-              });
-          } catch (e) {
-              console.error('[WorldHome] runWorld error', e);
-          }
-      };
-      WorldScheduler.onTrigger((worldId, trigger) => { void runWorld(worldId, trigger); });
-
-      // 单个角色重 roll（家园 WorldView 派发 world-reroll-request 事件，带 worldId/charId/direction）
-      const onRerollRequest = async (e: Event) => {
-          const d = (e as CustomEvent).detail || {};
-          if (!d.worldId || !d.charId || !userProfileRef.current) return;
-          try {
-              const world = await DB.getWorld(d.worldId);
-              if (!world) return;
-              const result = await rerollWorldCharBeat({
-                  world,
-                  characters: charactersRef.current,
-                  apiConfig: apiConfigRef.current,
-                  userProfile: userProfileRef.current,
-                  groups: groupsRef.current,
-                  realtimeConfig: realtimeConfigRef.current,
-                  memoryPalaceConfig: memoryPalaceConfigRef.current,
-                  trigger: 'observe',
-                  episodeId: d.episodeId,
-                  charId: d.charId,
-                  direction: d.direction,
-              });
-              if (result.ok) {
-                  setLastMsgTimestamp(Date.now());
-                  const char = charactersRef.current.find(c => c.id === d.charId);
-                  if (char) markAmsgStateDirty({ char, userProfile: userProfileRef.current, groups: groupsRef.current, realtimeConfig: realtimeConfigRef.current });
-                  addToast('重演已保存，剧情、私信、羁绊和伏笔已同步', 'success');
-              } else {
-                  addToast(result.reason === 'not-latest' ? '已有新的观测，请刷新后重演最新一段' : result.reason === 'archived' ? '这一段已结卷归档，不能单独重演' : '重演未保存，原记录已保留，请重试', 'error');
-              }
-          } catch (err) {
-              console.error('[WorldHome] reroll error', err);
-          }
-      };
-      window.addEventListener('world-reroll-request', onRerollRequest as EventListener);
-      // 调度表存 localStorage 不随备份迁移，按 IndexedDB 里的世界配置对账
-      void DB.getWorlds()
-          .then(async worlds => {
-              // 旧存档（一天三段制）→ 四段制（含凌晨）一次性迁移并写回
-              for (const w of worlds) {
-                  if (migrateWorldDaySegs(w)) await DB.saveWorld(w).catch(() => {});
-              }
-              WorldScheduler.reconcile(toTickEntries(worlds));
-          })
-          .catch(() => {});
-
       return () => {
           // Cleanup: detach scheduler listeners when OSContext unmounts (unlikely but safe)
           VRScheduler.onTrigger(() => {});
-          WorldScheduler.onTrigger(() => {});
-          window.removeEventListener('world-reroll-request', onRerollRequest as EventListener);
       };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDataLoaded]);
@@ -3009,7 +2936,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           }));
       };
 
-      // Push / 彼方 / 家园等 React 外入口完成全自动记忆双写后，只把增量搬回内存。
+      // Push / 彼方等 React 外入口完成全自动记忆双写后，只把增量搬回内存。
       // 再基于当前 state 保存一次，堵住后台 DB 写入和前台角色更新同时发生时的反向覆盖。
       const memoryAutoArchiveSyncHandler = (e: Event) => {
           const detail = ((e as CustomEvent).detail || {}) as MemoryAutoArchiveSyncDetail;
@@ -4472,7 +4399,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           const maxMalformedImageDiagnostics = 100;
 
           // Dedup table — same base64 payload reused across stores (角色头像在
-          // 多个 chat / handbook / room 里被嵌入) gets stored exactly once. Key
+          // 多个 chat / room 里被嵌入) gets stored exactly once. Key
           // is the base64 string itself, value is the assets/* path. For a
           // heavy user with 50 chats sharing a 200KB avatar this trims ~10MB.
           const assetDedupMap = new Map<string, string>();
@@ -4602,7 +4529,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               'bank_transactions', 'bank_data',
               'xhs_activities', 'xhs_owned_posts', 'xhs_stock',
               'scheduled_messages',
-              'handbook', 'trackers', 'tracker_entries', 'hotnews_snapshots',
+              'hotnews_snapshots',
               'memory_nodes', 'memory_vectors', 'memory_links', 'topic_boxes', 'anticipations', 'event_boxes',
               'room_plates', 'digest_reports',
               'daily_schedule', 'memory_batches',
@@ -4612,10 +4539,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               // 之前也漏在这份清单外，导出后这三类剧院数据全丢（导入端其实早已支持恢复）
               'vr_novels', 'vr_annotations', 'cc_custom_parts', 'vr_music', 'vr_guestbook', 'vr_letters', 'vr_settings',
               'vr_scripts', 'vr_plays', 'vr_presets',
-              // 家园（同世界观多角色大世界）——世界定义 + 演绎历史。导入端早已支持恢复
-              // （worldHomeLocal 本机配置也已随导出带走），但这两个 store 之前漏在清单外，
-              // 导致导出的备份不含家园数据。
-              'worlds', 'world_episodes',
               // 生活记录（生活记录独立 App：饮食/饮水/睡眠/生理期/药盒/锻炼/跟练动作本 + 设置；记账走 bank_transactions）
               // 导入端 importFullData 已支持恢复，这里必须同步登记，否则备份不含生活记录。
               'life_records', 'med_plans', 'life_record_settings', 'workout_routines'
@@ -4785,15 +4708,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
               // UI / 偏好
               scheduleAppTheme: (mode === 'text_only' || mode === 'full') ? (localStorage.getItem('schedule_app_theme') || undefined) : undefined,
-              handbookLifestreamDepth: (mode === 'text_only' || mode === 'full') ? (localStorage.getItem('handbook_lifestream_depth') || undefined) : undefined,
               groupchatContextLimit: (mode === 'text_only' || mode === 'full') ? (() => { const v = localStorage.getItem('groupchat_context_limit'); const n = v ? parseInt(v, 10) : NaN; return Number.isFinite(n) ? n : undefined; })() : undefined,
-              browserConfig: (mode === 'text_only' || mode === 'full') ? (() => {
-                  const braveKey = localStorage.getItem('browser_brave_key') || undefined;
-                  const useReal = localStorage.getItem('browser_use_real_search');
-                  const useRealSearch = useReal === null ? undefined : useReal === 'true';
-                  if (!braveKey && useRealSearch === undefined) return undefined;
-                  return { braveKey, useRealSearch };
-              })() : undefined,
               bm25Mode: (mode === 'text_only' || mode === 'full') ? (localStorage.getItem('bm25_mode') || undefined) : undefined,
               lastActiveCharId: (mode === 'text_only' || mode === 'full') ? (localStorage.getItem('os_last_active_char_id') || undefined) : undefined,
               storyTheaterAppearance: (mode === 'text_only' || mode === 'full') ? exportStoryTheaterAppearanceSetting() : undefined,
@@ -4811,10 +4726,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
               // 本机 localStorage 配置（导入端 importFullData 已支持恢复，之前导出漏发导致丢失）
               //  · 瑞幸 / 麦当劳 MCP 的点单 token + 启用状态（用户说的「那个码」）
-              //  · 邮局身份、家园全局 API + 文风收藏
+              //  · 邮局身份
               vrPostOffice: (mode === 'text_only' || mode === 'full') ? exportPostOfficeLocal() : undefined,
               vrSignal: (mode === 'text_only' || mode === 'full') ? exportSignalLocal() : undefined, // 信号坠落处：句子归属「你·角色」+ 反复用清单
-              worldHomeLocal: (mode === 'text_only' || mode === 'full') ? exportWorldHomeLocal() : undefined,
               luckinLocal: (mode === 'text_only' || mode === 'full') ? exportLuckinLocal() : undefined,
               mcdLocal: (mode === 'text_only' || mode === 'full') ? exportMcdLocal() : undefined,
               home3DLocal: (mode === 'text_only' || mode === 'full') ? exportHome3DLocal() : undefined,
@@ -4992,9 +4906,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               xhs_owned_posts: 'xhsOwnedPosts',
               xhs_stock: 'xhsStockImages',
               scheduled_messages: 'scheduledMessages',
-              handbook: 'handbooks',
-              trackers: 'trackers',
-              tracker_entries: 'trackerEntries',
               hotnews_snapshots: 'hotNewsSnapshots',
               memory_nodes: 'memoryNodes',
               memory_links: 'memoryLinks',
@@ -5015,8 +4926,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               vr_scripts: 'vrScripts',
               vr_plays: 'vrStagedPlays',
               vr_presets: 'vrPresets',
-              worlds: 'worlds',
-              world_episodes: 'worldEpisodes',
               life_records: 'lifeRecords',
               med_plans: 'medPlans',
               life_record_settings: 'lifeRecordSettings',
@@ -5759,12 +5668,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
           // Restore UI / 偏好
           if (typeof data.scheduleAppTheme === 'string') localStorage.setItem('schedule_app_theme', data.scheduleAppTheme);
-          if (typeof data.handbookLifestreamDepth === 'string') localStorage.setItem('handbook_lifestream_depth', data.handbookLifestreamDepth);
           if (typeof data.groupchatContextLimit === 'number') localStorage.setItem('groupchat_context_limit', String(data.groupchatContextLimit));
-          if (data.browserConfig && typeof data.browserConfig === 'object') {
-              if (typeof data.browserConfig.braveKey === 'string') localStorage.setItem('browser_brave_key', data.browserConfig.braveKey);
-              if (typeof data.browserConfig.useRealSearch === 'boolean') localStorage.setItem('browser_use_real_search', data.browserConfig.useRealSearch ? 'true' : 'false');
-          }
           if (typeof data.bm25Mode === 'string') localStorage.setItem('bm25_mode', data.bm25Mode);
           if (typeof data.lastActiveCharId === 'string') localStorage.setItem('os_last_active_char_id', data.lastActiveCharId);
           restoreStoryTheaterAppearanceSetting(data.storyTheaterAppearance);

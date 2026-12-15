@@ -2754,7 +2754,7 @@ const Settings: React.FC = () => {
 
       <div className={floating ? 'flex-1 overflow-y-auto overscroll-contain p-2' : 'flex-1 overflow-y-auto p-5 space-y-6 no-scrollbar pb-20'} {...(showSupport || amsgPage || showRealtimeModal ? { inert: '' } : {})} aria-hidden={Boolean(showSupport || amsgPage || showRealtimeModal) || undefined}>
 
-        {!floating && <NavigationBallSettings characters={characters} loadWorlds={() => DB.getWorlds()} />}
+        {!floating && <NavigationBallSettings characters={characters} />}
         {/* 外观救急入口统一放在设置顶部，无需进入已被错误 CSS 遮住的聊天或日记。 */}
         {(!entry || section === 'appearance') && <SettingsSection
             title="外观急救"

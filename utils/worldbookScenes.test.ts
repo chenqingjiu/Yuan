@@ -20,7 +20,7 @@ describe('世界书生效场景 · 令牌语义', () => {
     });
 
     it('分类令牌覆盖整个分类（含隐藏子场景），子场景令牌只管那一个', () => {
-        expect(isWorldbookSceneAllowed({ scenes: ['chat'] }, 'chat.qqBridge')).toBe(true);
+        expect(isWorldbookSceneAllowed({ scenes: ['chat'] }, 'chat.private')).toBe(true);
         expect(isWorldbookSceneAllowed({ scenes: ['chat'] }, 'offline.date')).toBe(false);
         expect(isWorldbookSceneAllowed({ scenes: ['apps.trpg'] }, 'apps.trpg')).toBe(true);
         expect(isWorldbookSceneAllowed({ scenes: ['apps.trpg'] }, 'apps.spark')).toBe(false);
@@ -72,21 +72,19 @@ describe('世界书生效场景 · 开关规整', () => {
 
     it('隐藏子场景合成末尾一行「其他」，一起开关', () => {
         const rows = getWorldbookSceneRows('apps');
-        expect(rows.at(-1)).toMatchObject({ label: '其他', sceneIds: ['apps.bank', 'apps.handbook'] });
+        expect(rows.at(-1)).toMatchObject({ label: '其他', sceneIds: ['apps.bank'] });
         expect(rows.flatMap(row => row.sceneIds)).not.toContain('apps.unknown');
-        expect(setWorldbookScene(['apps.trpg'], rows.at(-1)!.sceneIds, true)).toEqual(['apps.trpg', 'apps.bank', 'apps.handbook']);
+        expect(setWorldbookScene(['apps.trpg'], rows.at(-1)!.sceneIds, true)).toEqual(['apps.trpg', 'apps.bank']);
         expect(getWorldbookSceneRows('memory').some(row => row.label === '其他')).toBe(false);
     });
 
-    // 回归守卫：可见开关全开、「其他」没开时，分类不能显示成全开（实际 QQ 桥不生效）。
-    it('可见子场景全开但「其他」没开时显示部分开启、不收拢；分类全开才写分类令牌', () => {
+    it('可见子场景全开时分类收拢为全开；分类全开才写分类令牌', () => {
         let scenes = setWorldbookScene([], 'chat.private', true);
         scenes = setWorldbookScene(scenes, 'chat.collaboration', true);
-        expect(scenes).toEqual(['chat.private', 'chat.collaboration']);
-        expect(getWorldbookSceneCategoryState(scenes, 'chat')).toBe('some');
-        expect(getWorldbookSceneCategoryState(setWorldbookScene(scenes, 'chat.qqBridge', true), 'chat')).toBe('all');
+        expect(scenes).toEqual(['chat']);
+        expect(getWorldbookSceneCategoryState(scenes, 'chat')).toBe('all');
         expect(setWorldbookSceneCategory(scenes, 'chat', true)).toEqual(['chat']);
-        expect(setWorldbookScene(['chat'], 'chat.private', false)).toEqual(['chat.collaboration', 'chat.qqBridge']);
+        expect(setWorldbookScene(['chat'], 'chat.private', false)).toEqual(['chat.collaboration']);
     });
 
     it('分类全关去掉该分类全部令牌；所有分类都开时收成 undefined', () => {
@@ -105,7 +103,7 @@ describe('世界书生效场景 · 开关规整', () => {
         expect(getWorldbookSceneCategoryState(undefined, 'apps')).toBe('all');
         expect(getWorldbookSceneCategoryState([], 'apps')).toBe('none');
         expect(getWorldbookSceneCategoryState(['apps.trpg'], 'apps')).toBe('some');
-        expect(getWorldbookSceneCategoryState(['chat.qqBridge'], 'chat')).toBe('some');
+        expect(getWorldbookSceneCategoryState(['chat.collaboration'], 'chat')).toBe('some');
         expect(getWorldbookSceneCategoryState(['apps.storyTheater'], 'apps')).toBe('none');
     });
 });

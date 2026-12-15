@@ -17,7 +17,6 @@ import {
   House,
   DeviceMobileCamera,
   Fire,
-  Books,
   Question,
   GameController,
   Globe,
@@ -26,16 +25,12 @@ import {
   Compass,
   Camera,
   Sparkle,
-  GlobeSimple,
   MusicNotes,
   PhoneCall,
   Brain,
-  Notebook,
-  Plugs,
   Newspaper,
   Planet,
   Wrench,
-  HouseLine,
   Leaf,
   Feather,
   FilmSlate,
@@ -65,22 +60,17 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   XhsFreeRoam: ({ className }) => <Compass className={className} weight="regular" />,
   XhsStock: ({ className }) => <Camera className={className} weight="regular" />,
   SpecialMoments: ({ className }) => <Sparkle className={className} weight="regular" />,
-  Browser: ({ className }) => <GlobeSimple className={className} weight="regular" />,
   Songwriting: ({ className }) => <MusicNotes className={className} weight="regular" />,
   Music: ({ className }) => <MusicNotes className={className} weight="regular" />,
   Call: ({ className }) => <PhoneCall className={className} weight="regular" />,
   Companion: ({ className }) => <Compass className={className} weight="regular" />,
   WatchRoom: ({ className }) => <FilmSlate className={className} weight="regular" />,
   MemoryPalace: ({ className }) => <Brain className={className} weight="regular" />,
-  Handbook: ({ className }) => <Notebook className={className} weight="regular" />,
-  QQBridge: ({ className }) => <Plugs className={className} weight="regular" />,
   HotNews: ({ className }) => <Newspaper className={className} weight="regular" />,
   VRWorld: ({ className }) => <Planet className={className} weight="regular" />,
   CharCreatorDev: ({ className }) => <Wrench className={className} weight="regular" />,
-  WorldHome: ({ className }) => <HouseLine className={className} weight="regular" />,
   LifeRecord: ({ className }) => <Leaf className={className} weight="regular" />,
   Fanwai: ({ className }) => <Feather className={className} weight="regular" />,
-  Weread: ({ className }) => <Books className={className} weight="regular" />,
   GameHub: ({ className }) => <GameController className={className} weight="regular" />,
 };
 
@@ -93,17 +83,13 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.WatchRoom, name: '观影室', icon: 'FilmSlate', color: 'slate' },
   { id: AppID.GroupChat, name: '群聊', icon: 'GroupChat', color: 'violet' },
   { id: AppID.Room, name: '小小窝', icon: 'Room', color: 'rose' },
-  // 家园不再做独立桌面图标，改从「小小窝 · 像素家园」里进入（openApp(AppID.WorldHome) 仍可渲染）
-  // { id: AppID.WorldHome, name: '家园', icon: 'WorldHome', color: 'emerald' },
   { id: AppID.CheckPhone, name: '查手机', icon: 'CheckPhone', color: 'slate' },
   { id: AppID.FriendFeed, name: '哔哔', icon: 'FriendFeed', color: 'emerald' },
-  // { id: AppID.Browser, name: '浏览器', icon: 'Browser', color: 'blue' }, // Hidden
   { id: AppID.Date, name: '见面', icon: 'Date', color: 'pink' },
   { id: AppID.User, name: '档案', icon: 'User', color: 'blue' },
   { id: AppID.LifeRecord, name: '生活记录', icon: 'LifeRecord', color: 'emerald' },
   { id: AppID.Bank, name: '存钱罐', icon: 'Bank', color: 'lime' }, // Hidden
   { id: AppID.Journal, name: '交换日记', icon: 'Journal', color: 'amber' },
-  // { id: AppID.Handbook, name: '手账', icon: 'Handbook', color: 'fuchsia' }, // Hidden temporarily, pending update
   { id: AppID.Social, name: 'Spark', icon: 'Social', color: 'red' },
   { id: AppID.Game, name: 'TRPG', icon: 'Game', color: 'orange' },
   { id: AppID.GameHub, name: '游戏大厅', icon: 'GameHub', color: 'emerald' },
@@ -125,7 +111,6 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.Settings, name: '设置', icon: 'Settings', color: 'slate' },
   { id: AppID.SpecialMoments, name: '特别时光', icon: 'SpecialMoments', color: 'pink' },
   { id: AppID.Music, name: '音乐', icon: 'Music', color: 'rose' },
-  // { id: AppID.QQBridge, name: 'QQ 桥', icon: 'QQBridge', color: 'sky' }, // Hidden temporarily
 ];
 
 /** 只在开发模式显示的 App：桌面（apps/Launcher.tsx）在开发模式外隐藏它们。 */
@@ -155,12 +140,7 @@ export const LAUNCHER_WIDGET_ALLOWED_APPS: readonly string[] = INSTALLED_APPS
   .filter(app => !DEV_ONLY_APP_IDS.has(app.id))
   .map(app => app.id);
 
-// 桌面上没有图标、但仍能从别处进去的 App。使用统计要靠这份补上中文名——
-// 只查 INSTALLED_APPS 的话这些 App 会被静默漏掉（比如「家园」是从小小窝进的）。
-export const HIDDEN_APP_NAMES: Partial<Record<AppID, string>> = {
-  [AppID.WorldHome]: '家园',
-  // 微信读书已从桌面隐藏（代码保留），补上中文名以免使用统计里显示成裸 id。
-  [AppID.Weread]: '微信读书',
-};
+// 桌面上没有图标、但仍能从别处进去的 App。使用统计要靠这份补上中文名。
+export const HIDDEN_APP_NAMES: Partial<Record<AppID, string>> = {};
 
 export const DOCK_APPS = [AppID.Chat, AppID.GroupChat, AppID.Social, AppID.Settings];

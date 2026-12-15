@@ -153,7 +153,6 @@ const AI_SELECTABLE_APPS: { id: string; name: string; hint: string }[] = [
     { id: AppID.Journal, name: '手账', hint: '用户的日程、打卡、碎碎念日记' },
     { id: AppID.MemoryPalace, name: '记忆宫殿', hint: '用户的记忆/心事记录' },
     { id: AppID.Schedule, name: '日程', hint: '用户的行程安排、和谁约了见面' },
-    { id: AppID.Browser, name: '浏览器', hint: '用户最近搜了什么东西（可能暴露心思）' },
     { id: AppID.Music, name: '音乐', hint: '用户最近听的歌（能反映心情）' },
     { id: AppID.Room, name: '房间', hint: '用户的虚拟房间布置' },
 ];

@@ -7,7 +7,6 @@ import { packageHas } from './iosPackage';
 export const NAVIGATION_SLOT_APPS = INSTALLED_APPS.filter(app => app.id !== AppID.CharCreatorDev);
 export const ROOM_SHORTCUT_MODES = [
   { id: 'room', name: '小小窝', detail: '角色的 2D 房间' },
-  { id: 'worldHome', name: '家园', detail: '进入共同生活的世界' },
   { id: 'home3D', name: '拜访 3D', detail: '进入角色的 3D 家园（测试版）' },
 ] as const;
 type Entry = { id: string; name: string; detail: string; parent?: string; target?: 'characters' | 'resources' };
@@ -39,9 +38,8 @@ export const hasShortcutChildren = (appId: AppID) => appId === AppID.Room || !!A
 export const getShortcutEntry = (appId: AppID, entryId?: string) => APP_SHORTCUT_ENTRIES[appId]?.find(entry => entry.id === entryId);
 export type NavigationShortcut = {
   appId: AppID;
-  roomTab?: 'room' | 'worldHome' | 'home3D';
+  roomTab?: 'room' | 'home3D';
   characterId?: string;
-  worldId?: string;
   entryId?: string;
   resourceId?: string;
   /** Display hint only; routing always uses the stable ID. */
@@ -62,13 +60,11 @@ export function normalizeNavigationShortcut(value: unknown): NavigationShortcut 
   if (entry) shortcut.entryId = entry.id;
   const mode = ROOM_SHORTCUT_MODES.find(item => item.id === raw.roomTab);
   if (raw.appId === AppID.Room && mode) shortcut.roomTab = mode.id;
-  if (raw.appId === AppID.Room && shortcut.roomTab === 'worldHome') {
-    if (validId(raw.worldId)) shortcut.worldId = raw.worldId;
-  } else if ((raw.appId === AppID.Room && shortcut.roomTab) || CHARACTER_SHORTCUT_APPS.includes(app.id) || entry?.target === 'characters' || (app.id === AppID.Character && !entry)) {
+  if ((raw.appId === AppID.Room && shortcut.roomTab) || CHARACTER_SHORTCUT_APPS.includes(app.id) || entry?.target === 'characters' || (app.id === AppID.Character && !entry)) {
     if (validId(raw.characterId)) shortcut.characterId = raw.characterId;
   }
   if ((RESOURCE_SHORTCUT_APPS.includes(app.id) || entry?.target === 'resources') && validId(raw.resourceId)) shortcut.resourceId = raw.resourceId;
-  if ((shortcut.characterId || shortcut.worldId || shortcut.resourceId) && typeof raw.targetName === 'string') shortcut.targetName = raw.targetName.trim().slice(0, 80);
+  if ((shortcut.characterId || shortcut.resourceId) && typeof raw.targetName === 'string') shortcut.targetName = raw.targetName.trim().slice(0, 80);
   return shortcut;
 }
 export function describeNavigationShortcut(shortcut: NavigationShortcut | null, characters: readonly ShortcutCharacter[] = []) {
@@ -77,7 +73,7 @@ export function describeNavigationShortcut(shortcut: NavigationShortcut | null, 
   const mode = ROOM_SHORTCUT_MODES.find(item => item.id === shortcut.roomTab);
   const entry = getShortcutEntry(shortcut.appId, shortcut.entryId);
   const target = shortcut.characterId ? characters.find(item => item.id === shortcut.characterId)?.name || shortcut.targetName || '指定角色'
-    : shortcut.worldId || shortcut.resourceId ? shortcut.targetName || '指定内容' : '';
+    : shortcut.resourceId ? shortcut.targetName || '指定内容' : '';
   const parent = getShortcutEntry(shortcut.appId, entry?.parent);
   return { name: target || mode?.name || entry?.name || app.name, detail: [app.name, parent?.name, mode?.name || entry?.name, target].filter(Boolean).filter((part, index, list) => index === 0 || part !== list[index - 1]).join(' › ') };
 }

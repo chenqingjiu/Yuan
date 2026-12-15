@@ -29,7 +29,6 @@ export type RecallEntryPoint =
     | 'emotion_eval'
     | 'proactive_chat'
     | 'vr_world'
-    | 'world_home'
     | 'chat_payload'
     | 'direct';
 

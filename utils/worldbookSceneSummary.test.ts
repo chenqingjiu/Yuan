@@ -10,7 +10,7 @@ describe('世界书生效场景 · 界面摘要', () => {
 
     it('只剩 App 自管或认不出的令牌算警示态；隐藏场景按「其他」计入', () => {
         expect(summarizeWorldbookScenes(['apps.storyTheater', 'future.x']).kind).toBe('none');
-        expect(summarizeWorldbookScenes(['chat.qqBridge'])).toEqual({ kind: 'some', text: '线上私聊·其他' });
+        expect(summarizeWorldbookScenes(['apps.bank'])).toEqual({ kind: 'some', text: '其他 App 玩法·其他' });
     });
 
     it('全选关后只开跑团，摘要直接写跑团', () => {

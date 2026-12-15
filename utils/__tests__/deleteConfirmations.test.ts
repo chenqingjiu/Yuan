@@ -39,15 +39,12 @@ vi.mock('../../components/settings/PushVapidSettingsModal', () => ({ PushVapidSe
 vi.mock('../../components/settings/ApiCallLogModal', () => ({ default: () => null }));
 vi.mock('../../utils/avatarModelBackup', () => ({ getAvatarModelBackupInventory: async () => ({ models: [], totalBytes: 0 }) }));
 vi.mock('../../utils/shareExport', () => ({ shareOrDownloadBlob: vi.fn() }));
-vi.mock('../../components/handbook/JournalCanvas', () => ({ default: () => null }));
 vi.mock('../../components/chat/EmojiExportDialog', () => ({ default: () => null }));
 vi.mock('../../components/chat/EmojiHealthDialog', () => ({ default: () => null }));
 vi.mock('../../components/chat/ChatCamera', () => ({ default: () => null }));
 
 import Settings from '../../apps/Settings';
-import HandbookDayView from '../../components/handbook/HandbookDayView';
 import ChatInputArea from '../../components/chat/ChatInputArea';
-import type { HandbookEntry, HandbookPage } from '../../types';
 
 let host: HTMLDivElement;
 let root: Root;
@@ -76,51 +73,6 @@ const topDialogButton = (scope: ParentNode, text: string) => {
 };
 
 describe('secondary confirmation regression guards', () => {
-    it('HandbookDayView keeps the page editor open when delete confirmation is cancelled and closes only after confirmed delete', async () => {
-        const page: HandbookPage = {
-            id: 'p1',
-            type: 'user_diary',
-            content: '今天去买了桂花拿铁',
-            paperStyle: 'cream',
-            createdAt: 1,
-        };
-        const entry: HandbookEntry = {
-            id: '2026-10-01',
-            date: '2026-10-01',
-            pages: [page],
-            layouts: [],
-            updatedAt: 1,
-        };
-        const onCancelEdit = vi.fn();
-        const onDeletePage = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-
-        await act(async () => {
-            root.render(React.createElement(HandbookDayView, {
-                date: '2026-10-01',
-                entry,
-                characters: [],
-                userName: '用户',
-                editingPageId: 'p1',
-                regenPageId: null,
-                onStartEdit: vi.fn(),
-                onSavePage: vi.fn(),
-                onCancelEdit,
-                onToggleExclude: vi.fn(),
-                onDeletePage,
-                onRegenerateLifestream: vi.fn(),
-            }));
-        });
-
-        await act(async () => findButton(host, '撕掉')!.click());
-        expect(onDeletePage).toHaveBeenCalledTimes(1);
-        expect(onCancelEdit).not.toHaveBeenCalled();
-        expect(findButton(host, '撕掉')).toBeTruthy();
-
-        await act(async () => findButton(host, '撕掉')!.click());
-        expect(onDeletePage).toHaveBeenCalledTimes(2);
-        expect(onCancelEdit).toHaveBeenCalledTimes(1);
-    });
-
     it('Settings asks for confirmation before overwriting data on local import or cloud restore', async () => {
         await act(async () => {
             root.render(React.createElement(Settings));

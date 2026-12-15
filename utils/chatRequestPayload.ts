@@ -61,7 +61,7 @@ export interface UserListeningContext {
 
 export interface BuildChatPayloadInput {
     signal?: AbortSignal;
-    /** 世界书生效场景，必填：私聊、QQ 桥、家园手机等调用方各自声明。 */
+    /** 世界书生效场景，必填：私聊、3D 家园等调用方各自声明。 */
     scene: WorldbookSceneId;
     /** A preview holds the receipt until its reply is accepted. */
     onRecallReceipt?: (ids: string[]) => void;
@@ -318,9 +318,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
                 ? { appId: 'collaboration', appName: '协同工作' }
                 : input.recallEntryPoint === 'vr_world'
                     ? { appId: 'vrworld', appName: '彼方' }
-                    : input.recallEntryPoint === 'world_home'
-                        ? { appId: 'worldhome', appName: '家园' }
-                        : { appId: 'chat', appName: '消息' };
+                    : { appId: 'chat', appName: '消息' };
         const prepared = await prepare('vision',()=>materializeVisionDescriptions(
             [...uniqueMessages.values()],
             input.visionApiConfig,

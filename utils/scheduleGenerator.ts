@@ -43,7 +43,7 @@ interface ApiConfig {
  */
 /**
  * 用私聊主链路的同一套消息语义化与清理规则，把聊天历史拍成日程 prompt：
- * - 家园 / 交换日记等卡片保留完整可读正文；
+ * - 交换日记等卡片保留完整可读正文；
  * - HTML 卡片只保留可见文字摘要；
  * - 双语历史只留原文侧；
  * - 图片丢掉 base64，只留占位文本。
@@ -318,7 +318,7 @@ async function buildDailyScheduleRequest(char: CharacterProfile, userProfile: Us
 
 /**
  * 把模型响应落成这一天的日程并写库，本机直连和云端代跑共用。
- * `char` 取落地这一刻的角色：家园位置按它当时的房间校验，已删掉的房间不会被写进日程。
+ * `char` 取落地这一刻的角色。
  * 返回 null = 这份不能用，原日程保留；写库出错照常抛出，由调用方决定重试还是算失败。
  */
 export async function landDailyScheduleResponse(
@@ -414,7 +414,7 @@ async function runDailyScheduleRequestLocally(
     }
 }
 
-/** 只在本机生成（家园设置页这类要当场拿到结果的入口用）。返回 null = 没生成成功，原日程保留。 */
+/** 只在本机生成。返回 null = 没生成成功，原日程保留。 */
 export async function generateDailyScheduleForChar(
     char: CharacterProfile,
     userProfile: UserProfile,

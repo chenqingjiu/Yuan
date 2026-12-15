@@ -49,19 +49,15 @@ import {
 } from './vrWorld/libraryAnnotations';
 import { ensureStoryTimelineRepair, invalidateStoryTimelineRepair } from './storyTheaterTimeline';
 
-import { orderWorldEpisodes } from './worldHome/episodeOrder';
-
-
-
 import {
     CharacterProfile, ChatTheme, Message, UserProfile,
     Task, Anniversary, DiaryEntry, RoomTodo, RoomNote, DailySchedule,
     GalleryImage, FullBackupData, GroupProfile, SocialPost, GameSession, Worldbook, Emoji, EmojiCategory,
     BankTransaction, SavingsGoal, BankFullState, DollhouseState, XhsStockImage, XhsActivityRecord, XhsOwnedPost, SongSheet,
-    HandbookEntry, Tracker, TrackerEntry, HotNewsSnapshot,
+    HotNewsSnapshot,
     LifeRecord, MedPlan, LifeRecordSettings, WorkoutRoutine, CharacterGroup,
     VRWorldNovel, VRLibraryCategory, VRNovelAnnotation, CustomCreatorPart, VRMusicRoomState, VRGuestbookState, VRScript, VRStagedPlay, VRLetter,
-    WorldProfile, WorldEpisode, StoryTheaterEntry, StoryTheaterPreset, StoryTheaterMask,
+    StoryTheaterEntry, StoryTheaterPreset, StoryTheaterMask,
     FanwaiStory, LetterRecord
 } from '../types';
 import { sanitizeMirrorList } from './mirrorSanitize';
@@ -75,7 +71,6 @@ import { exportAmsg2GlobalConfig, importAmsg2GlobalConfig } from './activeMsgSto
 import { exportUserLocationSettings, importUserLocationSettings } from './userLocationBackup';
 import { exportSubtitleSettings, importSubtitleSettings } from './chatTranslationStyle';
 import { validateUserLocationConfig } from './userLocationPrivacy';
-import { exportWorldHomeLocal, importWorldHomeLocal } from './worldHome/localBackup';
 import { exportDesktopSkinLocal, importDesktopSkinLocal } from './desktopSkinBackup';
 import { isMediaOnlyBackup, pendingBackupField, readBackupField } from './backupFormat';
 import { editLibrary, VR_LIBRARY_RECORD, type LibraryEdit } from './vrWorld/library';
@@ -169,9 +164,6 @@ const STORE_XHS_ACTIVITIES = 'xhs_activities';
 const STORE_XHS_OWNED_POSTS = 'xhs_owned_posts';
 const STORE_SONGS = 'songs';
 const STORE_DAILY_SCHEDULE = 'daily_schedule';
-const STORE_HANDBOOK = 'handbook'; // 跨角色聚合手账，每天一条 entry，id = 'YYYY-MM-DD'
-const STORE_TRACKERS = 'trackers';                // 手账打卡 tracker 定义
-const STORE_TRACKER_ENTRIES = 'tracker_entries';  // tracker 每日打卡数据
 const STORE_HOTNEWS = 'hotnews_snapshots';        // 分时段热点快照（全角色共享，key=日期#时段）
 const STORE_VR_NOVELS = 'vr_novels';              // 虚拟世界「彼方」全局小说库（所有角色共享原文）
 const STORE_VR_ANNOTATIONS = 'vr_annotations';    // 虚拟世界小说批注（per-segment per-char，可互相吐槽）
@@ -187,8 +179,6 @@ const STORE_COLLECTED_LETTERS = 'collected_letters';
 const STORE_VR_LETTERS = 'vr_letters';            // 邮局信件（本地存档 + 待寄出/待回复队列）
 const STORE_VR_SETTINGS = 'vr_settings';          // 彼方设置单例：独立 API（id='api'）+ 调用记录（id='apilog'）
 const STORE_API_CALL_LOG = 'api_call_log';        // 全局 API 调用记录单例（id='log'，保留近 5 天）
-const STORE_WORLDS = 'worlds';                    // 家园·世界定义（成员/NPC/居住/关系/模式）
-const STORE_WORLD_EPISODES = 'world_episodes';    // 家园·演绎历史（每轮一条，index worldId）
 const STORE_LIFE_RECORDS = 'life_records';        // 生活记录：饮食/饮水/睡眠/生理期/药盒打卡/锻炼（记账走 bank_transactions）
 const STORE_MED_PLANS = 'med_plans';              // 药盒计划（每天几点吃什么药）
 const STORE_LIFE_SETTINGS = 'life_record_settings'; // 生活记录设置单例（id='main'：周期长度/关注营养指标等）
@@ -539,13 +529,6 @@ function makeSpaceOpener(DB_NAME: string) {
       createStore(STORE_VR_SETTINGS, { keyPath: 'id' });
       createStore(STORE_API_CALL_LOG, { keyPath: 'id' });
 
-      // v63: 家园（同世界观多角色大世界）
-      createStore(STORE_WORLDS, { keyPath: 'id' });
-      if (!db.objectStoreNames.contains(STORE_WORLD_EPISODES)) {
-          const weStore = db.createObjectStore(STORE_WORLD_EPISODES, { keyPath: 'id' });
-          weStore.createIndex('worldId', 'worldId', { unique: false });
-      }
-
       createStore(STORE_BANK_TX, { keyPath: 'id' });
       createStore(STORE_BANK_DATA, { keyPath: 'id' });
       createStore(STORE_XHS_STOCK, { keyPath: 'id' });
@@ -564,14 +547,6 @@ function makeSpaceOpener(DB_NAME: string) {
       createStore(STORE_COLLECTED_LETTERS, { keyPath: 'id' });
       createStore(STORE_SONGS, { keyPath: 'id' });
       createStore(STORE_DAILY_SCHEDULE, { keyPath: 'id' });
-      createStore(STORE_HANDBOOK, { keyPath: 'id' });
-
-      createStore(STORE_TRACKERS, { keyPath: 'id' });
-      if (!db.objectStoreNames.contains(STORE_TRACKER_ENTRIES)) {
-          const teStore = db.createObjectStore(STORE_TRACKER_ENTRIES, { keyPath: 'id' });
-          teStore.createIndex('trackerId', 'trackerId', { unique: false });
-          teStore.createIndex('date', 'date', { unique: false });
-      }
 
       // v65: 生活记录（档案 App）
       if (!db.objectStoreNames.contains(STORE_LIFE_RECORDS)) {
@@ -740,27 +715,6 @@ export function openSpaceDB(id: string): Promise<IDBDatabase> {
  return opener.open();
 }
 export const openDB = () => { assertUserSpaceAvailable(SESSION_SPACE_ID); return openSpaceDB(SESSION_SPACE_ID); };
-
-/**
- * 家园关系条读时迁移：早期格式是无序对 {aId,bId}（双方共用一个数值），
- * 现为有向 {fromId,toId}（你对ta ≠ ta对你）。旧边拆成两条对称有向边，数值/关系名照抄，
- * 之后各自的演绎会让两边自然分化。
- */
-const normalizeWorldRelationships = (world: WorldProfile): WorldProfile => {
-    const rels = world.relationships || [];
-    if (!rels.some((r: any) => r.aId !== undefined)) return world;
-    const out: WorldProfile['relationships'] = [];
-    const has = (fromId: string, toId: string) => out.some(r => r.fromId === fromId && r.toId === toId);
-    for (const r of rels as any[]) {
-        if (r.aId !== undefined && r.bId !== undefined) {
-            if (!has(r.aId, r.bId)) out.push({ fromId: r.aId, toId: r.bId, label: r.label, value: r.value ?? 50 });
-            if (!has(r.bId, r.aId)) out.push({ fromId: r.bId, toId: r.aId, label: r.label, value: r.value ?? 50 });
-        } else if (r.fromId !== undefined && r.toId !== undefined && !has(r.fromId, r.toId)) {
-            out.push(r);
-        }
-    }
-    return { ...world, relationships: out };
-};
 
 const seededSafetySpaces = new Set<string>();
 function queueIdleSafetySeed(db: IDBDatabase, spaceId: string, characters: readonly CharacterProfile[]) {
@@ -2990,105 +2944,6 @@ export const DB = {
       });
   },
 
-  // ─── Handbook (手账) ───
-  getHandbook: async (date: string): Promise<HandbookEntry | null> => {
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-          if (!db.objectStoreNames.contains(STORE_HANDBOOK)) { resolve(null); return; }
-          const transaction = db.transaction(STORE_HANDBOOK, 'readonly');
-          const store = transaction.objectStore(STORE_HANDBOOK);
-          const req = store.get(date);
-          req.onsuccess = () => resolve(req.result || null);
-          req.onerror = () => reject(req.error);
-      });
-  },
-
-  getAllHandbooks: async (): Promise<HandbookEntry[]> => {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(STORE_HANDBOOK)) return [];
-      return new Promise((resolve, reject) => {
-          const transaction = db.transaction(STORE_HANDBOOK, 'readonly');
-          const store = transaction.objectStore(STORE_HANDBOOK);
-          const req = store.getAll();
-          req.onsuccess = () => resolve(req.result || []);
-          req.onerror = () => reject(req.error);
-      });
-  },
-
-  saveHandbook: async (entry: HandbookEntry): Promise<void> => {
-      const db = await openDB();
-      const transaction = db.transaction(STORE_HANDBOOK, 'readwrite');
-      transaction.objectStore(STORE_HANDBOOK).put(entry);
-  },
-
-  deleteHandbook: async (date: string): Promise<void> => {
-      const db = await openDB();
-      const transaction = db.transaction(STORE_HANDBOOK, 'readwrite');
-      transaction.objectStore(STORE_HANDBOOK).delete(date);
-  },
-
-  // ─── Trackers (手账打卡引擎) ───
-  getAllTrackers: async (): Promise<Tracker[]> => {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(STORE_TRACKERS)) return [];
-      return new Promise((resolve, reject) => {
-          const tx = db.transaction(STORE_TRACKERS, 'readonly');
-          const req = tx.objectStore(STORE_TRACKERS).getAll();
-          req.onsuccess = () => resolve(req.result || []);
-          req.onerror = () => reject(req.error);
-      });
-  },
-
-  saveTracker: async (tracker: Tracker): Promise<void> => {
-      const db = await openDB();
-      const tx = db.transaction(STORE_TRACKERS, 'readwrite');
-      tx.objectStore(STORE_TRACKERS).put(tracker);
-  },
-
-  deleteTracker: async (id: string): Promise<void> => {
-      const db = await openDB();
-      // 同时删掉该 tracker 的所有 entries
-      const tx = db.transaction([STORE_TRACKERS, STORE_TRACKER_ENTRIES], 'readwrite');
-      tx.objectStore(STORE_TRACKERS).delete(id);
-      const teStore = tx.objectStore(STORE_TRACKER_ENTRIES);
-      const idx = teStore.index('trackerId');
-      const req = idx.openCursor(IDBKeyRange.only(id));
-      req.onsuccess = () => {
-          const cursor = req.result;
-          if (cursor) { cursor.delete(); cursor.continue(); }
-      };
-  },
-
-  getTrackerEntriesByTracker: async (trackerId: string): Promise<TrackerEntry[]> => {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(STORE_TRACKER_ENTRIES)) return [];
-      return new Promise((resolve, reject) => {
-          const tx = db.transaction(STORE_TRACKER_ENTRIES, 'readonly');
-          const idx = tx.objectStore(STORE_TRACKER_ENTRIES).index('trackerId');
-          const req = idx.getAll(IDBKeyRange.only(trackerId));
-          req.onsuccess = () => resolve(req.result || []);
-          req.onerror = () => reject(req.error);
-      });
-  },
-
-  getTrackerEntry: async (trackerId: string, date: string): Promise<TrackerEntry | null> => {
-      // 复合查询:用 tracker 索引,客户端再过滤 date(简单且足够快)
-      const all = await DB.getTrackerEntriesByTracker(trackerId);
-      return all.find(e => e.date === date) || null;
-  },
-
-  saveTrackerEntry: async (entry: TrackerEntry): Promise<void> => {
-      const db = await openDB();
-      const tx = db.transaction(STORE_TRACKER_ENTRIES, 'readwrite');
-      tx.objectStore(STORE_TRACKER_ENTRIES).put(entry);
-  },
-
-  deleteTrackerEntry: async (id: string): Promise<void> => {
-      const db = await openDB();
-      const tx = db.transaction(STORE_TRACKER_ENTRIES, 'readwrite');
-      tx.objectStore(STORE_TRACKER_ENTRIES).delete(id);
-  },
-
   // ─── 生活记录（档案 App：生理期 / 药盒 / 锻炼；记账走 bank_transactions） ───
   getAllLifeRecords: async (): Promise<LifeRecord[]> => {
       const db = await openDB();
@@ -3959,146 +3814,6 @@ export const DB = {
       transaction.objectStore(STORE_VR_LETTERS).delete(id);
   },
 
-  // --- 家园（世界定义 + 演绎历史）---
-  getWorlds: async (): Promise<WorldProfile[]> => {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(STORE_WORLDS)) return [];
-      return new Promise((resolve, reject) => {
-          const request = db.transaction(STORE_WORLDS, 'readonly').objectStore(STORE_WORLDS).getAll();
-          request.onsuccess = () => resolve((request.result || []).map(normalizeWorldRelationships).sort((a: WorldProfile, b: WorldProfile) => b.updatedAt - a.updatedAt));
-          request.onerror = () => reject(request.error);
-      });
-  },
-
-  getWorld: async (id: string): Promise<WorldProfile | null> => {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(STORE_WORLDS)) return null;
-      return new Promise((resolve, reject) => {
-          const request = db.transaction(STORE_WORLDS, 'readonly').objectStore(STORE_WORLDS).get(id);
-          request.onsuccess = () => resolve(request.result ? normalizeWorldRelationships(request.result) : null);
-          request.onerror = () => reject(request.error);
-      });
-  },
-
-  saveWorld: async (world: WorldProfile): Promise<void> => {
-      const db = await openDB();
-      const tx = db.transaction(STORE_WORLDS, 'readwrite');
-      tx.objectStore(STORE_WORLDS).put(world);
-      return new Promise((resolve, reject) => {
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-      });
-  },
-
-  /** Apply UI changes against the latest persisted world without rolling back engine progress. */
-  updateWorld: async (id: string, patch: Partial<WorldProfile> | ((current: WorldProfile) => Partial<WorldProfile>)): Promise<void> => {
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-          const tx = db.transaction(STORE_WORLDS, 'readwrite');
-          const store = tx.objectStore(STORE_WORLDS);
-          const request = store.get(id);
-          request.onsuccess = () => {
-              if (!request.result) return;
-              const current = request.result as WorldProfile;
-              store.put({ ...current, ...(typeof patch === 'function' ? patch(current) : patch), id });
-          };
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-          tx.onabort = () => reject(tx.error);
-      });
-  },
-
-  deleteWorld: async (id: string): Promise<void> => {
-      const db = await openDB();
-      // 连带删掉该世界的全部演绎历史
-      const tx = db.transaction([STORE_WORLDS, STORE_WORLD_EPISODES], 'readwrite');
-      tx.objectStore(STORE_WORLDS).delete(id);
-      const epStore = tx.objectStore(STORE_WORLD_EPISODES);
-      const cursorReq = epStore.index('worldId').openCursor(IDBKeyRange.only(id));
-      cursorReq.onsuccess = () => {
-          const cursor = cursorReq.result;
-          if (cursor) { cursor.delete(); cursor.continue(); }
-      };
-      return new Promise((resolve, reject) => {
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-      });
-  },
-
-  getWorldEpisodes: async (worldId: string, limit: number = 30): Promise<WorldEpisode[]> => {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(STORE_WORLD_EPISODES)) return [];
-      return new Promise((resolve, reject) => {
-          const index = db.transaction(STORE_WORLD_EPISODES, 'readonly').objectStore(STORE_WORLD_EPISODES).index('worldId');
-          const request = index.getAll(IDBKeyRange.only(worldId));
-          request.onsuccess = () => {
-              const all = orderWorldEpisodes(request.result || []);
-              resolve(all.slice(0, limit));
-          };
-          request.onerror = () => reject(request.error);
-      });
-  },
-
-  /** 重演的正文与副作用同事务提交；请求期间的世界编辑不被旧快照覆盖。 */
-  replaceWorldBeat: async (
-      world: WorldProfile, episode: WorldEpisode, charId: string,
-      card: { content: string; metadata: Message['metadata']; insertIfMissing: boolean },
-      expectedWorld: WorldProfile, expectedEpisode: WorldEpisode,
-  ): Promise<void> => {
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-          const tx = db.transaction([STORE_WORLDS, STORE_WORLD_EPISODES, STORE_MESSAGES], 'readwrite');
-          const worlds = tx.objectStore(STORE_WORLDS);
-          const episodes = tx.objectStore(STORE_WORLD_EPISODES);
-          const messages = tx.objectStore(STORE_MESSAGES);
-          let failure: Error | undefined;
-          const abort = () => { failure = new Error('重演期间家园记录已变化，请重新重演'); tx.abort(); };
-          const request = worlds.get(world.id);
-          request.onsuccess = () => {
-              const current = request.result as WorldProfile | undefined;
-              const fields = ['storyClock', 'threads', 'seeds', 'relationships', 'feedReactions'] as const;
-              if (!current || fields.some(key => JSON.stringify(current[key]) !== JSON.stringify(expectedWorld[key]))) { abort(); return; }
-              worlds.put({ ...current, threads: world.threads, seeds: world.seeds, relationships: world.relationships, feedReactions: world.feedReactions, updatedAt: Date.now() });
-          };
-          const epRequest = episodes.get(episode.id);
-          epRequest.onsuccess = () => {
-              if (!epRequest.result || JSON.stringify(epRequest.result.beats) !== JSON.stringify(expectedEpisode.beats)) { abort(); return; }
-              const { observationNumber: _display, ...stored } = episode;
-              episodes.put(stored);
-          };
-          let found = false;
-          const cursorRequest = messages.index('charId').openCursor(IDBKeyRange.only(charId));
-          cursorRequest.onsuccess = () => {
-              const cursor = cursorRequest.result;
-              if (cursor) {
-                  const message = cursor.value as Message;
-                  const meta = message.metadata as any;
-                  if (message.type === 'world_card' && meta?.worldId === world.id && meta.round === episode.round && meta.storyTime === episode.storyTime) {
-                      found = true;
-                      cursor.update({ ...message, content: card.content, metadata: card.metadata });
-                  }
-                  cursor.continue();
-              } else if (!found && card.insertIfMissing) {
-                  messages.add({ charId, role: 'assistant', type: 'world_card', content: card.content, metadata: card.metadata, timestamp: Date.now() });
-              }
-          };
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(failure || tx.error);
-          tx.onabort = () => reject(failure || tx.error || new Error('重演保存失败'));
-      });
-  },
-
-  saveWorldEpisode: async (episode: WorldEpisode): Promise<void> => {
-      const db = await openDB();
-      const tx = db.transaction(STORE_WORLD_EPISODES, 'readwrite');
-      const { observationNumber: _displayOnly, ...stored } = episode;
-      tx.objectStore(STORE_WORLD_EPISODES).put(stored);
-      return new Promise((resolve, reject) => {
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-      });
-  },
-
   // --- 彼方独立 API + 调用记录（vr_settings 单例 store）---
   getVRApiConfig: async (): Promise<any | null> => {
       const db = await openDB();
@@ -4508,7 +4223,7 @@ export const DB = {
           });
       };
 
-      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, scheduledMessages, handbooks, trackers, trackerEntries, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, worlds, worldEpisodes, lifeRecords, medPlans, lifeRecordSettings, workoutRoutines] = await Promise.all([
+      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, scheduledMessages, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, lifeRecords, medPlans, lifeRecordSettings, workoutRoutines] = await Promise.all([
           getAllFromStore(STORE_CHARACTERS),
           getAllFromStore(STORE_CHAR_GROUPS),
           getAllFromStore(STORE_MESSAGES),
@@ -4538,9 +4253,6 @@ export const DB = {
           getAllFromStore(STORE_XHS_STOCK),
           getAllFromStore(STORE_SONGS),
           getAllFromStore(STORE_SCHEDULED),
-          getAllFromStore(STORE_HANDBOOK),
-          getAllFromStore(STORE_TRACKERS),
-          getAllFromStore(STORE_TRACKER_ENTRIES),
           getAllFromStore(STORE_HOTNEWS),
           getAllFromStore(STORE_VR_NOVELS),
           getAllFromStore(STORE_VR_ANNOTATIONS),
@@ -4552,8 +4264,6 @@ export const DB = {
           getAllFromStore(STORE_VR_PRESETS),
           getAllFromStore(STORE_VR_LETTERS),
           getAllFromStore(STORE_VR_SETTINGS),
-          getAllFromStore(STORE_WORLDS),
-          getAllFromStore(STORE_WORLD_EPISODES),
           getAllFromStore(STORE_LIFE_RECORDS),
           getAllFromStore(STORE_MED_PLANS),
           getAllFromStore(STORE_LIFE_SETTINGS),
@@ -4578,9 +4288,6 @@ export const DB = {
           xhsStockImages,
           songs,
           scheduledMessages,
-          handbooks,
-          trackers,
-          trackerEntries,
           lifeRecords,
           medPlans,
           lifeRecordSettings,
@@ -4598,9 +4305,6 @@ export const DB = {
           vrSettings,
           vrPostOffice: exportPostOfficeLocal(), // 邮局本机配置（身份/后端地址，存 localStorage）
           vrSignal: exportSignalLocal(),         // 信号坠落处本机记录（句子归属「你·角色」+ 反复用清单，存 localStorage）
-          worlds,
-          worldEpisodes,
-          worldHomeLocal: exportWorldHomeLocal(), // 家园本机配置：全局 API + 文风收藏（存 localStorage）
           luckinLocal: exportLuckinLocal(),       // 瑞幸 token + 启用状态（存 localStorage）
           mcdLocal: exportMcdLocal(),             // 麦当劳 token + 启用状态（存 localStorage）
           home3DLocal: exportHome3DLocal(),
@@ -4646,16 +4350,12 @@ export const DB = {
           STORE_XHS_ACTIVITIES, STORE_XHS_OWNED_POSTS, STORE_XHS_STOCK,
           STORE_SCHEDULED,
           STORE_DAILY_SCHEDULE,
-          STORE_HANDBOOK,
-          STORE_TRACKERS,
-          STORE_TRACKER_ENTRIES,
           STORE_LIFE_RECORDS,
           STORE_MED_PLANS,
           STORE_LIFE_SETTINGS,
           STORE_WORKOUT_ROUTINES,
           STORE_HOTNEWS,
           STORE_VR_NOVELS, STORE_VR_ANNOTATIONS, STORE_CC_PARTS, STORE_VR_MUSIC, STORE_VR_GUESTBOOK, STORE_VR_SCRIPTS, STORE_VR_PLAYS, STORE_VR_PRESETS, STORE_VR_LETTERS, STORE_VR_SETTINGS,
-          STORE_WORLDS, STORE_WORLD_EPISODES,
           STORE_FANWAI_STORIES, STORE_COLLECTED_LETTERS,
           'memory_nodes', 'memory_vectors', 'memory_links', 'topic_boxes', 'anticipations', 'event_boxes',
           'room_plates', 'digest_reports',
@@ -4751,9 +4451,6 @@ export const DB = {
           data.digestReports !== undefined,
           data.memoryBatches !== undefined,
           data.dailySchedules !== undefined,
-          data.handbooks !== undefined,
-          data.trackers !== undefined,
-          data.trackerEntries !== undefined,
           data.lifeRecords !== undefined,
           data.medPlans !== undefined,
           data.lifeRecordSettings !== undefined,
@@ -4769,9 +4466,6 @@ export const DB = {
           data.vrPresets !== undefined,
           data.vrLetters !== undefined,
           (data as any).vrPostOffice !== undefined,
-          data.worlds !== undefined,
-          data.worldEpisodes !== undefined,
-          (data as any).worldHomeLocal !== undefined,
           data.home3DLocal !== undefined,
           (data as any).luckinLocal !== undefined,
           (data as any).mcdLocal !== undefined,
@@ -5205,18 +4899,6 @@ export const DB = {
           importSignalLocal((data as any).vrSignal);
           (data as any).vrSignal = undefined;
       }, 1);
-      await runSection('家园世界', data.worlds !== undefined, async () => {
-          await clearAndAdd(STORE_WORLDS, data.worlds, '家园世界', false);
-          data.worlds = undefined as any;
-      }, data.worlds?.length || 0);
-      await runSection('家园演绎历史', data.worldEpisodes !== undefined, async () => {
-          await clearAndAdd(STORE_WORLD_EPISODES, data.worldEpisodes, '家园演绎历史', false);
-          data.worldEpisodes = undefined as any;
-      }, data.worldEpisodes?.length || 0);
-      await runSection('家园本机配置', (data as any).worldHomeLocal !== undefined, async () => {
-          importWorldHomeLocal((data as any).worldHomeLocal); // 全局 API + 文风收藏
-          (data as any).worldHomeLocal = undefined;
-      }, 1);
       await runSection('瑞幸配置', (data as any).luckinLocal !== undefined, async () => {
           importLuckinLocal((data as any).luckinLocal); // token + 启用状态
           (data as any).luckinLocal = undefined;
@@ -5365,22 +5047,6 @@ export const DB = {
           await clearAndAdd(STORE_DAILY_SCHEDULE, data.dailySchedules, '每日程', false);
           data.dailySchedules = undefined as any;
       }, data.dailySchedules?.length || 0);
-
-      // 手账（跨角色聚合留痕本）
-      await runSection('手账', data.handbooks !== undefined, async () => {
-          await clearAndAdd(STORE_HANDBOOK, data.handbooks, '手账', false);
-          data.handbooks = undefined as any;
-      }, data.handbooks?.length || 0);
-
-      // 手账 Tracker（健康/生活打卡引擎）
-      await runSection('打卡项目', data.trackers !== undefined, async () => {
-          await clearAndAdd(STORE_TRACKERS, data.trackers, '打卡项目', false);
-          data.trackers = undefined as any;
-      }, data.trackers?.length || 0);
-      await runSection('打卡记录', data.trackerEntries !== undefined, async () => {
-          await clearAndAdd(STORE_TRACKER_ENTRIES, data.trackerEntries, '打卡记录', false);
-          data.trackerEntries = undefined as any;
-      }, data.trackerEntries?.length || 0);
 
       // 生活记录（档案 App：生理期/药盒/锻炼 + 药盒计划 + 设置）
       await runSection('生活记录', data.lifeRecords !== undefined, async () => {

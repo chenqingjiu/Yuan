@@ -209,7 +209,7 @@ export const resolveReducedGlassCardStyle = (contentColor = '#ffffff') => {
 /**
  * 根节点始终 100% 不透明铺满全屏的 App 名单。
  * 入场淡入动画完成后，外壳底层壁纸虚化层可安全隐藏，避免在不可见的底层保留全屏模糊纹理。
- * （依赖外壳壁纸透出的 MemoryPalace / QQBridge / Character 详情页 / ThemeMaker / Music 等不在此集合中。）
+ * （依赖外壳壁纸透出的 MemoryPalace / Character 详情页 / ThemeMaker / Music 等不在此集合中。）
  */
 const OPAQUE_FULLSCREEN_APPS: ReadonlySet<AppID> = new Set<AppID>([
     AppID.Settings,
@@ -227,14 +227,11 @@ const OPAQUE_FULLSCREEN_APPS: ReadonlySet<AppID> = new Set<AppID>([
     AppID.Bank,
     AppID.XhsStock,
     AppID.XhsFreeRoam,
-    AppID.Browser,
     AppID.Call,
     AppID.VoiceDesigner,
-    AppID.Handbook,
     AppID.HotNews,
     AppID.SpecialMoments,
     AppID.VRWorld,
-    AppID.WorldHome,
     AppID.CharCreatorDev,
 ]);
 

@@ -13,7 +13,7 @@ import { sanitizeForNotification, sanitizeIntoSegments } from './sanitize';
 import { BUILTIN_SULLY_ID } from './sullyIdentity';
 import { INSTALLED_APPS } from '../constants';
 import { appendHelpRecord, CONSULTATION_IDLE_MS, currentConsultation, loadHelpHistory, newConsultation, rememberConsultation, selectHelpDeskContext, type HelpRecord } from './sullyHelpHistory';
-import { askSullyHelpDesk, buildHelpDeskKnowledge, helpDeskCatalog, automaticScope, helpTopicLabel, isAvailableHelpScope } from './sullyHelpDesk';
+import { askSullyHelpDesk, buildHelpDeskKnowledge, helpDeskCatalog, automaticScope, helpTopicLabel } from './sullyHelpDesk';
 import { CHAT_INPUT_PREFERENCES_KEY } from './chatInputPreferences';
 import { MEMORY_PALACE_WATERLINE_PRESETS } from './memoryPalace/waterline';
 import { EVENT_BOX_COMPRESSION_THRESHOLD, EVENT_BOX_SEAL_THRESHOLD } from './memoryPalace/types';
@@ -100,22 +100,6 @@ it('can retrieve operations for each registered app and keep a short follow-up o
     expect(text).not.toContain('【音乐】');
     expect(lookup([{ role: 'user', content: '卡片没出来，指令原样显示' }])).toContain('【掉格式】');
     expect(lookup([{ role: 'user', content: '我想知道怎么放一首歌' }])).toContain('【音乐】');
-});
-
-it('keeps the saved Message topic and omits unreleased apps from selectable and readable material', () => {
-    const lookup = buildHelpDeskKnowledge([], []);
-    const chat = { category: 'app', topic: 'Message' } as const;
-    expect(isAvailableHelpScope(chat)).toBe(true);
-    expect(lookup([], chat)).toContain('当前咨询：Message（聊天）');
-    const allIds = helpDeskCatalog.flatMap(page => page.areas.map(area => area.id));
-    for (const topic of ['手账', 'QQ 桥', '模拟浏览器']) {
-        const scope = { category: 'app', topic } as const;
-        expect(isAvailableHelpScope(scope)).toBe(false);
-        const reading = lookup.prepare([{ role: 'user', content: topic + '在哪开？' }], scope);
-        expect(reading.prompt).toContain('当前咨询：自动找入口');
-        expect(reading.prompt).not.toMatch(/手账|QQ\s*桥|模拟浏览器|NapCat|Brave 真实搜索/i);
-        expect(reading.lookup(allIds.slice(-2)).prompt).not.toContain(topic);
-    }
 });
 
 it.each([

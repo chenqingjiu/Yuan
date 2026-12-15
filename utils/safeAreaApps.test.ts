@@ -11,10 +11,10 @@ const SELF_HANDLED: AppID[] = [
     AppID.Settings, AppID.Character, AppID.ThemeMaker, AppID.Appearance, AppID.Gallery,
     AppID.Date, AppID.User, AppID.Journal, AppID.Schedule, AppID.Room, AppID.CheckPhone,
     AppID.FAQ, AppID.Game, AppID.Worldbook, AppID.Bank,
-    AppID.XhsStock, AppID.XhsFreeRoam, AppID.Browser, AppID.Songwriting, AppID.Music,
+    AppID.XhsStock, AppID.XhsFreeRoam, AppID.Songwriting, AppID.Music,
     AppID.Call, AppID.VoiceDesigner, AppID.MemoryPalace,
-    AppID.Handbook, AppID.QQBridge, AppID.HotNews, AppID.WorldHome, AppID.CharCreatorDev,
-    AppID.SpecialMoments, AppID.FriendFeed, AppID.LifeRecord,
+    AppID.HotNews, AppID.CharCreatorDev,
+    AppID.SpecialMoments, AppID.FriendFeed, AppID.LifeRecord, AppID.Fanwai, AppID.WatchRoom,
 ];
 
 describe('shellHandlesSafeArea', () => {
@@ -34,11 +34,11 @@ describe('shellHandlesSafeArea', () => {
     // 下面这些文件里目前没有弹窗/浮层需要 --safe-top，所以整份文件都不该再出现；
     // 以后真有弹窗要用，把那个文件挪到按行断言，别直接删守卫。
     const CHROME_TOP_SOURCES = [
-        'SocialApp', 'XhsStockApp', 'XhsFreeRoamApp', 'BrowserApp', 'music/MusicUI', 'MusicApp',
+        'SocialApp', 'XhsStockApp', 'XhsFreeRoamApp', 'music/MusicUI', 'MusicApp',
         'SongwritingApp', 'WorldbookApp', 'GameApp', 'VoiceDesignerApp', 'PersonaSim', 'DateApp',
-        'CheckPhone', 'Gallery', 'HandbookApp', 'Settings', 'JournalApp',
-        'UserApp', 'CharCreatorDevApp', 'WorldHomeApp', 'BankApp', 'CallApp', 'HotNewsApp',
-        'MemoryPalaceApp', 'FAQApp', 'Character', 'ScheduleApp', 'QQBridge', 'Appearance',
+        'CheckPhone', 'Gallery', 'Settings', 'JournalApp',
+        'UserApp', 'CharCreatorDevApp', 'BankApp', 'CallApp', 'HotNewsApp',
+        'MemoryPalaceApp', 'FAQApp', 'Character', 'ScheduleApp', 'Appearance',
         'pixelHome/PixelHomeView', 'pixelHome/MemoryDiveMode',
     ];
     const readApp = (name: string) => readFileSync(path.resolve(__dirname, `../apps/${name}.tsx`), 'utf8');

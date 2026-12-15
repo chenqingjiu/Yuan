@@ -431,7 +431,7 @@ export async function evaluateEmotionBackground(
 }
 
 interface UseChatAIProps {
-    /** 世界书生效场景：私聊（含家园手机里打开的私聊）传 chat.private，QQ 桥传 chat.qqBridge。 */
+    /** 世界书生效场景：私聊传 chat.private。 */
     worldbookScene: WorldbookSceneId;
     homePhoneContext?: () => string;
     char: CharacterProfile | undefined;

@@ -280,7 +280,6 @@ describe('外壳底层壁纸虚化层与时钟状态更新守卫', () => {
     it('全屏不透明 App 入场稳定后允许隐藏外壳底层纹理，透底 App 与自定义白框 CSS 保留底层', () => {
         expect(canHideShellBackdropWhenSettled(AppID.Launcher)).toBe(false);
         expect(canHideShellBackdropWhenSettled(AppID.MemoryPalace)).toBe(false);
-        expect(canHideShellBackdropWhenSettled(AppID.QQBridge)).toBe(false);
         expect(canHideShellBackdropWhenSettled(AppID.Character)).toBe(false);
         expect(canHideShellBackdropWhenSettled(AppID.ThemeMaker)).toBe(false);
         expect(canHideShellBackdropWhenSettled(AppID.Music)).toBe(false);

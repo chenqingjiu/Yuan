@@ -46,7 +46,6 @@ describe('应用内锁的提示词注入', () => {
     });
 
     it.each<[string, PromptBuildOptions]>([
-        ['家园', { scene: 'apps.worldHome' }],
         ['彼方', { scene: 'apps.vrFreeRoam' }],
         ['替换了聊天规则的场景（3D 家园、协同、好友圈）', { scene: 'chat.private', appRules: '' }],
         ['主动消息模板', { forFirePack: true }],

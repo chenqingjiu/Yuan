@@ -266,7 +266,6 @@ describe('当前功能启用 · 不泄漏配置内容', () => {
         ]));
         localStorage.setItem('aetheros.luckin.mcpToken', POISON.token);
         localStorage.setItem('aetheros.mcd.mcpToken', POISON.token);
-        localStorage.setItem('qqBridge:wsUrl', POISON.url);
         expectNoLeak(collectFeatureFlags(poisonedSources()));
     });
 

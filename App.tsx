@@ -11,7 +11,6 @@ import CanaryDot from './components/CanaryDot';
 import DevDebugPanel from './components/DevDebugPanel';
 import Amsg2DebugPanel from './components/Amsg2DebugPanel';
 import VRBroadcast from './components/VRBroadcast';
-import WorldBroadcast from './components/WorldBroadcast';
 import ChatBroadcast from './components/ChatBroadcast';
 import InstantChatSendHelp from './components/chat/InstantChatSendHelp';
 import WebUpdateNotice from './components/WebUpdateNotice';
@@ -65,7 +64,6 @@ const App: React.FC = () => {
       <BuildBadge />
       <CanaryDot />
       <VRBroadcast />
-      <WorldBroadcast />
       <ChatBroadcast />
       <InstantChatSendHelp />
       {/* 救援模式安全警告：全局只挂这一处，自己进浏览器顶层盖住一切。 */}

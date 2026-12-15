@@ -117,13 +117,13 @@ HTML 卡片仍在独立 iframe 沙盒中；白框控制其外壳和排版，不�
 从 `.sully-chat-root` 定义配色，检查顶栏、输入栏、消息首尾/双方、心象折叠/展开、语音和转账各状态。不要依赖 Tailwind 类名或子元素序号。仅当用户明确需要 App 卡片样式时，使用对应类型的选择器；以下外壳变量也应限定在指定卡片上：
 
 ```css
-.sully-chat-card[data-card-kind="world_card"] {
+.sully-chat-card[data-card-kind="room_card"] {
   --sully-card-background: #fffaf2;
   --sully-card-border: 1px solid #e6d9c8;
   --sully-card-radius: 18px;
   --sully-card-shadow: 0 4px 14px #4e382012;
 }
-.sully-chat-card[data-card-kind="world_card"] .sully-chat-card-content {
+.sully-chat-card[data-card-kind="room_card"] .sully-chat-card-content {
   font-size: 13px;
   line-height: 1.7;
 }

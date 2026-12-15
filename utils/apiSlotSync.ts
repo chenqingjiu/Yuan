@@ -21,7 +21,6 @@ import { DB, openDB, openSpaceDB } from './db';
 import { isUserSpaceDeleting, listUserSpaces, SESSION_SPACE_ID } from './userSpaces';
 
 const CHECK_PHONE_LS_KEY = 'check_phone_api';
-const WORLD_HOME_LS_KEY = 'world_home_api';
 const FRIEND_FEED_ASSET_ID = 'friend_feed_api';
 
 export function isSlotActivelyBoundToPreset(
@@ -132,9 +131,6 @@ export async function collectPresetUsageSummary(
 
   const checkPhone = readJsonKey<DialogueApiConfig>(CHECK_PHONE_LS_KEY);
   if (isSlotActivelyBoundToPreset(checkPhone, presetId)) labels.push('查手机');
-
-  const worldHome = readJsonKey<DialogueApiConfig>(WORLD_HOME_LS_KEY);
-  if (isSlotActivelyBoundToPreset(worldHome, presetId)) labels.push('家园');
 
   // 当前空间 IndexedDB 中的独立 App 配置
   try {
@@ -293,7 +289,7 @@ export async function refreshPresetSnapshotsEverywhere(preset: ApiPreset): Promi
 }> {
   const nextSlot = slotFromPreset(preset);
 
-  for (const key of [CHECK_PHONE_LS_KEY, WORLD_HOME_LS_KEY]) {
+  for (const key of [CHECK_PHONE_LS_KEY]) {
     const stored = readJsonKey<DialogueApiConfig>(key);
     if (isSlotActivelyBoundToPreset(stored, preset.id)) {
       writeJsonKey(key, nextSlot);
@@ -354,7 +350,7 @@ export async function autoBindLegacyStorageSlotsOnce(presets: readonly ApiPreset
 }> {
   if (presets.length === 0) return { updatedCharacters: null };
 
-  for (const key of [CHECK_PHONE_LS_KEY, WORLD_HOME_LS_KEY]) {
+  for (const key of [CHECK_PHONE_LS_KEY]) {
     const stored = readJsonKey<DialogueApiConfig>(key);
     if (stored && !stored.presetId && !isBlankApiSlot(stored)) {
       const bound = autoBindUniquePreset(stored, presets, { credentialsOnly: true });

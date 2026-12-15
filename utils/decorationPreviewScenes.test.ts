@@ -11,7 +11,7 @@ describe('preset-specific previews',()=>{
  });
  it('offers the full fixture catalog in the composer, even for a standalone part',()=>{
   const ids=decorationPreviewScenes({parts:{psyche:{styleId:'echo'}}},'all').map(scene=>scene.id);
-  expect(ids).toEqual(expect.arrayContaining(['all','conversation','emoji','image','music_card','world_card','html_card','collaboration_file','transfer','voice','psyche']));
+  expect(ids).toEqual(expect.arrayContaining(['all','conversation','emoji','image','music_card','room_card','html_card','collaboration_file','transfer','voice','psyche']));
   expect(decorationPreviewScenes({parts:{}},'all').map(scene=>scene.id)).toEqual(ids);
  });
  it('shows only psyche states for standalone psyche',()=>{
@@ -31,6 +31,6 @@ describe('preset-specific previews',()=>{
   expect(scenes({css:'.sully-chat-card[data-card-kind="score_card"][data-card-variant="diary_card"]{color:red}'})).toEqual(['diary']);
  });
  it('ignores card names in comments and declaration strings',()=>{
-  expect(scenes({css:'/* [data-card-kind="music_card"] */ .sully-psyche-card{content:\'[data-card-kind="world_card"]\'}'})).toEqual(['psyche','psyche-open']);
+  expect(scenes({css:'/* [data-card-kind="music_card"] */ .sully-psyche-card{content:\'[data-card-kind="room_card"]\'}'})).toEqual(['psyche','psyche-open']);
  });
 });

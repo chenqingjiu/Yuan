@@ -249,7 +249,7 @@ describe('timelyByWorker —— 时效段交给 worker，前端这份不重复�
         });
         const anotherApp = await buildChatRequestPayload({
             ...energeticInput,
-            recallEntryPoint: 'world_home',
+            recallEntryPoint: 'vr_world',
         });
 
         expect(joinMessages(chatApp.fullMessages)).toContain('【此刻的交流节奏】');
@@ -277,7 +277,7 @@ describe('timelyByWorker —— 时效段交给 worker，前端这份不重复�
         };
 
         const chatApp = await buildChatRequestPayload({ ...depthInput, recallEntryPoint: 'chat_app' });
-        const anotherApp = await buildChatRequestPayload({ ...depthInput, recallEntryPoint: 'world_home' });
+        const anotherApp = await buildChatRequestPayload({ ...depthInput, recallEntryPoint: 'vr_world' });
 
         expect(joinMessages(chatApp.fullMessages)).toContain('【谈话参与底线】');
         expect(joinMessages(chatApp.fullMessages)).toContain('既关注对方此刻的感受，也关注事情本身发生了什么');

@@ -13,11 +13,10 @@
  *   - `sullyos_` 前缀          —— exportSystem 已有前缀扫描（含拾光角色一句话、
  *                                  查手机反查记录/权限/冷却等）
  *   - `check_phone_api`        —— 走 checkPhoneApi 访问器显式备份
- *   - `os_realtime_config`     —— 作为 realtimeConfig 备份（微信读书主配置在里面）
+ *   - `os_realtime_config`     —— 作为 realtimeConfig 备份
  *   - `os_fanwai_stories_v1`
  *     `os_collected_letters_v1` —— 只是 IndexedDB 丢写时的**本机镜像**，非权威源；
  *                                  随备份迁移反而可能用陈旧镜像覆盖新数据
- *   - `os_weread_profile`      —— 旧键，真值已在 os_realtime_config 内
  *   - `sully_music_api_cache_v1` —— 代码注释明写「不参与 backup/import-export」
  *
  * ⚠️ 两个前缀只差两个字母，务必分清（历史上整批键就是栽在这儿）：
@@ -320,12 +319,6 @@ export const LOCAL_STATE_ENTRIES: LocalStateEntry[] = [
         // 权威定义：components/os/CompanionHome.tsx:437
         key: 'sully-companion-wardrobe-discovery-v1',
         label: '陪伴桌面·衣橱功能发现标记',
-        content: false,
-    },
-    {
-        // 权威定义：components/weread/WereadReader.tsx:56
-        key: 'os_weread_night',
-        label: '微信读书·阅读夜间模式',
         content: false,
     },
     {

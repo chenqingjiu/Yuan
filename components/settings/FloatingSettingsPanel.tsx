@@ -64,7 +64,7 @@ export default function FloatingSettingsPanel({ entry, close, open }: {
   return <FloatingSettingsContext.Provider value={{ entry, open, close }}>
     <PanelBoundary key={entry} entry={entry} fallback={failure}><Suspense fallback={loading}>
       {entry === 'chat-presets' ? <QuickChatPresetPicker onDismiss={close} /> : <PanelFrame entry={entry}>
-        {entry === 'navigation' ? <NavigationBallSettings characters={characters} loadWorlds={async () => (await import('../../utils/db')).DB.getWorlds()} /> : <Settings />}
+        {entry === 'navigation' ? <NavigationBallSettings characters={characters} /> : <Settings />}
       </PanelFrame>}
       {isDataLoaded && <PanelReady entry={entry} />}
     </Suspense></PanelBoundary>

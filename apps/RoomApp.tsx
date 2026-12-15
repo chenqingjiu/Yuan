@@ -17,7 +17,6 @@ import { safeResponseJson, extractJson } from '../utils/safeApi';
 import { Door, Sparkle, Image, GearSix, Camera, MoonStars, ArrowUUpLeft, ArrowUUpRight, CopySimple, Images, Eye, EyeSlash } from '@phosphor-icons/react';
 import { FURNITURE_ICONS } from '../utils/furnitureIcons';
 const Home3DView = React.lazy(() => import('./room3d/Home3DSetupEntry'));
-import WorldHomeApp from './WorldHomeApp';
 import DreamTheater from './DreamTheater';
 import { useDreamSim, dreamSimStore } from '../utils/dreamSimStore';
 import { roomLaunch } from '../utils/roomLaunch';
@@ -45,7 +44,7 @@ const ROOM_CARD_TINTS = [
     'linear-gradient(180deg,rgba(132,96,176,.42),rgba(46,30,78,.6))',
     'linear-gradient(180deg,rgba(70,64,92,.46),rgba(24,22,40,.64))',
 ];
-/** 浅色（小小窝/家园分区）卡片柔色底——粉/薰衣草/浅蓝渐变。 */
+/** 浅色（小小窝分区）卡片柔色底——粉/薰衣草/浅蓝渐变。 */
 const ROOM_CARD_TINTS_LIGHT = [
     'linear-gradient(180deg,rgba(250,212,228,.85),rgba(242,228,246,.8))',
     'linear-gradient(180deg,rgba(232,228,248,.85),rgba(242,238,250,.8))',
@@ -340,11 +339,8 @@ const RoomApp: React.FC = () => {
         if (launchIntent?.charId) return 'room'; // 房间 / 梦境
         return 'select';
     });
-    // 小小窝里的三个独立分区：房间 / 3D 拜访 / 家园（家园是另一套体系，单独成区）
-    const [homeTab, setHomeTab] = useState<'room' | 'home3D' | 'worldHome'>(() => launchIntent?.tab || 'room');
-    // 家园「正式开始玩」（进世界/编辑）时全屏，隐去顶部三栏
-    const [worldHomeFull, setWorldHomeFull] = useState(false);
-    const [worldShortcut, setWorldShortcut] = useState<{ id?: string; sequence: number }>(() => ({ id: launchIntent?.worldId, sequence: 0 }));
+    // 小小窝里的两个独立分区：房间 / 3D 拜访
+    const [homeTab, setHomeTab] = useState<'room' | 'home3D'>(() => launchIntent?.tab === 'home3D' ? 'home3D' : 'room');
     // 选人页（拜访谁的房间）的分组筛选
     const [visitGroupId, setVisitGroupId] = useState<string>(GROUP_FILTER_ALL);
     // 编辑家具弹窗里「指定角色」多选的分组筛选（只影响显示哪些可选项，不动已勾选）
@@ -658,12 +654,7 @@ const RoomApp: React.FC = () => {
             if (!intent) return;
             launchedFromDesktopRef.current = true;
             const tab = intent.tab || 'room';
-            setHomeTab(tab); setShowDream(false); setWorldHomeFull(false);
-            if (tab === 'worldHome') {
-                setViewState('select');
-                setWorldShortcut(previous => isInitial ? previous : { id: intent.worldId, sequence: previous.sequence + 1 });
-                return;
-            }
+            setHomeTab(tab); setShowDream(false);
             const c = intent.charId ? characters.find(x => x.id === intent.charId) : null;
             if (!c) { setViewState('select'); return; }
             setActiveCharacterId(c.id);
@@ -1784,7 +1775,7 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
     }
     // SELECT SCREEN
     if (viewState === 'select') {
-        // 3D 拜访=深色，小小窝/家园=浅色（参考稿）
+        // 3D 拜访=深色，小小窝=浅色（参考稿）
         const dark = homeTab === 'home3D';
         const th = dark ? {
             pageBg: 'linear-gradient(180deg,#0c1024 0%,#141031 45%,#1a1330 100%)',
@@ -1824,8 +1815,8 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
                 {/* 星点氛围 */}
                 <div className="absolute inset-0 pointer-events-none opacity-70" style={{ backgroundImage: th.stars }} />
 
-                {/* 顶部：标题 + Tab（家园正式开始玩——进世界/编辑——时整块隐去，全屏沉浸） */}
-                <div className={`relative z-10 px-6 shrink-0 ${homeTab === 'worldHome' && worldHomeFull ? 'hidden' : ''}`} data-statusbar-tone={dark ? 'light' : undefined} style={{ paddingTop: 'max(3rem, var(--chrome-top))' }}>
+                {/* 顶部：标题 + Tab */}
+                <div className="relative z-10 px-6 shrink-0" data-statusbar-tone={dark ? 'light' : undefined} style={{ paddingTop: 'max(3rem, var(--chrome-top))' }}>
                     <button onClick={closeApp} className={`absolute left-4 p-2 rounded-full active:scale-90 transition-all ${th.back}`} style={{ top: 'max(3rem, var(--chrome-top))' }}>
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
                     </button>
@@ -1838,11 +1829,10 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
                         </div>
                     </div>
 
-                    {/* Tab 栏：三个分区都在这一页内切换，不跳走 */}
+                    {/* Tab 栏：两个分区都在这一页内切换，不跳走 */}
                     <div className="mt-5 rounded-2xl p-1.5 flex gap-1" style={{ background: th.tabWrapBg, border: `1px solid ${th.tabWrapBorder}`, boxShadow: 'inset 0 1px 0 rgba(255,255,255,.06)' }}>
                         {([
                             { id: 'room', label: '🏠 小小窝' },
-                            { id: 'worldHome', label: '🌍 家园' },
                             { id: 'home3D', label: '拜访（测试版）3D' },
                         ] as const).map(tab => {
                             const active = homeTab === tab.id;
@@ -1859,14 +1849,7 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
                     </div>
                 </div>
 
-                {homeTab === 'worldHome' ? (
-                    /* 家园分区：直接内嵌大世界本体，保持顶部三栏（不再跳走/不再多一层封面） */
-                    <div className={`relative z-10 flex-1 min-h-0 overflow-hidden ${worldHomeFull ? '' : 'mt-3'}`}>
-                        <WorldHomeApp key={worldShortcut.sequence} embedded launchWorldId={worldShortcut.id}
-                            onLaunchConsumed={() => setWorldShortcut(previous => ({ ...previous, id: undefined }))} onFullscreen={setWorldHomeFull} />
-                    </div>
-                ) : (
-                    <>
+                <>
                         {/* 描述 */}
                         <p className={`relative z-10 text-center text-[11px] mt-4 px-8 leading-relaxed ${th.desc}`}>
                             {homeTab === 'home3D' ? '走进 TA 的 3D 家园，布置小屋、使用家具，也可以邀请你和其他角色一起玩。' : '走进谁的房间，看看 TA 此刻在做什么、翻翻屋里的小物件。'}
@@ -1928,8 +1911,7 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
                         >
                             <span>EXPLORE</span><span className={th.dot}>◆</span><span>CONNECT</span><span className={th.dot}>◆</span><span>DISCOVER</span>
                         </div>
-                    </>
-                )}
+                </>
             </div>
         );
     }

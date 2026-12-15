@@ -33,7 +33,6 @@ export const WORLDBOOK_SCENE_CATEGORIES = [
         id: 'chat', label: '线上私聊', subs: [
             { id: 'chat.private', label: '私聊' },
             { id: 'chat.collaboration', label: '协同工作' },
-            { id: 'chat.qqBridge', label: 'QQ 桥', hidden: true },
         ],
     },
     {
@@ -78,14 +77,12 @@ export const WORLDBOOK_SCENE_CATEGORIES = [
             { id: 'apps.vrFreeRoam', label: '彼方·自由活动' },
             { id: 'apps.vrTheater', label: '彼方·剧院' },
             { id: 'apps.vrChipNote', label: '彼方·芯片随笔' },
-            { id: 'apps.worldHome', label: '家园' },
             { id: 'apps.memoryDive', label: '记忆潜行' },
             { id: 'apps.like520', label: '特别时光·520' },
             { id: 'apps.qixi', label: '特别时光·七夕' },
             { id: 'apps.valentine', label: '特别时光·情人节' },
             { id: 'apps.whiteDay', label: '特别时光·白色情人节' },
             { id: 'apps.bank', label: '存钱罐', hidden: true },
-            { id: 'apps.handbook', label: '手账', hidden: true },
         ],
     },
     {

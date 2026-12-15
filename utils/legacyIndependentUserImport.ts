@@ -28,11 +28,11 @@ const tableFields: Partial<Record<keyof FullBackupData, string>> = {
     bankTransactions: 'bank_transactions', xhsActivities: 'xhs_activities', xhsOwnedPosts: 'xhs_owned_posts', xhsStockImages: 'xhs_stock',
     memoryNodes: 'memory_nodes', memoryVectors: 'memory_vectors', memoryLinks: 'memory_links', topicBoxes: 'topic_boxes',
     anticipations: 'anticipations', eventBoxes: 'event_boxes', roomPlates: 'room_plates', digestReports: 'digest_reports', memoryBatches: 'memory_batches',
-    dailySchedules: 'daily_schedule', handbooks: 'handbook', trackers: 'trackers', trackerEntries: 'tracker_entries',
+    dailySchedules: 'daily_schedule',
     lifeRecords: 'life_records', medPlans: 'med_plans', lifeRecordSettings: 'life_record_settings', workoutRoutines: 'workout_routines', hotNewsSnapshots: 'hotnews_snapshots',
     vrNovels: 'vr_novels', vrAnnotations: 'vr_annotations', customCreatorParts: 'cc_custom_parts', vrScripts: 'vr_scripts',
     vrStagedPlays: 'vr_plays', vrPresets: 'vr_presets', vrLetters: 'vr_letters', vrSettings: 'vr_settings',
-    worlds: 'worlds', worldEpisodes: 'world_episodes', pixelHomeAssets: 'pixel_home_assets', pixelHomeLayouts: 'pixel_home_layouts',
+    pixelHomeAssets: 'pixel_home_assets', pixelHomeLayouts: 'pixel_home_layouts',
     collaborationSessions: 'collab_sessions', collaborationMessages: 'collab_messages', collaborationCategories: 'collab_categories',
 };
 
@@ -150,13 +150,13 @@ export async function importLegacyAsIndependentUser(data: FullBackupData, zip: a
     const put = (key: string, value: unknown, json = false) => {
         if (value !== undefined && canMigrateLocalKey(key)) local[key] = json ? JSON.stringify(value) : String(value);
     };
-    for (const field of ['vrPostOffice', 'vrSignal', 'worldHomeLocal', 'home3DLocal', 'desktopSkinLocal', 'memoryPalaceFlags', 'eventNotifFlags'] as const) {
+    for (const field of ['vrPostOffice', 'vrSignal', 'home3DLocal', 'desktopSkinLocal', 'memoryPalaceFlags', 'eventNotifFlags'] as const) {
         for (const [key, value] of Object.entries(data[field] || {})) if (typeof value === 'string') put(key, value);
     }
     for (const [key, value] of validatedProgressEntries(data.memoryPalaceProgress)) put(key, value);
     for (const [key, value] of Object.entries(data.beautyPreferences?.values || {})) put(key, value, typeof value !== 'string');
     const localFields: Partial<Record<keyof FullBackupData, string>> = {
-        theme: 'os_theme', scheduleAppTheme: 'schedule_app_theme', handbookLifestreamDepth: 'handbook_lifestream_depth',
+        theme: 'os_theme', scheduleAppTheme: 'schedule_app_theme',
         groupchatContextLimit: 'groupchat_context_limit', lastActiveCharId: 'os_last_active_char_id',
         dreamCollection: 'os_dream_collection', gotchiAccentHue: 'tama_accent_hue',
         chatTranslateSourceLang: 'chat_translate_source_lang', chatTranslateTargetLang: 'chat_translate_lang',

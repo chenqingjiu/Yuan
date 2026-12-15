@@ -87,7 +87,6 @@ const SAMPLE: Record<string, string> = {
     'sully_music_cfg_v1': '{"workerUrl":"https://m.example.com","quality":"lossless"}',
     'sully_firecrawl_api_key_v1': 'fc-xxxx',
     'sully_video_parse_key_v1': 'vp-xxxx',
-    'os_weread_night': 'true',
     'cp_tavern_style': 'tavern',
 };
 
@@ -202,7 +201,6 @@ describe('backupLocalState', () => {
             'sully-call-setup-guide-v2',
             // 其它
             'sully-companion-wardrobe-discovery-v1',
-            'os_weread_night',
             'cp_tavern_style',
         ];
         for (const key of expected) {

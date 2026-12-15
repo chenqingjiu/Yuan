@@ -50,19 +50,15 @@ const importers: Partial<Record<AppID, () => Promise<unknown>>> = {
   [AppID.Bank]: () => import('../../apps/BankApp'),
   [AppID.XhsStock]: () => import('../../apps/XhsStockApp'),
   [AppID.XhsFreeRoam]: () => import('../../apps/XhsFreeRoamApp'),
-  [AppID.Browser]: () => import('../../apps/BrowserApp'),
   [AppID.Songwriting]: () => import('../../apps/SongwritingApp'),
   [AppID.Music]: () => import('../../apps/MusicApp'),
   [AppID.Call]: () => import('../../apps/CallApp'),
   [AppID.VoiceDesigner]: () => import('../../apps/VoiceDesignerApp'),
   [AppID.MemoryPalace]: () => import('../../apps/MemoryPalaceApp'),
-  [AppID.Handbook]: () => import('../../apps/HandbookApp'),
-  [AppID.QQBridge]: () => import('../../apps/QQBridge'),
   [AppID.HotNews]: () => import('../../apps/HotNewsApp'),
   [AppID.SpecialMoments]: () => import('../ValentineEvent'),
   [AppID.VRWorld]: () => import('../../apps/VRWorldApp'),
   [AppID.CharCreatorDev]: () => import('../../apps/CharCreatorDevApp'),
-  // [AppID.Weread]: () => import('../../apps/WeReadApp'), // Hidden：微信读书入口已隐藏
 };
 
 // 已发起预取的 App（去重，避免同一图标多次 pointerdown 重复触发）。

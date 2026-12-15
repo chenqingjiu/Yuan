@@ -124,7 +124,6 @@ describe('纯函数', () => {
         for (const id of ['launcher', 'settings', 'faq', 'chat']) expect(out).not.toContain(id);
         expect(out).toContain('vrworld');
         expect(out).toContain('custom_app_1');
-        expect(ALWAYS_OPEN_APP_IDS.has('world_home')).toBe(true);
     });
 });
 
