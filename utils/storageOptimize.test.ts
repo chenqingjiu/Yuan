@@ -460,24 +460,6 @@ describe('优化资源存储（一次性批量迁移）', () => {
         expect(rows.find(g => g.id === 'g2').avatar).toBe(SVG);
     });
 
-    it('雷区守卫：生活模拟只转角色头像副本，剧情插图不碰', async () => {
-        // attachments[].imageUrl 是裸 <img> 渲染的（apps/lifesim/StoryAttachments.tsx）。
-        // 谁把 life_sim 改成整行深度遍历，这条会挂。
-        await DB.putStoreRows('life_sim', [{
-            id: 'sim1',
-            actionLog: [{
-                turnNumber: 1, actor: '甲', actorAvatar: TINY_PNG,
-                attachments: [{ id: 'a1', imageUrl: TINY_JPEG }],
-            }],
-        }]);
-
-        await optimizeResourceStorage();
-
-        const [sim]: any = (await DB.getStoreRowsPage('life_sim', null, 100)).rows;
-        expect(isBlobRef(sim.actionLog[0].actorAvatar)).toBe(true);
-        expect(sim.actionLog[0].attachments[0].imageUrl).toBe(TINY_JPEG);
-    });
-
     it('社交主页：背景图（裸字符串）和资料 JSON 里的头像都转', async () => {
         await DB.saveAsset('spark_user_bg', TINY_PNG);
         await DB.saveAsset('spark_social_profile', JSON.stringify({ name: '小明', avatar: TINY_JPEG, bio: '你好' }));
@@ -1595,21 +1577,10 @@ describe('分页读表：跨页不漏行，进度条对得上', () => {
             { id: 'gp7', name: '群七', avatar: '' },
             { id: 'gp8', name: '群八', avatar: '' },
         ]);
-        await seedStore('life_sim', [
-            { id: 'ls1', actionLog: [{ turnNumber: 1, actor: '甲', actorAvatar: TINY_JPEG }] },
-            { id: 'ls2', actionLog: [] },
-            { id: 'ls3', actionLog: [] },
-            { id: 'ls4', actionLog: [] },
-            { id: 'ls5', actionLog: [] },
-            { id: 'ls6', actionLog: [] },
-            { id: 'ls7', actionLog: [] },
-            { id: 'ls8', actionLog: [] },
-            { id: 'ls9', actionLog: [] },
-        ]);
-        const expectedRows = 2 + 3 + 1 + 2 + 4 + 5 + 6 + 2 + 1 + 7 + 8 + 9;
+        const expectedRows = 2 + 3 + 1 + 2 + 4 + 5 + 6 + 2 + 1 + 7 + 8;
 
-        // 只收十二面自己报的那几档：扫库 / 合并 / 向量三段各有各的进度口径，混进来会算错
-        const faceLabels = new Set(['系统外观', '角色头像与小屋', '歌曲封面', '捏人器部件', '相册', '气泡主题', '聊天图片', '表情包', '我的头像', '社交帖子', '群头像', '生活模拟']);
+        // 只收十一个面自己报的那几档：扫库 / 合并 / 向量三段各有各的进度口径，混进来会算错
+        const faceLabels = new Set(['系统外观', '角色头像与小屋', '歌曲封面', '捏人器部件', '相册', '气泡主题', '聊天图片', '表情包', '我的头像', '社交帖子', '群头像']);
         const events: Array<{ done: number; total: number }> = [];
         await optimizeResourceStorage(p => {
             if (faceLabels.has(p.label)) events.push({ done: p.done, total: p.total });
@@ -1840,7 +1811,7 @@ describe('全库对账：收录字段各摆一份，优化后一条 base64 都�
         return hits;
     }
 
-    it('十二个面的收录字段全摆上，优化后全库扫不出一条 data:image', async () => {
+    it('十一个面的收录字段全摆上，优化后全库扫不出一条 data:image', async () => {
         await seedStore('characters', [{
             id: 'c1', name: '角色一',
             chatBackground: tinyImage('chat-bg'),
@@ -1868,7 +1839,6 @@ describe('全库对账：收录字段各摆一份，优化后一条 base64 都�
             comments: [{ id: 'cm1', authorName: '乙', authorAvatar: tinyImage('comment-author') }],
         }]);
         await seedStore('groups', [{ id: 'g1', name: '群一', avatar: tinyImage('group') }]);
-        await seedStore('life_sim', [{ id: 'ls1', actionLog: [{ turnNumber: 1, actor: '甲', actorAvatar: tinyImage('actor') }] }]);
         await seedStore('messages', [{
             id: 1, charId: 'c1', role: 'assistant', type: 'score_card', timestamp: 1,
             content: JSON.stringify({ charAvatar: tinyImage('card-content'), photoDataUrl: tinyImage('photo') }),

@@ -33,7 +33,7 @@ export const APP_SHORTCUT_ENTRIES: Partial<Record<AppID, Entry[]>> = {
   [AppID.Schedule]: pages(['quest', '任务契约'], ['server_events', '纪念日']),
   [AppID.VRWorld]: pages(['world', '世界大厅'], ['library', '图书馆'], ['music', '听歌房'], ['guestbook', '留言簿'], ['gym', '娱乐室'], ['postoffice', '邮局'], ['theater', '剧院'], ['signal', '信号坠落处'], ['sar', 'SAR 活动空间'], ['settings', '接入设置'], ['api', 'API 设置']).filter(entry => (entry.id !== 'postoffice' || packageHas('postOffice')) && (entry.id !== 'signal' || packageHas('signalPoetry'))),
 };
-export const CHARACTER_SHORTCUT_APPS = [AppID.Chat, AppID.Journal, AppID.XhsFreeRoam, AppID.Guidebook, AppID.Gallery];
+export const CHARACTER_SHORTCUT_APPS = [AppID.Chat, AppID.Journal, AppID.XhsFreeRoam, AppID.Gallery];
 export const RESOURCE_SHORTCUT_APPS = [AppID.GroupChat, AppID.Worldbook];
 export const hasShortcutChildren = (appId: AppID) => appId === AppID.Room || !!APP_SHORTCUT_ENTRIES[appId] || CHARACTER_SHORTCUT_APPS.includes(appId) || RESOURCE_SHORTCUT_APPS.includes(appId);
 export const getShortcutEntry = (appId: AppID, entryId?: string) => APP_SHORTCUT_ENTRIES[appId]?.find(entry => entry.id === entryId);

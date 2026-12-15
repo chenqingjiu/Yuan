@@ -29,8 +29,6 @@ export enum AppID {
   Call = 'call', // 语音电话测试（MiniMax TTS）
   Companion = 'companion', // 同行：独立的持续看听 demo
   VoiceDesigner = 'voice_designer', // 捏声音 — MiniMax 音色设计器
-  Guidebook = 'guidebook', // 攻略本 — 角色攻略用户小游戏
-  LifeSim = 'lifesim', // 模拟人生 — 与角色共同经营的小世界
   MemoryPalace = 'memory_palace', // 记忆宫殿 — 七个房间可视化
   Handbook = 'handbook', // 手账 — 跨角色聚合的生活留痕本（LLM 代笔 + 角色生活流陪伴）
   QQBridge = 'qq_bridge', // QQ 桥接 — 通过 NapCat 把 QQ 私聊接入当前角色，共享 IndexedDB 上下文
@@ -3364,9 +3362,6 @@ export interface CharacterProfile {
   // Call (voice phone) — remembered translation language for this character
   callVoiceLang?: string;
 
-  // Cross-session guidebook insights: what char has discovered about user across games
-  guidebookInsights?: string[];
-
   // 情绪Buff系统
   activeMsg2Config?: ActiveMsg2CharacterConfig;
   /**
@@ -4450,9 +4445,6 @@ export interface FullBackupData {
     xhsOwnedPosts?: XhsOwnedPost[];
     xhsStockImages?: XhsStockImage[];
 
-    // Guidebook (攻略本)
-    guidebookSessions?: GuidebookSession[];
-
     // Chat delayed actions
     scheduledMessages?: {
         id: string;
@@ -4461,9 +4453,6 @@ export interface FullBackupData {
         dueAt: number;
         createdAt: number;
     }[];
-
-    // LifeSim
-    lifeSimState?: LifeSimState | null;
 
     // Memory Palace (记忆宫殿)
     memoryNodes?: any[];
@@ -4587,55 +4576,6 @@ export interface CloudBackupFile {
     partDigests?: (string | undefined)[];
 }
 
-// --- GUIDEBOOK (攻略本) APP TYPES ---
-export interface GuidebookOption {
-    text: string;
-    affinity: number;
-}
-
-export interface GuidebookRound {
-    id: string;
-    roundNumber: number;
-    scenario: string;
-    options: GuidebookOption[];
-    gmNarration: string;
-    charInnerThought: string;
-    charChoice: number;
-    charReaction: string;
-    charExploration?: string;
-    charInsight?: string;      // what user's scoring reveals about their personality
-    affinityBefore: number;
-    affinityAfter: number;
-    timestamp: number;
-}
-
-export interface GuidebookEndCard {
-    finalAffinity: number;
-    charVerdict: string;
-    title: string;
-    highlights: string[];
-    charSummary?: string;
-    charNewInsight?: string;   // the one specific thing char learned about user this session
-}
-
-export interface GuidebookSession {
-    id: string;
-    charId: string;
-    initialAffinity: number;
-    currentAffinity: number;
-    maxRounds: number;
-    currentRound: number;
-    mode: 'manual' | 'auto';
-    scenarioHint?: string;
-    recentMessageCount?: number;
-    rounds: GuidebookRound[];
-    openingSequence?: string;
-    status: 'setup' | 'opening' | 'playing' | 'ended';
-    endCard?: GuidebookEndCard;
-    createdAt: number;
-    lastPlayedAt: number;
-}
-
 // --- XHS FREE ROAM / AUTONOMOUS ACTIVITY TYPES ---
 
 export type XhsActionType = 'post' | 'browse' | 'search' | 'comment' | 'save_topic' | 'idle';
@@ -4701,228 +4641,6 @@ export interface XhsMcpConfig {
     loggedInNickname?: string; // 登录用户的昵称
     userXsecToken?: string;    // 连接测试时从首页推荐自动提取的 xsec_token
 }
-
-// ============================================================
-// 模拟人生 (LifeSim) Types — 真人秀沙盒版
-// ============================================================
-
-export type SimActionType =
-    | 'ADD_NPC'        // 创建NPC并丢进某家庭
-    | 'MOVE_NPC'       // 把NPC移到另一个家庭
-    | 'TRIGGER_EVENT'  // 触发事件（吵架/联谊/出走等）
-    | 'GO_SOLO'        // NPC独立成家
-    | 'DO_NOTHING';    // 观望
-
-export type SimEventType =
-    | 'fight'          // 吵架
-    | 'party'          // 联谊/聚会
-    | 'gossip'         // 搬弄是非
-    | 'romance'        // 暧昧
-    | 'rivalry'        // 竞争
-    | 'alliance';      // 结盟
-
-// 事件链效果代码
-export type SimEffectCode =
-    | 'fight_break'           // 矛盾爆发（离家出走）
-    | 'mood_drop'             // 心情低落
-    | 'relationship_change'   // 关系变化
-    | 'revenge_plot'          // 复仇计划
-    | 'love_triangle'         // 三角恋
-    | 'jealousy_spiral'       // 嫉妒螺旋
-    | 'family_feud'           // 家族世仇
-    | 'betrayal'              // 背叛
-    | 'romantic_confession'   // 浪漫告白
-    | 'gossip_wildfire'       // 八卦野火
-    | 'npc_runaway'           // NPC出走
-    | 'mood_breakdown'        // 情绪崩溃
-    | 'secret_alliance'       // 秘密同盟
-    | 'power_shift'           // 权力更迭
-    | 'reconciliation';       // 和解
-
-// NPC 内驱力
-export type NPCDesire =
-    | { type: 'socialize'; targetNpcId: string }
-    | { type: 'revenge'; targetNpcId: string }
-    | { type: 'romance'; targetNpcId: string }
-    | { type: 'leave_family' }
-    | { type: 'recruit'; targetNpcId: string }
-    | { type: 'gossip_about'; targetNpcId: string }
-    | { type: 'start_rivalry'; targetNpcId: string };
-
-// 角色叙事层
-export interface CharNarrative {
-    innerThought: string;      // 角色内心独白（100字内）
-    dialogue: string;          // 角色说的话/场景描写（150字内）
-    commentOnWorld: string;    // 对世界状态的吐槽（50字内）
-    emotionalTone: 'vengeful' | 'romantic' | 'scheming' | 'chaotic' | 'peaceful' | 'amused' | 'anxious';
-}
-
-export type SimStoryKind = 'main_plot' | 'character_drama' | 'ambient' | 'system';
-export type SimStoryAttachmentKind = 'image' | 'item' | 'fanfic' | 'evidence';
-export type SimStoryAttachmentRarity = 'common' | 'rare' | 'epic';
-
-export interface SimStoryAttachmentDraft {
-    kind: SimStoryAttachmentKind;
-    title: string;
-    summary: string;
-    detail?: string;
-    visualPrompt?: string;
-    rarity?: SimStoryAttachmentRarity;
-}
-
-export interface SimStoryAttachment {
-    id: string;
-    kind: SimStoryAttachmentKind;
-    title: string;
-    summary: string;
-    detail?: string;
-    imageUrl?: string;
-    rarity?: SimStoryAttachmentRarity;
-}
-
-export interface SimAction {
-    id: string;
-    turnNumber: number;
-    actor: string;       // 'user' | char.name
-    actorAvatar: string; // char.avatar or '🧑'
-    actorId: string;     // 'user' | char.id | 'system' | 'autonomous'
-    type: SimActionType;
-    description: string;      // 自然语言，CHAR们读这个
-    immediateResult: string;  // 即时后果描述
-    reasoning?: string;       // 角色内心独白（完整原文）
-    reactionToUser?: string;  // 角色对玩家操作的评价
-    narrative?: CharNarrative; // 角色叙事层（LLM回合使用）
-    chainFromId?: string;     // 由哪个事件链引发
-    storyKind?: SimStoryKind;
-    headline?: string;
-    involvedNpcIds?: string[];
-    attachments?: SimStoryAttachment[];
-    timestamp: number;
-}
-
-export interface SimPendingEffect {
-    id: string;
-    triggerTurn: number;
-    npcId?: string;
-    familyId?: string;
-    description: string;
-    effectCode: SimEffectCode;
-    effectValue?: number;
-    chainFrom?: string;        // 产生此效果的事件ID
-    severity?: number;         // 1-5 严重程度
-    involvedNpcIds?: string[]; // 涉及的NPC
-}
-
-export interface SimNPC {
-    id: string;
-    name: string;
-    emoji: string;       // 角色头像 emoji（后续替换为像素头像seed）
-    personality: string[]; // ["暴躁","善良","好奇"]
-    mood: number;        // -100 ~ 100
-    familyId: string | null; // null = 独立
-    profession?: SimProfession; // 纯身份标签
-    gold?: number;              // 财富指标
-    // 人物故事系统
-    gender?: SimGender;         // 性别（每局随机）
-    bio?: string;               // 人物简介（1-2句）
-    backstory?: string;         // 背景故事（2-3句）
-    // 内驱力系统
-    desires?: NPCDesire[];      // 当前欲望
-    grudges?: string[];         // 记仇对象 NPC IDs
-    crushes?: string[];         // 暗恋对象 NPC IDs
-    // 向后兼容旧存档（迁移时删除）
-    energy?: number;
-    skills?: SimSkills;
-    inventory?: Record<string, number>;
-    currentActivity?: SimActivity;
-    activityResult?: string;
-}
-
-export interface SimFamily {
-    id: string;
-    name: string;
-    emoji: string;       // 家庭标志 emoji
-    memberIds: string[];
-    relationships: Record<string, Record<string, number>>; // npcId -> npcId -> [-100,100]
-    homeX: number;       // 0-100 percent
-    homeY: number;
-}
-
-// ── LifeSim 基础类型 ──────────────────────────────────────────
-
-export type SimSeason = 'spring' | 'summer' | 'fall' | 'winter';
-export type SimWeather = 'sunny' | 'cloudy' | 'rainy' | 'stormy' | 'snowy' | 'windy';
-export type SimTimeOfDay = 'dawn' | 'morning' | 'afternoon' | 'evening' | 'night';
-export type SimProfession = 'programmer' | 'designer' | 'finance' | 'influencer' | 'lawyer' | 'freelancer' | 'barista' | 'musician'
-    | 'internet_troll' | 'fanfic_writer' | 'fan_artist' | 'college_student' | 'tired_worker' | 'old_fashioned' | 'fashion_designer';
-
-export type SimGender = 'male' | 'female' | 'nonbinary';
-
-// 保留但不再使用的旧类型（存档兼容）
-export type SimActivity = 'farming' | 'mining' | 'fishing' | 'crafting' | 'socializing' | 'resting' | 'foraging' | 'trading';
-export interface SimSkills { farming: number; mining: number; fishing: number; crafting: number; social: number; foraging: number; }
-export interface SimBuilding { id: string; type: string; name: string; x: number; y: number; level: number; familyId?: string; }
-
-export interface SimFestival {
-    name: string;
-    season: SimSeason;
-    day: number;
-    emoji: string;
-    description: string;
-    moodBonus: number;
-    relBonus: number;
-    chaosChange: number;
-}
-
-// 离线回顾事件
-export interface OfflineRecapEvent {
-    day: number;
-    season: SimSeason;
-    timeOfDay: SimTimeOfDay;
-    headline: string;          // 戏剧性标题
-    description: string;       // 事件描述
-    involvedNpcs: { name: string; emoji: string }[];
-    eventType: SimEventType | SimEffectCode;
-    moodChanges?: Record<string, number>;   // npcId -> delta
-    relChanges?: { a: string; b: string; delta: number }[];
-    chaosChange?: number;
-    narrativeQuote?: string;   // 离线模板旁白
-}
-
-export interface LifeSimState {
-    id: string;
-    createdAt: number;
-    turnNumber: number;
-    currentActorId: string; // 'user' | char.id — 当前谁的回合
-    families: SimFamily[];
-    npcs: SimNPC[];
-    actionLog: SimAction[];  // 完整历史
-    pendingEffects: SimPendingEffect[];
-    chaosLevel: number;      // 0-100，乱度指数
-    charQueue: string[];     // 待执行的CHAR id队列（用户结束后填入）
-    replayPending: SimAction[]; // 用户回来后待回放的行动
-    participantCharIds?: string[]; // 允许参与本局LifeSim的外部角色
-    useIndependentApiConfig?: boolean;
-    independentApiConfig?: Partial<APIConfig>;
-    isProcessingCharTurn: boolean;
-    gameOver: boolean;
-    gameOverReason?: string;
-    // 时间系统
-    season?: SimSeason;
-    day?: number;        // 1-28
-    year?: number;
-    timeOfDay?: SimTimeOfDay;
-    weather?: SimWeather;
-    lastFestival?: string;  // 上次触发的节日名
-    // 离线模拟
-    lastActiveTimestamp?: number; // 上次活跃时间
-    offlineRecap?: OfflineRecapEvent[]; // 离线回顾数据
-    // 旧字段（存档兼容，运行时忽略）
-    buildings?: SimBuilding[];
-    worldInventory?: Record<string, number>;
-    worldGold?: number;
-}
-
 
 // ==================== 三改新增类型 ====================
 

@@ -112,7 +112,6 @@ export const BUILTIN_WIDGET_KINDS: Readonly<Record<string, LauncherWidgetKind>> 
     { kind: 'charGallery', name: 'TA 的相册', app: 'gallery', description: '角色相册里的照片，每隔一阵换一张。', sizes: sizes('2x2', '4x2', '4x4'), fields: ['character'] },
     { kind: 'apiUsage', name: 'API 用量', app: 'settings', description: '今天调用了多少次、失败了几次。', sizes: sizes('2x2') },
     { kind: 'storage', name: '存储空间', app: 'settings', description: '这台设备上用了多少空间。', sizes: sizes('2x1', '2x2') },
-    { kind: 'guidebookProgress', name: '攻略进度', app: 'guidebook', description: '最近一局攻略的好感和回合。', sizes: sizes('2x2'), fields: ['character'] },
     { kind: 'charListening', name: 'TA 在听', app: 'music', description: '角色此刻在听的歌。', sizes: sizes('2x1', '2x2'), fields: ['character'] },
     { kind: 'roomTodo', name: 'TA 的今日待办', app: 'room', description: '角色今天给自己列的待办。', sizes: sizes('2x2', '4x2'), fields: ['character'] },
     { kind: 'roomNote', name: 'TA 的小纸条', app: 'room', description: '角色在小小窝里留下的最新纸条。', sizes: sizes('2x1', '2x2'), fields: ['character'] },

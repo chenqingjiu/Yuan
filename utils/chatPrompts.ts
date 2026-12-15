@@ -15,7 +15,6 @@ import { CharacterProfile, UserProfile, Message, Emoji, EmojiCategory, GroupProf
 import { ContextBuilder, canCharSeeUserListening } from './context';
 import { BUILTIN_SULLY_ID, SULLY_CHAT_HANDOFF } from './sullyIdentity';
 import { DB } from './db';
-import { formatLifeSimResetCardForContext } from './lifeSimChatCard';
 import { formatQixiEventCardForContext, tryParseQixiEventChatCard } from './qixiChatCard';
 import { normalizeMessageContent, stickerNameFromUrl, theaterWhenPhrase } from './messageFormat';
 import { shouldAttachMainVisionImages } from './mainVisionCapability';
@@ -1590,9 +1589,7 @@ ${voiceActingGuide()}`;
                     try {
                         const card = m.metadata?.scoreCard || JSON.parse(m.content);
                         const qixiCard = tryParseQixiEventChatCard(card);
-                        if (card?.type === 'lifesim_reset_card') {
-                            content = `${timeStr} ${formatLifeSimResetCardForContext(card, char?.name)}`;
-                        } else if (qixiCard) {
+                        if (qixiCard) {
                             content = `${timeStr} ${formatQixiEventCardForContext(qixiCard, 'char')}`;
                         } else if (card?.type === 'diary_card') {
                             const uName = card.userName || userProfile?.name || '用户';
@@ -1601,10 +1598,6 @@ ${voiceActingGuide()}`;
                             const userBlock = userText ? `${uName}的那页写道：\n「${userText}」` : `${uName}那页是空的`;
                             const charBlock = charText ? `你的那页回道：\n「${charText}」` : `你那页是空的`;
                             content = `${timeStr} [交换日记 ${card.date || ''}] ${uName}和你通过【交换日记】app 交换了一篇日记，这是一次正式的、留下记录的互动。\n${userBlock}\n${charBlock}\n（这是你们之间真实发生过的事，可以在后续聊天中自然提及。）`;
-                        } else if (card?.type === 'guidebook_card') {
-                            const diff = (card.finalAffinity ?? 0) - (card.initialAffinity ?? 0);
-                            const uName = userProfile?.name || '用户';
-                            content = `${timeStr} [攻略本游戏结算] 你和${uName}刚玩了一局"攻略本"恋爱小游戏（${card.rounds || '?'}回合）。\n结局：「${card.title || '???'}」\n好感度变化：${card.initialAffinity} → ${card.finalAffinity}（${diff >= 0 ? '+' : ''}${diff}）\n你的评语：${card.charVerdict || '无'}\n你对${uName}的新发现：${card.charNewInsight || '无'}`;
                         } else if (card?.type === 'whiteday_card') {
                             const uName = userProfile?.name || '用户';
                             const passedStr = card.passed ? `通过了测验，解锁了DIY巧克力环节` : `未通过测验（${card.score}/${card.total}）`;

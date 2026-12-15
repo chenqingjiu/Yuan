@@ -14,7 +14,7 @@ import { listUserSpaces, spaceDatabaseName, type UserSpace } from './userSpaces'
  * 2. 一旦某页读取报错，立刻退回 `openKeyCursor`（仅扫描 LevelDB 键索引，不触碰外部大文件）+ 逐键独立只读事务 `get(key)`，
  *    把完好的记录全部抢救进备份包，仅跳过物理丢失的那一条记录；
  * 3. 若损坏记录位于 `characters` 表，优先从 `SullyOS_CharacterSafety` 多槽快照恢复完整角色卡；
- *    若老版本尚未建立安全快照，则按原角色主键自动生成占位角色壳（并尽力从动态/群聊/攻略本等幸存表找回角色名字与头像），
+ *    若老版本尚未建立安全快照，则按原角色主键自动生成占位角色壳（并尽力从动态/群聊等幸存表找回角色名字与头像），
  *    保证重装或迁入独立用户后，幸存的全部聊天记录与记忆宫殿仍能挂回该角色名下。
  */
 
@@ -189,7 +189,6 @@ async function collectBrokenCharacterHints(
       for (const c of row.comments) note(c?.authorId, c?.authorName, c?.authorAvatar);
     }
   });
-  await scanBounded('guidebook', 200, row => note(row?.charId, row?.charName, row?.charAvatar));
   await scanBounded('diaries', 200, row => note(row?.charId, row?.charName));
   await scanBounded('story_theaters', 200, row => note(row?.charId, row?.charName));
   return hints;

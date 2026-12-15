@@ -33,7 +33,7 @@ export async function prepareInheritedHistory(source: IDBDatabase, target: IDBDa
     };
     for (let i = 0; i < copies.length; i++) {
         const copy = copies[i] as any, original = originals[i] as any;
-        if (options.memory) for (const key of ['memories', 'refinedMemories', 'activeMemoryMonths', 'impression', 'selfInsights', 'guidebookInsights']) copy[key] = walk(structuredClone(original[key]));
+        if (options.memory) for (const key of ['memories', 'refinedMemories', 'activeMemoryMonths', 'impression', 'selfInsights']) copy[key] = walk(structuredClone(original[key]));
         copy.activeMsg2Config = { ...copy.activeMsg2Config, enabled: false, instantChatEnabled: false, tasks: [] };
         if (copy.awayMessage) copy.awayMessage.enabled = false;
         if (copy.dateLeaveReminder) copy.dateLeaveReminder.enabled = false;

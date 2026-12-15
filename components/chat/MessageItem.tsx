@@ -16,7 +16,6 @@ import { createPortal } from 'react-dom';
 const AivenFishSaleReceipt = React.lazy(() => import('../../apps/vrWorld/AivenFishSaleReceipt').then(module => ({ default: module.AivenFishSaleReceipt })));
 import { Message, ChatTheme, type OSTheme, type LetterRecord, type LetterPaperThemeId } from '../../types';
 import { phoneFieldToText } from '../../utils/phoneEvidence';
-import { tryParseLifeSimResetCard } from '../../utils/lifeSimChatCard';
 import { VALID_INTERJECTION_TAGS, cleanVoiceMarkupForDisplay } from '../../utils/minimaxTts';
 import { stripFishCuesForDisplay } from '../../utils/fishAudioTts';
 import { formatStatCount } from '../../utils/videoParser';
@@ -1109,101 +1108,6 @@ const Like520ChatCard: React.FC<{ data: any }> = ({ data }) => {
     );
 };
 
-const LifeSimResetCardView: React.FC<{ card: any }> = ({ card }) => {
-    const parsed = tryParseLifeSimResetCard(card);
-    if (!parsed) return null;
-
-    return (
-        <div
-            className="sully-chat-card-face w-72 overflow-hidden"
-            style={{
-                border: '2px solid #8f674a',
-                borderRadius: 2,
-                background: '#f4ede6',
-                boxShadow: '4px 4px 0 rgba(105, 74, 52, 0.28), inset 0 0 0 1px rgba(255,255,255,0.35)',
-            }}
-        >
-            <div
-                className="px-3 py-2 flex items-center gap-2"
-                style={{
-                    borderBottom: '2px solid rgba(96,65,44,0.22)',
-                    background: 'linear-gradient(180deg, #c99872, #9a6f52)',
-                }}
-            >
-                {parsed.charAvatar ? (
-                    <TokenImg value={parsed.charAvatar} className="w-8 h-8 object-cover shrink-0" style={{ borderRadius: 2, border: '2px solid rgba(255,255,255,0.25)' }} />
-                ) : (
-                    <div className="w-8 h-8 flex items-center justify-center text-white text-sm font-bold shrink-0" style={{ borderRadius: 2, background: 'linear-gradient(135deg, #b86c3d, #d39b62)' }}>
-                        {parsed.charName?.[0] || '?'}
-                    </div>
-                )}
-                <div className="flex-1 min-w-0">
-                    <div className="text-[8px] font-bold tracking-widest uppercase" style={{ color: 'rgba(255,255,255,0.78)', fontFamily: 'monospace' }}>
-                        city-summary.exe
-                    </div>
-                    <div className="text-[11px] font-bold truncate" style={{ color: 'white' }}>
-                        {parsed.headline || parsed.title}
-                    </div>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                    <span style={{ width: 10, height: 10, borderRadius: 2, background: '#fbbf24', border: '1px solid rgba(0,0,0,0.12)' }} />
-                    <span style={{ width: 10, height: 10, borderRadius: 2, background: '#86efac', border: '1px solid rgba(0,0,0,0.12)' }} />
-                </div>
-            </div>
-
-            <div
-                className="px-3 py-3"
-                style={{
-                    backgroundImage: 'linear-gradient(rgba(143,103,74,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(143,103,74,0.06) 1px, transparent 1px)',
-                    backgroundSize: '8px 8px',
-                }}
-            >
-                <div className="flex items-center justify-between text-[9px] font-bold mb-2" style={{ color: '#8f7968', fontFamily: 'monospace' }}>
-                    <span>{parsed.charName}</span>
-                    <span>主线 {parsed.mainPlotCount}</span>
-                </div>
-                <div
-                    className="px-3 py-2.5"
-                    style={{
-                        borderRadius: 2,
-                        background: 'rgba(255,255,255,0.82)',
-                        border: '2px solid rgba(168,123,91,0.3)',
-                        boxShadow: 'inset 1px 1px 0 rgba(255,255,255,0.6)',
-                    }}
-                >
-                    <div className="text-[11px] leading-relaxed whitespace-pre-wrap" style={{ color: '#5b4c42' }}>
-                        {parsed.summary}
-                    </div>
-                </div>
-
-                <div className="mt-3 retro-inset px-2.5 py-2" style={{ borderRadius: 2 }}>
-                    <div className="flex items-center justify-between text-[9px] font-bold" style={{ color: '#8f7968', fontFamily: 'monospace' }}>
-                        <span>参与者 {parsed.participantNames.length}</span>
-                        <span>回合 {parsed.turnCount}</span>
-                    </div>
-                    <div className="mt-1 text-[9px] leading-relaxed" style={{ color: '#9b8677' }}>
-                        {parsed.participantNames.join('、') || '无参与角色'}
-                    </div>
-                </div>
-            </div>
-
-            <div
-                className="px-3 py-1.5 flex items-center justify-between"
-                style={{
-                    borderTop: '2px solid rgba(143,103,74,0.18)',
-                    background: 'linear-gradient(180deg, #eadfce, #dfd0bd)',
-                    fontFamily: 'monospace',
-                    fontSize: 9,
-                    color: '#836b5b',
-                }}
-            >
-                <span>memory://lifesim/session-card</span>
-                <span>OK</span>
-            </div>
-        </div>
-    );
-};
-
 interface MessageItemProps {
     /** Static decoration fixtures only; never enables playback or message actions. */
     previewExpanded?: boolean;
@@ -2033,28 +1937,9 @@ const MessageItem = React.memo(({
     if (isSystem) {
         const isCallSummary = m.metadata?.source === 'call-end-popup';
 
-        // Guidebook end card — rendered as pretty card, not ugly system pill
         if (m.type === 'score_card') {
             let scoreData: any = null;
             try { scoreData = m.metadata?.scoreCard || JSON.parse(m.content); } catch {}
-            if (scoreData?.type === 'lifesim_reset_card') {
-                return (
-                    <div className={`flex items-center w-full ${selectionMode ? 'pl-8' : ''} animate-fade-in relative transition-[padding] duration-300`}>
-                        {selectionMode && (
-                            <div className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
-                                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
-                                    {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
-                                </div>
-                            </div>
-                        )}
-                        <div className="w-full px-4 my-3" {...interactionProps}>
-                            <div className="mx-auto w-72">
-                                <LifeSimResetCardView card={scoreData} />
-                            </div>
-                        </div>
-                    </div>
-                );
-            }
             if (scoreData?.type === 'diary_card') {
                 const dateParts = (scoreData.date || '').split('-');
                 const monthDay = dateParts.length === 3 ? `${dateParts[1]}/${dateParts[2]}` : (scoreData.date || '');
@@ -2120,63 +2005,6 @@ const MessageItem = React.memo(({
                                             : '今天的纸面很干净'}
                                     </span>
                                     <span className="text-[9px] font-bold" style={{ color: '#a07840' }}>交换日记 ✿</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                );
-            }
-            if (scoreData?.type === 'guidebook_card') {
-                const diff = (scoreData.finalAffinity ?? 0) - (scoreData.initialAffinity ?? 0);
-                const isPositive = diff > 0;
-                return (
-                    <div className={`flex items-center w-full ${selectionMode ? 'pl-8' : ''} animate-fade-in relative transition-[padding] duration-300`}>
-                        {selectionMode && (
-                            <div className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
-                                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
-                                    {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
-                                </div>
-                            </div>
-                        )}
-                        <div className="w-full px-4 my-3" {...interactionProps}>
-                            <div className="sully-chat-card-face w-72 mx-auto rounded-2xl overflow-hidden shadow-md" style={{ border: '1.5px solid rgba(200,185,190,0.4)', background: 'linear-gradient(180deg, #f0ebe8 0%, #fff 25%, #ece6e9 100%)' }}>
-                                {/* Header */}
-                                <div className="px-4 pt-3 pb-2 flex items-center gap-2.5" style={{ borderBottom: '1px solid rgba(200,185,190,0.2)', background: 'linear-gradient(135deg, rgba(200,185,190,0.2), rgba(190,175,195,0.15))' }}>
-                                    {scoreData.charAvatar ? (
-                                        <TokenImg value={scoreData.charAvatar} className="w-9 h-9 rounded-xl object-cover shadow-sm shrink-0" style={{ boxShadow: '0 0 0 2px rgba(180,165,170,0.4)' }} />
-                                    ) : (
-                                        <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white text-sm font-bold shrink-0" style={{ background: 'linear-gradient(135deg, #b8909a, #a07880)' }}>{scoreData.charName?.[0] || '?'}</div>
-                                    )}
-                                    <div className="flex-1 min-w-0">
-                                        <div className="text-[9px] font-bold tracking-widest uppercase" style={{ color: '#9b8a8e' }}>攻略本 · 结算报告</div>
-                                        <div className="text-xs font-bold truncate" style={{ color: '#5a4a50' }}>「{scoreData.title}」</div>
-                                    </div>
-                                    <div className={`text-lg font-black shrink-0 ${isPositive ? 'text-emerald-500' : diff < 0 ? 'text-red-400' : 'text-slate-400'}`}>
-                                        {isPositive ? '+' : ''}{diff}
-                                    </div>
-                                </div>
-                                {/* Body */}
-                                <div className="px-4 py-3 space-y-2.5">
-                                    <div className="flex items-center gap-2">
-                                        <span className="text-[9px] font-bold shrink-0" style={{ color: '#9b8a8e' }}>好感度</span>
-                                        <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: 'rgba(230,220,225,0.6)' }}>
-                                            <div className="sully-chat-meter-fill h-full rounded-full" style={{ width: `${Math.min(Math.max((scoreData.finalAffinity + 100) / 200 * 100, 2), 100)}%`, background: isPositive ? 'linear-gradient(90deg, #c9b1bd, #b8909a)' : 'linear-gradient(90deg, #c8a0a8, #b87880)' }} />
-                                        </div>
-                                        <span className="text-[9px] font-mono font-bold shrink-0" style={{ color: '#8b7a7e' }}>{scoreData.finalAffinity}</span>
-                                    </div>
-                                    {scoreData.charVerdict && (
-                                        <div className="text-xs leading-relaxed italic" style={{ color: '#5a4a50' }}>"{scoreData.charVerdict}"</div>
-                                    )}
-                                    {scoreData.charNewInsight && (
-                                        <div className="rounded-xl px-3 py-2" style={{ background: 'linear-gradient(135deg, rgba(215,230,248,0.6), rgba(200,220,245,0.45))', border: '1px solid rgba(150,185,225,0.35)' }}>
-                                            <div className="text-[9px] font-bold mb-1" style={{ color: '#4a6a92' }}>◆ 这局游戏让我发现的你</div>
-                                            <div className="text-xs leading-relaxed italic" style={{ color: '#2a4a68' }}>{scoreData.charNewInsight}</div>
-                                        </div>
-                                    )}
-                                    <div className="flex items-center justify-between pt-1" style={{ borderTop: '1px solid rgba(200,185,190,0.15)' }}>
-                                        <span className="text-[9px]" style={{ color: '#c0b0b5' }}>{scoreData.rounds} 回合</span>
-                                        <span className="text-[9px] font-bold" style={{ color: '#9b8a8e' }}>攻略本 ♥</span>
-                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -3317,74 +3145,8 @@ const MessageItem = React.memo(({
         let scoreData: any = null;
         try { scoreData = m.metadata?.scoreCard || JSON.parse(m.content); } catch {}
 
-        if (scoreData?.type === 'lifesim_reset_card') {
-            return commonLayout(<LifeSimResetCardView card={scoreData} />);
-        }
-
         if (scoreData?.type === 'qixi_event_card') {
             return commonLayout(<QixiEventCardView card={scoreData} timestamp={m.timestamp} interactionProps={interactionProps} />);
-        }
-
-        // Guidebook End Card
-        if (scoreData?.type === 'guidebook_card') {
-            const diff = scoreData.finalAffinity - scoreData.initialAffinity;
-            const isPositive = diff > 0;
-            return commonLayout(
-                <div className="sully-chat-card-face w-72 rounded-2xl overflow-hidden shadow-md" style={{ border: '1.5px solid rgba(200,185,190,0.4)', background: 'linear-gradient(180deg, #f0ebe8 0%, #fff 25%, #ece6e9 100%)' }} {...interactionProps}>
-                    {/* Header bar */}
-                    <div className="px-4 pt-3 pb-2 flex items-center gap-2.5" style={{ borderBottom: '1px solid rgba(200,185,190,0.2)', background: 'linear-gradient(135deg, rgba(200,185,190,0.2), rgba(190,175,195,0.15))' }}>
-                        {scoreData.charAvatar ? (
-                            <TokenImg value={scoreData.charAvatar} className="w-9 h-9 rounded-xl object-cover shadow-sm shrink-0" style={{ boxShadow: '0 0 0 2px rgba(180,165,170,0.4)' }} />
-                        ) : (
-                            <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white text-sm font-bold shrink-0" style={{ background: 'linear-gradient(135deg, #b8909a, #a07880)' }}>{scoreData.charName?.[0] || '?'}</div>
-                        )}
-                        <div className="flex-1 min-w-0">
-                            <div className="text-[9px] font-bold tracking-widest uppercase" style={{ color: '#9b8a8e' }}>攻略本 · 结算报告</div>
-                            <div className="text-xs font-bold truncate" style={{ color: '#5a4a50' }}>「{scoreData.title}」</div>
-                        </div>
-                        <div className={`text-lg font-black shrink-0 ${isPositive ? 'text-emerald-500' : diff < 0 ? 'text-red-400' : 'text-slate-400'}`}>
-                            {isPositive ? '+' : ''}{diff}
-                        </div>
-                    </div>
-
-                    {/* Body */}
-                    <div className="px-4 py-3 space-y-2.5">
-                        {/* Affinity bar */}
-                        <div className="flex items-center gap-2">
-                            <span className="text-[9px] font-bold shrink-0" style={{ color: '#9b8a8e' }}>好感度</span>
-                            <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background: 'rgba(230,220,225,0.6)' }}>
-                                <div className="sully-chat-meter-fill h-full rounded-full transition-all" style={{ width: `${Math.min(Math.max((scoreData.finalAffinity + 100) / 200 * 100, 2), 100)}%`, background: isPositive ? 'linear-gradient(90deg, #c9b1bd, #b8909a)' : 'linear-gradient(90deg, #c8a0a8, #b87880)' }} />
-                            </div>
-                            <span className="text-[9px] font-mono font-bold shrink-0" style={{ color: '#8b7a7e' }}>{scoreData.finalAffinity}</span>
-                        </div>
-
-                        {/* Verdict */}
-                        {scoreData.charVerdict && (
-                            <div className="text-xs leading-relaxed italic" style={{ color: '#5a4a50' }}>
-                                "{scoreData.charVerdict}"
-                            </div>
-                        )}
-
-                        {/* New Insight (the juicy part) */}
-                        {scoreData.charNewInsight && (
-                            <div className="rounded-xl px-3 py-2" style={{ background: 'linear-gradient(135deg, rgba(215,230,248,0.6), rgba(200,220,245,0.45))', border: '1px solid rgba(150,185,225,0.35)' }}>
-                                <div className="text-[9px] font-bold mb-1 flex items-center gap-1" style={{ color: '#4a6a92' }}>
-                                    <span>◆</span> 这局游戏让我发现的你
-                                </div>
-                                <div className="text-xs leading-relaxed italic" style={{ color: '#2a4a68' }}>
-                                    {scoreData.charNewInsight}
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Rounds info */}
-                        <div className="flex items-center justify-between pt-1" style={{ borderTop: '1px solid rgba(200,185,190,0.15)' }}>
-                            <span className="text-[9px]" style={{ color: '#c0b0b5' }}>{scoreData.rounds} 回合</span>
-                            <span className="text-[9px] font-bold" style={{ color: '#9b8a8e' }}>攻略本 ♥</span>
-                        </div>
-                    </div>
-                </div>
-            );
         }
 
         // White Day Quiz Card

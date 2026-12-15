@@ -13,7 +13,6 @@
 
 import { formatContractCardForContext } from './contractCard';
 import type { Message, Emoji } from '../types';
-import { formatLifeSimResetCardForContext } from './lifeSimChatCard';
 import { formatQixiEventCardForContext, tryParseQixiEventChatCard } from './qixiChatCard';
 import { formatTransferRecord } from './transferFormat';
 import { formatStatCount } from './videoParser';
@@ -161,15 +160,8 @@ export function normalizeMessageContent(
     if (type === 'score_card') {
         try {
             const card = msg.metadata?.scoreCard || JSON.parse(msg.content);
-            if (card?.type === 'lifesim_reset_card') {
-                return formatLifeSimResetCardForContext(card, charName);
-            }
             const qixiCard = tryParseQixiEventChatCard(card);
             if (qixiCard) return formatQixiEventCardForContext(qixiCard, 'archive');
-            if (card?.type === 'guidebook_card') {
-                const diff = (card.finalAffinity ?? 0) - (card.initialAffinity ?? 0);
-                return `[攻略本游戏结算] ${charName}和${userName}玩了一局"攻略本"恋爱小游戏（${card.rounds || '?'}回合）。结局：「${card.title || '???'}」 好感度变化：${card.initialAffinity} → ${card.finalAffinity}（${diff >= 0 ? '+' : ''}${diff}） ${charName}的评语：${card.charVerdict || '无'} ${charName}对${userName}的新发现：${card.charNewInsight || '无'}`;
-            }
             if (card?.type === 'whiteday_card') {
                 const passedStr = card.passed ? `通过测验，解锁了DIY巧克力` : `未通过测验`;
                 const questionsText = (card.questions as any[])?.map((q: any, i: number) =>
@@ -194,7 +186,7 @@ export function normalizeMessageContent(
                 const letterPart = letter ? ` ${charName}写给${userName}的信原文：${letter}` : '';
                 return `[520 特别活动] ${charName}和${userName}一起度过了"小小的下午"——${charName}"变小了"的版本被${userName}照顾着，最后${charName}对${userName}说了真心话，并写了一封信。${titlePart}${descPart}${letterPart}`;
             }
-            // 其它结算卡类型（songwriting/study/lifesim 日常 等）：如果有 summary/content 字段优先用
+            // 其它结算卡类型（songwriting 等）：如果有 summary/content 字段优先用
             if (typeof card?.summary === 'string' && card.summary.trim()) return `[系统卡片] ${card.summary.trim()}`;
             return '[系统卡片]';
         } catch {

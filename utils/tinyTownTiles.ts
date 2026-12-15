@@ -6,7 +6,7 @@
  * 更精致的建筑轮廓、窗户排列和霓虹灯光效
  */
 
-import { SimSeason } from '../types';
+type SimSeason = 'spring' | 'summer' | 'fall' | 'winter';
 
 const TILE_SIZE = 32;
 

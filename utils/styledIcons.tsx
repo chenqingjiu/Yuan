@@ -373,48 +373,6 @@ export const IconBathtub: React.FC<IconProps> = (p) => (
     </Wrap>
 );
 
-// ── LifeSim 特殊事件图标 ──────────────────────────
-
-const EVENT_SVG_MAP: Record<string, React.FC<IconProps>> = {
-    fight: IconFight,
-    party: IconParty,
-    romance: IconRomance,
-    gossip: IconGossip,
-    rivalry: IconRivalry,
-    alliance: IconAlliance,
-    fight_break: IconExplosion,
-    mood_drop: IconRaindrop,
-    relationship_change: IconRomance,
-    revenge_plot: IconRivalry,
-    love_triangle: IconCrush,
-    jealousy_spiral: IconFlame,
-    family_feud: IconFight,
-    betrayal: IconRivalry,
-    romantic_confession: IconRomance,
-    gossip_wildfire: IconGossip,
-    npc_runaway: IconLightning,
-    mood_breakdown: IconRaindrop,
-    secret_alliance: IconGossip,
-    power_shift: IconParty,
-    reconciliation: IconAlliance,
-};
-
-/**
- * 获取事件对应的 SVG 图标组件
- * 如果没有匹配的图标，返回 IconParty 作为默认
- */
-export function getEventIcon(eventType: string): React.FC<IconProps> {
-    return EVENT_SVG_MAP[eventType] || IconParty;
-}
-
-/**
- * EventIcon — 根据事件类型渲染对应 SVG 图标
- */
-export const EventIcon: React.FC<IconProps & { eventType: string }> = ({ eventType, ...rest }) => {
-    const Comp = getEventIcon(eventType);
-    return <Comp {...rest} />;
-};
-
 // ── 用于替代 NPC 头像 emoji 的彩色首字母头像 ──────────
 
 /**

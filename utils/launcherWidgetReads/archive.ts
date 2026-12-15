@@ -1,9 +1,8 @@
 /**
  * 桌面组件「档案」一组的数据库读法。桌面是热路径（docs/performance.md），每个读法只取要显示的那一点：
  *
- * - 学习进度、冒险进度：课程带整本教材、跑团带全部日志，单条就大。读 widgetDigest 覆盖索引的键（openKeyCursor），
+ * - 冒险进度：跑团带全部日志，单条就大。读 widgetDigest 覆盖索引的键（openKeyCursor），
  *   记录本身不读。缺摘要的旧记录（升级前的数据、旧备份恢复出来的）在这里补一次，之后保存时由 db.ts 维护。
- * - 攻略进度：一局几十 KB，按 charId_lastPlayedAt 索引倒着取这个角色最近的一局，只读这一条。
  * - 记忆便利贴：置顶的走 charId_pinnedUntil 索引只取没过期的那几条；没有置顶时在 charId 索引上
  *   count 一下、按小时种子 advance 到某一条，只读到挑中的那条为止。
  * - 哔哔新动态：整份数据是一行 JSON，摘要存在同一行里。行本身还是要读出来（IndexedDB 不能只读一个字段），
@@ -11,7 +10,7 @@
  * - API 用量：调用记录表里和整份记录并排存一条按天汇总，写记录的同一个事务里更新。缺汇总时让记录重写一遍补上。
  */
 import { DB, openDB, API_USAGE_DAILY_ID, WIDGET_DIGEST_INDEX, gameWidgetDigest, type ApiUsageDay, type GameWidgetDigest } from '../db';
-import type { GameSession, GuidebookSession } from '../../types';
+import type { GameSession } from '../../types';
 import type { MemoryNode } from '../memoryPalace/types';
 import { FRIEND_FEED_KEY, normalizePublicFriendFeed, parseFriendFeed } from '../friendFeed';
 import {
@@ -67,23 +66,6 @@ async function readLatestDigest<T>(storeName: string, rebuild: (row: any) => T):
 /** 最近玩的一局跑团（按 lastPlayedAt，与跑团列表同一个排序）。 */
 export const readLatestGameDigest = () =>
     readLatestDigest<GameWidgetDigest>('games', (game: GameSession) => gameWidgetDigest(game));
-
-/** 某个角色最近的一局攻略。 */
-export async function readLatestGuidebookSession(charId: string): Promise<GuidebookSession | null> {
-    const db = await openDB();
-    if (!db.objectStoreNames.contains('guidebook')) return null;
-    return new Promise((resolve, reject) => {
-        const tx = db.transaction('guidebook', 'readonly');
-        const store = tx.objectStore('guidebook');
-        let session: GuidebookSession | null = null;
-        if (store.indexNames.contains('charId_lastPlayedAt')) {
-            const request = store.index('charId_lastPlayedAt').openCursor(IDBKeyRange.bound([charId, -Infinity], [charId, Infinity]), 'prev');
-            request.onsuccess = () => { session = request.result?.value ?? null; };
-        }
-        tx.oncomplete = () => resolve(session);
-        tx.onerror = tx.onabort = () => reject(tx.error);
-    });
-}
 
 /**
  * 便利贴上那一条：有没过期的置顶就从置顶里挑，否则从这个角色的全部记忆里挑。挑法都是按小时种子，

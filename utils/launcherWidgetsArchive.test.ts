@@ -1,5 +1,5 @@
 /**
- * 桌面组件「档案」一组：记忆便利贴、哔哔新动态、冒险进度、攻略进度、API 用量。
+ * 桌面组件「档案」一组：记忆便利贴、哔哔新动态、冒险进度、API 用量。
  * - 读法（fake-indexeddb 上真跑）：只读要显示的那一点，缺摘要的旧数据能补上，结果与「整表读再挑」一致。
  * - 纯函数：挑选、截句、按天汇总的边界。
  * - 组件：每个尺寸的静态预览同步出内容；喂毒药串时私人数据不进属性。
@@ -7,7 +7,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GameSession, GuidebookSession } from '../types';
+import type { GameSession } from '../types';
 import type { MemoryNode } from './memoryPalace/types';
 import { API_USAGE_DAILY_ID, DB, apiUsageByDay, firstSentence, gameWidgetDigest, openDB } from './db';
 import { FRIEND_FEED_KEY, mutateFriendFeed, type FriendPost } from './friendFeed';
@@ -16,12 +16,10 @@ import {
     readApiUsageDay,
     readFriendFeedDigest,
     readLatestGameDigest,
-    readLatestGuidebookSession,
     readMemoryNote,
 } from './launcherWidgetReads/archive';
 import {
     friendFeedPostsForSize,
-    guidebookProgressView,
     isFriendFeedWidgetDigest,
     memoryHourSeed,
     seededOffset,
@@ -87,25 +85,6 @@ describe('冒险进度：覆盖索引只读摘要', () => {
         await rawClear('games');
         await rawPut('games', game('legacy', 9));
         expect((await readLatestGameDigest())?.[7]).toBe('雾气漫过码头。');
-    });
-});
-
-describe('攻略进度', () => {
-    const session = (id: string, charId: string, lastPlayedAt: number): GuidebookSession => ({
-        id, charId, lastPlayedAt, createdAt: 1, initialAffinity: 20, currentAffinity: 55, maxRounds: 8, currentRound: 3,
-        mode: 'manual', rounds: [], status: 'playing',
-    });
-    it('只取这个角色最近的一局', async () => {
-        await DB.saveGuidebookSession(session('s1', 'gb-a', 10));
-        await DB.saveGuidebookSession(session('s2', 'gb-a', 30));
-        await DB.saveGuidebookSession(session('s3', 'gb-b', 99));
-        await settle();
-        expect((await readLatestGuidebookSession('gb-a'))?.id).toBe('s2');
-        expect(await readLatestGuidebookSession('gb-none')).toBeNull();
-    });
-    it('结束的局显示结局卡标题和最终好感', () => {
-        const view = guidebookProgressView({ ...session('s', 'c', 1), status: 'ended', endCard: { title: '心动结局', finalAffinity: 88, charVerdict: '', highlights: [] } });
-        expect(view).toMatchObject({ ended: true, endTitle: '心动结局', currentAffinity: 88, initialAffinity: 20 });
     });
 });
 
@@ -192,7 +171,7 @@ describe('API 用量：按天汇总与调用记录同事务写', () => {
 });
 
 describe('老用户升级到 v75', () => {
-    it('已有的课程、跑团、攻略、记忆照常可读，新索引补建，组件读法拿到旧数据', async () => {
+    it('已有的跑团、记忆照常可读，新索引补建，组件读法拿到旧数据', async () => {
         const { IDBFactory } = await import('fake-indexeddb');
         const factory = new IDBFactory();
         vi.stubGlobal('indexedDB', factory);
@@ -202,7 +181,6 @@ describe('老用户升级到 v75', () => {
                 request.onupgradeneeded = () => {
                     const db = request.result;
                     db.createObjectStore('games', { keyPath: 'id' }).put(game('old-game', 7));
-                    db.createObjectStore('guidebook', { keyPath: 'id' }).put({ id: 'old-gb', charId: 'u1', lastPlayedAt: 3, status: 'playing' });
                     const nodes = db.createObjectStore('memory_nodes', { keyPath: 'id' });
                     nodes.createIndex('charId', 'charId');
                     nodes.put(node('old-pin', 'u1', { pinnedUntil: 9e15 }));
@@ -219,10 +197,8 @@ describe('老用户升级到 v75', () => {
                 expect(db.version).toBe(78);
                 const indexes = (store: string) => Array.from(db.transaction(store).objectStore(store).indexNames);
                 expect(indexes('games')).toContain('widgetDigest');
-                expect(indexes('guidebook')).toContain('charId_lastPlayedAt');
                 expect(indexes('memory_nodes')).toEqual(expect.arrayContaining(['charId', 'charId_pinnedUntil']));
                 expect((await fresh.readLatestGameDigest())?.[1]).toBe('冒险old-game');
-                expect((await fresh.readLatestGuidebookSession('u1'))?.id).toBe('old-gb');
                 expect((await fresh.readMemoryNote('u1', Date.now()))?.id).toBe('old-pin');
             } finally { db.close(); }
         } finally {
@@ -318,9 +294,6 @@ vi.mock('../components/launcher/widgetData/archive', async importOriginal => {
         useTrpgProgress: (preview: boolean) => mode.poison
             ? { title: text, themeLabel: '恐怖', health: POISON.numberA, sanity: POISON.numberB, gold: POISON.numberC, location: text, gmLine: text }
             : actual.useTrpgProgress(preview),
-        useGuidebookProgress: (charId: string | undefined, preview: boolean) => mode.poison
-            ? { initialAffinity: POISON.numberA, currentAffinity: POISON.numberB, round: POISON.numberC, maxRounds: POISON.unread, endTitle: '', ended: false }
-            : actual.useGuidebookProgress(charId, preview),
         useApiUsageToday: (preview: boolean) => mode.poison
             ? { calls: POISON.numberA, failures: POISON.numberB, tokens: POISON.numberC }
             : actual.useApiUsageToday(preview),
@@ -331,7 +304,6 @@ const WIDGETS = [
     ['memoryNote', '../components/launcher/widgets/MemoryNoteWidget', ['2x2', '4x2'], '便利店门口'],
     ['friendFeedLatest', '../components/launcher/widgets/FriendFeedLatestWidget', ['2x2', '4x2', '4x4'], '橘子汽水'],
     ['trpgProgress', '../components/launcher/widgets/TrpgProgressWidget', ['2x2', '4x2'], '雾港的失踪案'],
-    ['guidebookProgress', '../components/launcher/widgets/GuidebookProgressWidget', ['2x2'], '64'],
     ['apiUsage', '../components/launcher/widgets/ApiUsageWidget', ['2x2'], '128'],
 ] as const;
 
@@ -365,7 +337,7 @@ describe('私人数据只在文本节点里', () => {
         try {
             for (const size of sizes) {
                 const html = await render(kind, path, size, false);
-                expect(textOf(html), `${kind} ${size}`).toMatch(kind === 'guidebookProgress' || kind === 'apiUsage' ? String(POISON.numberA) : 'POISON');
+                expect(textOf(html), `${kind} ${size}`).toMatch(kind === 'apiUsage' ? String(POISON.numberA) : 'POISON');
                 for (const attribute of attributesOf(html)) {
                     for (const forbidden of FORBIDDEN_IN_ATTRIBUTES) expect(attribute, `${kind} ${size}`).not.toContain(forbidden);
                 }

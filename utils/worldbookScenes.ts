@@ -74,8 +74,6 @@ export const WORLDBOOK_SCENE_CATEGORIES = [
             { id: 'apps.timeContract', label: '时光契约' },
             { id: 'apps.journal', label: '交换日记' },
             { id: 'apps.songwriting', label: '写歌' },
-            { id: 'apps.guidebook', label: '攻略本' },
-            { id: 'apps.lifeSim', label: '都市人生' },
             { id: 'apps.freeRoam', label: '自由活动' },
             { id: 'apps.vrFreeRoam', label: '彼方·自由活动' },
             { id: 'apps.vrTheater', label: '彼方·剧院' },

@@ -50,7 +50,6 @@ import SparkHotWidget from './widgets/SparkHotWidget';
 import MemoryNoteWidget from './widgets/MemoryNoteWidget';
 import FriendFeedLatestWidget from './widgets/FriendFeedLatestWidget';
 import TrpgProgressWidget from './widgets/TrpgProgressWidget';
-import GuidebookProgressWidget from './widgets/GuidebookProgressWidget';
 import ApiUsageWidget from './widgets/ApiUsageWidget';
 
 const LAUNCHER_WIDGET_COMPONENTS: Readonly<Record<string, LauncherWidgetComponent>> = {
@@ -99,7 +98,6 @@ const LAUNCHER_WIDGET_COMPONENTS: Readonly<Record<string, LauncherWidgetComponen
     memoryNote: MemoryNoteWidget,
     friendFeedLatest: FriendFeedLatestWidget,
     trpgProgress: TrpgProgressWidget,
-    guidebookProgress: GuidebookProgressWidget,
     apiUsage: ApiUsageWidget,
     // 新的内置组件在这里登记，写成 `kind: 组件`
 };

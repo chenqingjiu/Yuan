@@ -4601,7 +4601,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               'room_notes', 'groups', 'journal_stickers', 'social_posts', 'games', 'worldbooks', 'story_theaters', 'story_theater_presets', 'story_theater_masks', 'songs',
               'bank_transactions', 'bank_data',
               'xhs_activities', 'xhs_owned_posts', 'xhs_stock',
-              'guidebook', 'scheduled_messages', 'life_sim',
+              'scheduled_messages',
               'handbook', 'trackers', 'tracker_entries', 'hotnews_snapshots',
               'memory_nodes', 'memory_vectors', 'memory_links', 'topic_boxes', 'anticipations', 'event_boxes',
               'room_plates', 'digest_reports',
@@ -4991,7 +4991,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               xhs_activities: 'xhsActivities',
               xhs_owned_posts: 'xhsOwnedPosts',
               xhs_stock: 'xhsStockImages',
-              guidebook: 'guidebookSessions',
               scheduled_messages: 'scheduledMessages',
               handbook: 'handbooks',
               trackers: 'trackers',
@@ -5162,7 +5161,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                       }
                       break;
                   }
-                  case 'life_sim': backupData.lifeSimState = Array.isArray(processedData) ? (processedData[0] || null) : (processedData || null); break;
                   case 'vr_music': backupData.vrMusicRoom = Array.isArray(processedData) ? (processedData[0] || undefined) : (processedData || undefined); break;
                   case 'vr_guestbook': backupData.vrGuestbook = Array.isArray(processedData) ? (processedData[0] || undefined) : (processedData || undefined); break;
                   default: throw new Error(`未配置备份字段：${storeName}`);

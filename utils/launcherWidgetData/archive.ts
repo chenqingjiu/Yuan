@@ -1,8 +1,7 @@
 /**
- * 桌面组件「档案」一组（记忆便利贴、哔哔新动态、学习进度、冒险进度、攻略进度、API 用量）的纯计算和静态预览示例数据。
+ * 桌面组件「档案」一组（记忆便利贴、哔哔新动态、冒险进度、API 用量）的纯计算和静态预览示例数据。
  * 不碰数据库；读法在 utils/launcherWidgetReads/archive.ts，取数 Hook 在 components/launcher/widgetData/archive.ts。
  */
-import type { GuidebookSession } from '../../types';
 import type { MemoryNode } from '../memoryPalace/types';
 import type { ApiUsageDay, GameWidgetDigest } from '../db';
 import type { FriendFeedState } from '../friendFeed';
@@ -115,30 +114,6 @@ export function trpgProgressView(digest: GameWidgetDigest): TrpgProgressView {
     return { title, themeLabel: GAME_THEME_LABELS[theme] || '', health, sanity, gold, location, gmLine };
 }
 
-// ─── 攻略进度 ────────────────────────────────────────────
-
-export interface GuidebookProgressView {
-    initialAffinity: number;
-    currentAffinity: number;
-    round: number;
-    maxRounds: number;
-    /** 结束了才有：结局卡标题 */
-    endTitle: string;
-    ended: boolean;
-}
-
-export function guidebookProgressView(session: GuidebookSession): GuidebookProgressView {
-    const ended = session.status === 'ended';
-    return {
-        initialAffinity: Math.round(session.initialAffinity || 0),
-        currentAffinity: Math.round(session.endCard?.finalAffinity ?? session.currentAffinity ?? 0),
-        round: Math.max(0, session.currentRound || 0),
-        maxRounds: Math.max(0, session.maxRounds || 0),
-        endTitle: ended ? (session.endCard?.title || '').trim() : '',
-        ended,
-    };
-}
-
 // ─── API 用量 ────────────────────────────────────────────
 
 export const EMPTY_API_USAGE: ApiUsageDay = { calls: 0, failures: 0, tokens: 0 };
@@ -174,7 +149,5 @@ export const PREVIEW_TRPG: TrpgProgressView = {
     title: '雾港的失踪案', themeLabel: '恐怖', health: 72, sanity: 58, gold: 120,
     location: '旧码头仓库', gmLine: '潮湿的木门在你身后吱呀一声合上了。',
 };
-
-export const PREVIEW_GUIDEBOOK: GuidebookProgressView = { initialAffinity: 30, currentAffinity: 64, round: 6, maxRounds: 10, endTitle: '', ended: false };
 
 export const PREVIEW_API_USAGE: ApiUsageDay = { calls: 128, failures: 3, tokens: 412_300 };

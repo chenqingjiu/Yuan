@@ -12,7 +12,7 @@ const SELF_HANDLED: AppID[] = [
     AppID.Date, AppID.User, AppID.Journal, AppID.Schedule, AppID.Room, AppID.CheckPhone,
     AppID.FAQ, AppID.Game, AppID.Worldbook, AppID.Bank,
     AppID.XhsStock, AppID.XhsFreeRoam, AppID.Browser, AppID.Songwriting, AppID.Music,
-    AppID.Call, AppID.VoiceDesigner, AppID.Guidebook, AppID.LifeSim, AppID.MemoryPalace,
+    AppID.Call, AppID.VoiceDesigner, AppID.MemoryPalace,
     AppID.Handbook, AppID.QQBridge, AppID.HotNews, AppID.WorldHome, AppID.CharCreatorDev,
     AppID.SpecialMoments, AppID.FriendFeed, AppID.LifeRecord,
 ];
@@ -36,9 +36,9 @@ describe('shellHandlesSafeArea', () => {
     const CHROME_TOP_SOURCES = [
         'SocialApp', 'XhsStockApp', 'XhsFreeRoamApp', 'BrowserApp', 'music/MusicUI', 'MusicApp',
         'SongwritingApp', 'WorldbookApp', 'GameApp', 'VoiceDesignerApp', 'PersonaSim', 'DateApp',
-        'GuidebookApp', 'CheckPhone', 'Gallery', 'HandbookApp', 'Settings', 'JournalApp',
+        'CheckPhone', 'Gallery', 'HandbookApp', 'Settings', 'JournalApp',
         'UserApp', 'CharCreatorDevApp', 'WorldHomeApp', 'BankApp', 'CallApp', 'HotNewsApp',
-        'MemoryPalaceApp', 'FAQApp', 'Character', 'ScheduleApp', 'QQBridge', 'Appearance', 'LifeSimApp',
+        'MemoryPalaceApp', 'FAQApp', 'Character', 'ScheduleApp', 'QQBridge', 'Appearance',
         'pixelHome/PixelHomeView', 'pixelHome/MemoryDiveMode',
     ];
     const readApp = (name: string) => readFileSync(path.resolve(__dirname, `../apps/${name}.tsx`), 'utf8');

@@ -24,7 +24,7 @@ const tableFields: Partial<Record<keyof FullBackupData, string>> = {
     assets: 'assets', galleryImages: 'gallery', diaries: 'diaries', tasks: 'tasks', anniversaries: 'anniversaries',
     roomTodos: 'room_todos', roomNotes: 'room_notes', socialPosts: 'social_posts', games: 'games',
     worldbooks: 'worldbooks', storyTheaters: 'story_theaters', storyTheaterPresets: 'story_theater_presets', storyTheaterMasks: 'story_theater_masks',
-    songs: 'songs', guidebookSessions: 'guidebook', scheduledMessages: 'scheduled_messages',
+    songs: 'songs', scheduledMessages: 'scheduled_messages',
     bankTransactions: 'bank_transactions', xhsActivities: 'xhs_activities', xhsOwnedPosts: 'xhs_owned_posts', xhsStockImages: 'xhs_stock',
     memoryNodes: 'memory_nodes', memoryVectors: 'memory_vectors', memoryLinks: 'memory_links', topicBoxes: 'topic_boxes',
     anticipations: 'anticipations', eventBoxes: 'event_boxes', roomPlates: 'room_plates', digestReports: 'digest_reports', memoryBatches: 'memory_batches',
@@ -120,7 +120,6 @@ export async function importLegacyAsIndependentUser(data: FullBackupData, zip: a
         };
     });
     if (data.userProfile) tables.user_profile = [{ ...data.userProfile, id: 'me' }];
-    if (data.lifeSimState) tables.life_sim = [{ ...data.lifeSimState, id: 'main' }];
     if (data.vrMusicRoom) tables.vr_music = [{ ...data.vrMusicRoom, id: 'state' }];
     if (data.vrGuestbook) tables.vr_guestbook = [{ ...data.vrGuestbook, id: 'board' }];
     if (data.collaborationSettings) tables.collab_settings = [data.collaborationSettings];

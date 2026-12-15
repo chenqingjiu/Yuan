@@ -64,7 +64,6 @@ const ACNH_ICON_MAP: Partial<Record<AppID, React.ReactNode>> = {
     <circle cx="32" cy="45.5" r="6" fill={BROWN} /><circle cx="50" cy="45.5" r="6" fill={BROWN} /><circle cx="68" cy="45.5" r="6" fill={BROWN} />
   </>),
   [AppID.Character]: draw([20, 15, 80, 86], faceGlyph),
-  [AppID.LifeSim]: draw([20, 15, 80, 86], faceGlyph),
   [AppID.MemoryPalace]: draw([14, 18, 86, 84], <>
     <path d="M50 18 L86 46 H14 Z" fill={CREAM} />
     <rect x="24" y="46" width="52" height="38" rx="5" fill={CREAM} />
@@ -125,7 +124,6 @@ const ACNH_ICON_MAP: Partial<Record<AppID, React.ReactNode>> = {
   </>),
   [AppID.Journal]: draw([21, 24, 79, 77], bookGlyph),
   [AppID.Worldbook]: draw([21, 24, 79, 77], bookGlyph),
-  [AppID.Guidebook]: draw([21, 24, 79, 77], bookGlyph),
   [AppID.LifeRecord]: draw([21, 22, 79, 79], <>
     <rect x="23" y="24" width="54" height="54" rx="10" fill={CREAM} />
     <path d="M56 36 C65 36 68 46 60 55 C53 62 43 60 40 54 C42 44 48 36 56 36Z" fill="#82D5BB" />

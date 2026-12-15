@@ -308,7 +308,7 @@ const LiveBoard = React.memo<{
     return (
         <div className="absolute inset-x-4 z-[32] rounded-[1.15rem] overflow-hidden h-[4.8rem]"
             style={{ top: 'calc(var(--chrome-top, var(--safe-top, 0px)) + 4.55rem)', border: `1.5px solid ${PAL.frameSoft}`, boxShadow: dark ? '0 6px 16px rgba(0,0,0,0.35)' : '0 6px 16px var(--tg-glow25)' }}>
-            {/* 底：自定义图，或角色头像拉伸铺底（攻略本选人那味儿）；按明暗罩玻璃纱 */}
+            {/* 底：自定义图，或角色头像拉伸铺底；按明暗罩玻璃纱 */}
             {bgImg ? (
                 <TokenImg value={bgImg} className="absolute inset-0 w-full h-full object-cover" draggable={false} loading="lazy" alt="" />
             ) : (

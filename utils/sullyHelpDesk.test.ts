@@ -174,8 +174,6 @@ it.each([
     ['群聊手动整理话题盒要点哪个按钮', '群聊', '立即整理当前可归档内容'],
     ['怎么把世界书挂到角色身上', '世界书', '扩展设定 (Worldbooks)'],
     ['换设备怎么用 WebDAV 恢复个人备份', '设置', '先测试连接'],
-    ['我设置了三个不同好感度的选项，到底谁来选', '攻略本', '角色根据性格选择一项'],
-    ['城市里点了吃瓜围观会浪费一个回合吗', '都市人生', '围观会推进一轮'],
     ['七道默契题做完还能重看答卷吗', '特别时光', '结果页可回顾答卷'],
     ['歌词总是比歌声慢，怎么单独调这一首', '音乐', '歌词对轴'],
     ['PSD 的图层怎么分成部件', '捏脸·开发', '顶层组对应类目'],
@@ -198,12 +196,12 @@ it.each([
 
 it('switches workflows when a new question names a different operation', () => {
     const result = buildHelpDeskKnowledge([], [])([
-        { role: 'user', content: '城市里点了吃瓜围观会浪费一个回合吗？' },
+        { role: 'user', content: '七道默契题做完还能重看答卷吗？' },
         { role: 'assistant', content: '先识别 PDF 的文字。' },
-        { role: 'user', content: '给三个选项设好感度是我选还是他选？' },
+        { role: 'user', content: '歌词总是比歌声慢，怎么单独调这一首？' },
     ]);
-    expect(result).toContain('【攻略本】');
-    expect(result).not.toContain('【都市人生】');
+    expect(result).toContain('【音乐】');
+    expect(result).not.toContain('【特别时光】');
 });
 
 it('gives the selected memory system current storage, reading and recall rules even on a short follow-up', () => {

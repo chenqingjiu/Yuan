@@ -94,7 +94,6 @@ describe('内置种类表', () => {
             'charGallery|TA 的相册|gallery|2x2,4x2,4x4||character||',
             'apiUsage|API 用量|settings|2x2||||',
             'storage|存储空间|settings|2x1,2x2||||',
-            'guidebookProgress|攻略进度|guidebook|2x2||character||',
             'charListening|TA 在听|music|2x1,2x2||character||',
             'roomTodo|TA 的今日待办|room|2x2,4x2||character||',
             'roomNote|TA 的小纸条|room|2x1,2x2||character||',

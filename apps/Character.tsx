@@ -1116,7 +1116,7 @@ ${isInitialGeneration ? `
       if (!formData) return;
       
       const {
-          id, memories, refinedMemories, activeMemoryMonths, impression, guidebookInsights,
+          id, memories, refinedMemories, activeMemoryMonths, impression,
           ...rest
       } = formData;
 

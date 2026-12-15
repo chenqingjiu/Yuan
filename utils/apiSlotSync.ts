@@ -8,7 +8,7 @@
  *    合并触发一次主动消息 2.0 云端凭据同步。
  */
 
-import type { APIConfig, ApiPreset, CharacterProfile, DialogueApiConfig, LifeSimState } from '../types';
+import type { APIConfig, ApiPreset, CharacterProfile, DialogueApiConfig } from '../types';
 import { openCollaborationSpace } from '../features/collaboration/store';
 import type { CollaborationApiProfile, CollaborationSettings } from '../features/collaboration/types';
 import {
@@ -139,10 +139,9 @@ export async function collectPresetUsageSummary(
   // 当前空间 IndexedDB 中的独立 App 配置
   try {
     const db = await openDB();
-    const [friendAsset, vrRow, lifeSimRow] = await Promise.all([
+    const [friendAsset, vrRow] = await Promise.all([
       idbGet<{ id: string; data?: string }>(db, 'assets', FRIEND_FEED_ASSET_ID).catch(() => undefined),
       idbGet<{ id: string; config?: DialogueApiConfig | null }>(db, 'vr_settings', 'api').catch(() => undefined),
-      idbGet<LifeSimState>(db, 'life_sim', 'main').catch(() => undefined),
     ]);
     if (friendAsset?.data) {
       try {
@@ -151,7 +150,6 @@ export async function collectPresetUsageSummary(
       } catch { /* ignore */ }
     }
     if (isSlotActivelyBoundToPreset(vrRow?.config, presetId)) labels.push('彼方');
-    if (isSlotActivelyBoundToPreset(lifeSimRow?.independentApiConfig, presetId)) labels.push('模拟人生');
   } catch {
     // 测试或无 IDB 环境静默跳过
   }
@@ -171,11 +169,10 @@ export async function collectPresetUsageSummary(
     for (const space of otherSpaces) {
       try {
         const db = await openSpaceDB(space.id);
-        const [chars, friendAsset, vrRow, lifeSimRow] = await Promise.all([
+        const [chars, friendAsset, vrRow] = await Promise.all([
           idbGetAll<CharacterProfile>(db, 'characters').catch(() => []),
           idbGet<{ id: string; data?: string }>(db, 'assets', FRIEND_FEED_ASSET_ID).catch(() => undefined),
           idbGet<{ id: string; config?: DialogueApiConfig | null }>(db, 'vr_settings', 'api').catch(() => undefined),
-          idbGet<LifeSimState>(db, 'life_sim', 'main').catch(() => undefined),
         ]);
         otherSpacesCount += chars.filter((c) => isSlotActivelyBoundToPreset(c.dialogueApi, presetId)).length;
         if (friendAsset?.data) {
@@ -184,7 +181,6 @@ export async function collectPresetUsageSummary(
           } catch { /* ignore */ }
         }
         if (isSlotActivelyBoundToPreset(vrRow?.config, presetId)) otherSpacesCount += 1;
-        if (isSlotActivelyBoundToPreset(lifeSimRow?.independentApiConfig, presetId)) otherSpacesCount += 1;
       } catch { /* ignore single space error */ }
 
       try {
@@ -260,11 +256,6 @@ async function refreshSpaceIdbSnapshots(spaceId: string, preset: ApiPreset): Pro
       if (spaceId === SESSION_SPACE_ID && typeof window !== 'undefined') {
         try { window.dispatchEvent(new CustomEvent('vr-api-changed')); } catch { /* ignore */ }
       }
-    }
-
-    const lifeSimRow = await idbGet<LifeSimState & { id?: string }>(db, 'life_sim', 'main').catch(() => undefined);
-    if (lifeSimRow && isSlotActivelyBoundToPreset(lifeSimRow.independentApiConfig, preset.id)) {
-      await idbPutMany(db, 'life_sim', [{ ...lifeSimRow, id: 'main', independentApiConfig: nextSlot }]);
     }
   } catch (err) {
     console.warn(`[apiSlotSync] 空间 ${spaceId} 刷新预设快照跳过`, err);
@@ -407,14 +398,6 @@ export async function autoBindLegacyStorageSlotsOnce(presets: readonly ApiPreset
       const bound = autoBindUniquePreset(vrRow.config, presets, { credentialsOnly: true });
       if (bound?.boundPresetId) {
         await idbPutMany(db, 'vr_settings', [{ id: 'api', config: bound.slot }]);
-      }
-    }
-
-    const lifeSimRow = await idbGet<LifeSimState & { id?: string }>(db, 'life_sim', 'main').catch(() => undefined);
-    if (lifeSimRow?.independentApiConfig && !lifeSimRow.independentApiConfig.presetId && !isBlankApiSlot(lifeSimRow.independentApiConfig)) {
-      const bound = autoBindUniquePreset(lifeSimRow.independentApiConfig as DialogueApiConfig, presets, { credentialsOnly: true });
-      if (bound?.boundPresetId) {
-        await idbPutMany(db, 'life_sim', [{ ...lifeSimRow, id: 'main', independentApiConfig: bound.slot }]);
       }
     }
   } catch {

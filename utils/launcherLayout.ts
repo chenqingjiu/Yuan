@@ -726,7 +726,6 @@ const WIDGET_ADD_KIND_LABELS: Readonly<Record<string, string>> = {
     charGallery: 'TA 的相册',
     apiUsage: 'API 用量',
     storage: '存储空间',
-    guidebookProgress: '攻略进度',
     charListening: 'TA 在听',
     roomTodo: 'TA 的今日待办',
     roomNote: 'TA 的小纸条',

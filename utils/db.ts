@@ -57,8 +57,8 @@ import {
     CharacterProfile, ChatTheme, Message, UserProfile,
     Task, Anniversary, DiaryEntry, RoomTodo, RoomNote, DailySchedule,
     GalleryImage, FullBackupData, GroupProfile, SocialPost, GameSession, Worldbook, Emoji, EmojiCategory,
-    BankTransaction, SavingsGoal, BankFullState, DollhouseState, XhsStockImage, XhsActivityRecord, XhsOwnedPost, SongSheet, GuidebookSession,
-    LifeSimState, HandbookEntry, Tracker, TrackerEntry, HotNewsSnapshot,
+    BankTransaction, SavingsGoal, BankFullState, DollhouseState, XhsStockImage, XhsActivityRecord, XhsOwnedPost, SongSheet,
+    HandbookEntry, Tracker, TrackerEntry, HotNewsSnapshot,
     LifeRecord, MedPlan, LifeRecordSettings, WorkoutRoutine, CharacterGroup,
     VRWorldNovel, VRLibraryCategory, VRNovelAnnotation, CustomCreatorPart, VRMusicRoomState, VRGuestbookState, VRScript, VRStagedPlay, VRLetter,
     WorldProfile, WorldEpisode, StoryTheaterEntry, StoryTheaterPreset, StoryTheaterMask,
@@ -90,7 +90,7 @@ const DB_NAME = spaceDatabaseName('AetherOS_Data');
 // v72: home projection reads only home-source rows, never scans private-chat history.
 // v73: direct home-turn lookups for incremental journal writes.
 // v74: merge master delivery lookup with both home indexes, including existing v73 databases.
-// v75：桌面组件只读用得到的那一点——games 加 widgetDigest 覆盖索引，guidebook 加 charId_lastPlayedAt，
+// v75：桌面组件只读用得到的那一点——games 加 widgetDigest 覆盖索引，
 //      memory_nodes 加 charId_pinnedUntil（见 docs/launcher-widgets.md「取数规则」）。都是在已有表上建索引，老数据照常可读。
 // v76：只索引用户明确排入角色日程的记录。未关联和待确认的记录没有索引项。
 // v78：生活记录独立 App 新增 workout_routines（跟练动作本）。
@@ -168,8 +168,6 @@ const STORE_XHS_STOCK = 'xhs_stock';
 const STORE_XHS_ACTIVITIES = 'xhs_activities';
 const STORE_XHS_OWNED_POSTS = 'xhs_owned_posts';
 const STORE_SONGS = 'songs';
-const STORE_GUIDEBOOK = 'guidebook';
-const STORE_LIFE_SIM = 'life_sim';
 const STORE_DAILY_SCHEDULE = 'daily_schedule';
 const STORE_HANDBOOK = 'handbook'; // 跨角色聚合手账，每天一条 entry，id = 'YYYY-MM-DD'
 const STORE_TRACKERS = 'trackers';                // 手账打卡 tracker 定义
@@ -331,7 +329,7 @@ function makeSpaceOpener(DB_NAME: string) {
         // (用户先跑过更新的 build / 另一个 tab 升过级 / SW 缓存了更新的 bundle),
         // 带 DB_VERSION 打开会抛 VersionError("lower version than existing")。
         // 旧逻辑直接 reject → 整个 origin 的 IndexedDB 读写全挂: SYSTEM ERROR、
-        // 美化(themes 存在库里)读不出来、线下(LifeSim)进不去。其实更高版本的 store
+        // 美化(themes 存在库里)读不出来、线下模式进不去。其实更高版本的 store
         // 只是当前 schema 的超集, 不带版本号打开就能连到现有版本、读写完全兼容,
         // 不需要也不能降级建表。所以这里回退到「不带版本号 open」一次而不是报死。
         if (err?.name === 'VersionError') {
@@ -565,8 +563,6 @@ function makeSpaceOpener(DB_NAME: string) {
       createStore(STORE_FANWAI_STORIES, { keyPath: 'id' });
       createStore(STORE_COLLECTED_LETTERS, { keyPath: 'id' });
       createStore(STORE_SONGS, { keyPath: 'id' });
-      createStore(STORE_GUIDEBOOK, { keyPath: 'id' });
-      createStore(STORE_LIFE_SIM, { keyPath: 'id' });
       createStore(STORE_DAILY_SCHEDULE, { keyPath: 'id' });
       createStore(STORE_HANDBOOK, { keyPath: 'id' });
 
@@ -708,7 +704,6 @@ function makeSpaceOpener(DB_NAME: string) {
       ensureIndex(STORE_ANNIVERSARIES, 'charId', 'charId');
       ensureIndex(STORE_ANNIVERSARIES, appointmentIndex, 'appointment.charId');
       ensureIndex(STORE_GAMES, WIDGET_DIGEST_INDEX, 'widgetDigest');
-      ensureIndex(STORE_GUIDEBOOK, 'charId_lastPlayedAt', ['charId', 'lastPlayedAt']);
       ensureIndex('memory_nodes', 'charId_pinnedUntil', ['charId', 'pinnedUntil']);
 
       // ─── Pixel Home（像素家园）stores ───────────────
@@ -4409,59 +4404,6 @@ export const DB = {
       transaction.objectStore(STORE_SONGS).delete(id);
   },
 
-  // --- Guidebook (攻略本) ---
-  getAllGuidebookSessions: async (): Promise<GuidebookSession[]> => {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(STORE_GUIDEBOOK)) return [];
-      return new Promise((resolve, reject) => {
-          const transaction = db.transaction(STORE_GUIDEBOOK, 'readonly');
-          const store = transaction.objectStore(STORE_GUIDEBOOK);
-          const request = store.getAll();
-          request.onsuccess = () => resolve(request.result || []);
-          request.onerror = () => reject(request.error);
-      });
-  },
-
-  saveGuidebookSession: async (session: GuidebookSession): Promise<void> => {
-      const db = await openDB();
-      const transaction = db.transaction(STORE_GUIDEBOOK, 'readwrite');
-      transaction.objectStore(STORE_GUIDEBOOK).put(session);
-  },
-
-  deleteGuidebookSession: async (id: string): Promise<void> => {
-      const db = await openDB();
-      const transaction = db.transaction(STORE_GUIDEBOOK, 'readwrite');
-      transaction.objectStore(STORE_GUIDEBOOK).delete(id);
-  },
-
-  // ── LifeSim (模拟人生) ────────────────────────────────────
-  getLifeSimState: async (): Promise<LifeSimState | null> => {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(STORE_LIFE_SIM)) return null;
-      return new Promise((resolve, reject) => {
-          const transaction = db.transaction(STORE_LIFE_SIM, 'readonly');
-          const request = transaction.objectStore(STORE_LIFE_SIM).get('main');
-          request.onsuccess = () => resolve(request.result || null);
-          request.onerror = () => reject(request.error);
-      });
-  },
-
-  saveLifeSimState: async (state: LifeSimState): Promise<void> => {
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-          const transaction = db.transaction(STORE_LIFE_SIM, 'readwrite');
-          transaction.objectStore(STORE_LIFE_SIM).put({ ...state, id: 'main' });
-          transaction.oncomplete = () => resolve();
-          transaction.onerror = () => reject(transaction.error);
-      });
-  },
-
-  clearLifeSimState: async (): Promise<void> => {
-      const db = await openDB();
-      const transaction = db.transaction(STORE_LIFE_SIM, 'readwrite');
-      transaction.objectStore(STORE_LIFE_SIM).clear();
-  },
-
   getRawStoreData: async (storeName: string): Promise<any[]> => {
       const db = await openDB();
       if (!db.objectStoreNames.contains(storeName)) return [];
@@ -4566,7 +4508,7 @@ export const DB = {
           });
       };
 
-      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, guidebookSessions, scheduledMessages, lifeSimStates, handbooks, trackers, trackerEntries, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, worlds, worldEpisodes, lifeRecords, medPlans, lifeRecordSettings, workoutRoutines] = await Promise.all([
+      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, scheduledMessages, handbooks, trackers, trackerEntries, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, worlds, worldEpisodes, lifeRecords, medPlans, lifeRecordSettings, workoutRoutines] = await Promise.all([
           getAllFromStore(STORE_CHARACTERS),
           getAllFromStore(STORE_CHAR_GROUPS),
           getAllFromStore(STORE_MESSAGES),
@@ -4595,9 +4537,7 @@ export const DB = {
           getAllFromStore(STORE_XHS_OWNED_POSTS),
           getAllFromStore(STORE_XHS_STOCK),
           getAllFromStore(STORE_SONGS),
-          getAllFromStore(STORE_GUIDEBOOK),
           getAllFromStore(STORE_SCHEDULED),
-          getAllFromStore(STORE_LIFE_SIM),
           getAllFromStore(STORE_HANDBOOK),
           getAllFromStore(STORE_TRACKERS),
           getAllFromStore(STORE_TRACKER_ENTRIES),
@@ -4637,9 +4577,7 @@ export const DB = {
           xhsOwnedPosts,
           xhsStockImages,
           songs,
-          guidebookSessions,
           scheduledMessages,
-          lifeSimState: lifeSimStates[0] || null,
           handbooks,
           trackers,
           trackerEntries,
@@ -4706,9 +4644,7 @@ export const DB = {
           STORE_GROUPS, STORE_JOURNAL_STICKERS, STORE_SOCIAL_POSTS, STORE_GAMES, STORE_WORLDBOOKS, STORE_STORY_THEATERS, STORE_STORY_THEATER_PRESETS, STORE_STORY_THEATER_MASKS, STORE_SONGS,
           STORE_BANK_TX, STORE_BANK_DATA,
           STORE_XHS_ACTIVITIES, STORE_XHS_OWNED_POSTS, STORE_XHS_STOCK,
-          STORE_GUIDEBOOK,
           STORE_SCHEDULED,
-          STORE_LIFE_SIM,
           STORE_DAILY_SCHEDULE,
           STORE_HANDBOOK,
           STORE_TRACKERS,
@@ -4800,9 +4736,7 @@ export const DB = {
           data.storyTheaterPresets !== undefined,
           data.storyTheaterMasks !== undefined,
           data.songs !== undefined,
-          data.guidebookSessions !== undefined,
           data.scheduledMessages !== undefined,
-          data.lifeSimState !== undefined,
           data.bankTransactions !== undefined,
           data.xhsActivities !== undefined,
           data.xhsOwnedPosts !== undefined,
@@ -5340,25 +5274,10 @@ export const DB = {
           await clearAndAdd(STORE_SONGS, data.songs, '歌曲', false);
           data.songs = undefined as any;
       }, data.songs?.length || 0);
-      await runSection('攻略本', data.guidebookSessions !== undefined, async () => {
-          await clearAndAdd(STORE_GUIDEBOOK, data.guidebookSessions, '攻略本', false);
-          data.guidebookSessions = undefined as any;
-      }, data.guidebookSessions?.length || 0);
       await runSection('定时消息', data.scheduledMessages !== undefined, async () => {
           await clearAndAdd(STORE_SCHEDULED, data.scheduledMessages || [], '定时消息', false);
           data.scheduledMessages = undefined as any;
       }, data.scheduledMessages?.length || 0);
-      await runSection('人生模拟', data.lifeSimState !== undefined, async () => {
-          if (!hasStore(STORE_LIFE_SIM)) return;
-          await beforeWrite(data.lifeSimState, '人生模拟', true);
-          await withStore(STORE_LIFE_SIM, store => {
-              store.clear();
-              if (data.lifeSimState) {
-                  store.put({ ...data.lifeSimState, id: 'main' });
-              }
-          });
-          data.lifeSimState = undefined as any;
-      }, data.lifeSimState ? 1 : 0);
       await runSection('银行流水', data.bankTransactions !== undefined, async () => {
           await clearAndAdd(STORE_BANK_TX, data.bankTransactions, '银行流水', false);
           data.bankTransactions = undefined as any;

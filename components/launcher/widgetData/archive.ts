@@ -1,5 +1,5 @@
 /**
- * 桌面组件「档案」一组的取数 Hook：记忆便利贴、哔哔新动态、学习进度、冒险进度、攻略进度、API 用量。
+ * 桌面组件「档案」一组的取数 Hook：记忆便利贴、哔哔新动态、冒险进度、API 用量。
  * 读法都在 utils/launcherWidgetReads/archive.ts，只读要显示的那一点；这里只管什么时候读。
  * 有专门信号的跟信号走（记忆变了、哔哔变了），其余挂载时读一次、窗口回到前台再读一次。
  * staticPreview 时不读库，直接给 utils/launcherWidgetData/archive.ts 里的示例数据。
@@ -15,20 +15,16 @@ import {
     readApiUsageDay,
     readFriendFeedDigest,
     readLatestGameDigest,
-    readLatestGuidebookSession,
     readMemoryNote,
 } from '../../../utils/launcherWidgetReads/archive';
 import {
     PREVIEW_API_USAGE,
     PREVIEW_FRIEND_FEED,
-    PREVIEW_GUIDEBOOK,
     PREVIEW_MEMORY_NOTE,
     PREVIEW_TRPG,
-    guidebookProgressView,
     memoryNoteView,
     trpgProgressView,
     type FriendFeedWidgetDigest,
-    type GuidebookProgressView,
     type MemoryNoteView,
     type TrpgProgressView,
 } from '../../../utils/launcherWidgetData/archive';
@@ -106,15 +102,6 @@ export function useTrpgProgress(staticPreview: boolean): TrpgProgressView | null
         return digest ? trpgProgressView(digest) : null;
     });
     return staticPreview ? PREVIEW_TRPG : view;
-}
-
-/** 某个角色最近一局攻略。charId 为空时不读；返回 null = 这个角色没玩过。 */
-export function useGuidebookProgress(charId: string | undefined, staticPreview: boolean): GuidebookProgressView | null | undefined {
-    const view = useWidgetRead(staticPreview || !charId ? null : `guidebook|${charId}`, async () => {
-        const session = await readLatestGuidebookSession(charId!);
-        return session ? guidebookProgressView(session) : null;
-    });
-    return staticPreview ? PREVIEW_GUIDEBOOK : view;
 }
 
 /** 今天（设备时间）的 API 调用汇总。过了午夜自动换成新一天。 */

@@ -76,7 +76,6 @@
 //   characters specialMomentRecords.*.customData.chatCard.charAvatar ← 活动留存的聊天卡片
 //   social_posts authorAvatar / comments[].authorAvatar ← 社交发帖（值是角色 / 我方头像副本）
 //   groups avatar                    ← 群资料页（GroupChat 早已走 migrateDataUrlToRef）
-//   life_sim actionLog[].actorAvatar ← 生活模拟剧情日志（同样是头像副本）
 //   characters companionAvatar.imageRef 与 .imageWardrobe[].imageRef ← 桌面陪伴的静态形象与衣柜
 //   characters videoCallBackground   ← 视频通话的舞台背景（CallApp）
 //   characters companionBackground   ← 桌面陪伴的背景（CompanionHome）
@@ -89,7 +88,6 @@
 //     刻意保持 dataURL（见 docs/chibi-studio.md）：520 活动那边全是裸 <img> + canvas 合成，
 //     令牌过不去。所以 specialMomentRecords 只能走 chatCard.charAvatar 那一条精确路径，
 //     绝不能整体深度遍历；
-//   · life_sim 的 actionLog[].attachments[].imageUrl——裸 <img> 渲染，同理只能字段定向；
 //   · pixel_home_assets / pixel_home_layouts / pixel_char_* 这一族——收益只有几十 KB，
 //     但要先填四个坑：pixelImage 的读端跨了裸 <img>、canvas getImageData（失败被 catch 静默
 //     吞掉，症状是角色穿墙）、fetch（令牌直接 TypeError）、分享 JSON 四种形态；墙纸地砖住在
@@ -119,7 +117,7 @@ import { IS_IOS_PACKAGE } from './iosPackage';
 import type { AppearancePreset, ChatTheme, CharacterProfile, CustomCreatorPart, Emoji, GalleryImage, Message, SongSheet } from '../types';
 
 /** 本工具会写的表。守卫测试断言它 ⊆ blobGc 的 REF_SOURCE_STORES（转出的 Blob 必须在 GC 视野内）。 */
-export const OPTIMIZE_TARGET_STORES = ['assets', 'characters', 'songs', 'cc_custom_parts', 'gallery', 'themes', 'messages', 'emojis', 'user_profile', 'social_posts', 'groups', 'life_sim'] as const;
+export const OPTIMIZE_TARGET_STORES = ['assets', 'characters', 'songs', 'cc_custom_parts', 'gallery', 'themes', 'messages', 'emojis', 'user_profile', 'social_posts', 'groups'] as const;
 
 /** 卡片 JSON 里参与迁移的图片字段名。只认这两个——同一坨 JSON 里还有别的图片字段
  *  （520 的手办图 charChibi / userChibi）是刻意保持 dataURL 的，深度遍历会把它们一起转走。 */
@@ -313,7 +311,7 @@ export async function optimizeResourceStorage(
         ): Promise<string | null> => {
             if (typeof value !== 'string' || !value.startsWith('data:image/')) return null;
             // 内联 SVG 一律跳过：库里这些不是用户传的图，是代码现画出来的占位符
-            // （群默认头像 ~300 字节、生活模拟的附件插图）。上传路径产出的都是 png/jpeg，
+            // （如群默认头像，约 300 字节）。上传路径产出的都是 png/jpeg，
             // 不会落到这个分支。拿一条 Blob 行去换几百字节是负收益。
             if (value.startsWith('data:image/svg+xml')) return null;
             try {
@@ -813,21 +811,6 @@ export async function optimizeResourceStorage(
             tick('群头像');
             const token = await convert(g?.avatar);
             if (token) { g.avatar = token; await writeRow(() => DB.putStoreRows('groups', [g])); await yieldMain(); }
-        }
-
-        // ── 12) 生活模拟：剧情日志里的角色头像副本 ────────────────
-        // **只转 actorAvatar 这一条路径**。同一行里的 actionLog[].attachments[].imageUrl
-        // 是裸 <img> 渲染的（apps/lifesim/StoryAttachments.tsx），整行深度遍历会把它一起
-        // 转掉、永久破图。
-        for await (const sim of iterateStoreRows<any>('life_sim')) {
-            tick('生活模拟');
-            if (!Array.isArray(sim?.actionLog)) continue;
-            let changed = false;
-            for (const action of sim.actionLog) {
-                const token = await convert(action?.actorAvatar);
-                if (token) { action.actorAvatar = token; changed = true; }
-            }
-            if (changed) { await writeRow(() => DB.putStoreRows('life_sim', [sim])); await yieldMain(); }
         }
 
         // ── 13) 合并存量重复：把重复令牌在全部引用面上改写成保留的那个 ──

@@ -22,7 +22,7 @@ import { sanitizeUrlForLog } from './networkRequestSource';
 
 /** 调用方可补充的语义信息（哪个 App / 角色 / 用途）。能填多少填多少。 */
 export interface ApiCallMeta {
-    /** AppID 字符串，如 'chat' / 'lifesim'，可空 */
+    /** AppID 字符串，如 'chat' / 'game'，可空 */
     appId?: string;
     /** App 显示名，如 '消息' / '记忆宫殿'，列表里直接展示这个 */
     appName?: string;
@@ -203,14 +203,12 @@ const FALLBACK_APP_LABELS: Record<string, string> = {
     browser: '浏览器',
     gallery: '相册',
     game: '跑团桌游',
-    guidebook: '攻略本',
     journal: '交换日记',
     songwriting: '写歌',
     schedule: '日程表',
     room: '2D小屋',
     room3d: '3D家园',
     social: 'Spark',
-    lifesim: '都市人生',
     vrworld: '彼方',
     worldhome: '家园',
     memorypalace: '记忆宫殿',
