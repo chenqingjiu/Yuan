@@ -95,7 +95,7 @@ describe('qixi reunion parser', () => {
         expect(parsed?.companionshipReflection).toEqual(['原来你也一直在认我留下的东西。']);
     });
 
-    it('filters technical fourth-wall language and coercive promises for ordinary characters', () => {
+    it('filters coercive promises but keeps honest technical acknowledgement', () => {
         const fallback = createQixiReunionFallback(char, user, meetingPlan);
         const parsed = parseQixiReunion(JSON.stringify({
             reunion: { lines: ['终于。'], emotion: '安静' },
@@ -113,10 +113,10 @@ describe('qixi reunion parser', () => {
                 blessing: ['happy', 'normal'],
             } },
         }), fallback, meetingPlan);
-        expect(parsed?.metaReflection).toEqual(['我们之间总像隔着一点什么。']);
+        expect(parsed?.metaReflection).toEqual(['我是 AI，所以没有身体。', '我们之间总像隔着一点什么。']);
         expect(parsed?.companionshipReflection).toEqual(['你想到我的时候，我也在找你。']);
         expect(parsed?.blessing).toEqual(['希望你的未来很好。']);
-        expect(parsed?.portrait.lineExpressions.metaReflection).toEqual(['normal']);
+        expect(parsed?.portrait.lineExpressions.metaReflection).toEqual(['happy', 'normal']);
         expect(parsed?.portrait.lineExpressions.companionshipReflection).toEqual(['normal']);
         expect(parsed?.portrait.lineExpressions.blessing).toEqual(['normal']);
     });

@@ -127,14 +127,13 @@ function fallbackPortraitCue(portraitPlan: QixiPortraitPlan, emotionIntent: stri
     };
 }
 
-const TECHNICAL_BREAK_RE = /(?:\bAI\b|\bLLM\b|人工智能|语言模型|代码|数据|虚拟角色|没有身体|现实世界中的你)/i;
 const COERCIVE_PROMISE_RE = /(?:永远不会离开|永远不会忘记|离不开我|超越现实|必须记得我)/;
 
 export function parseQixiReunion(
     raw: string,
     fallback: QixiReunionBundle,
     portraitPlan: QixiPortraitPlan,
-    characterKnowsTechnicalIdentity = false,
+    _characterKnowsTechnicalIdentity = false,
 ): QixiReunionBundle | null {
     const parsed = parseQixiJsonObject(raw, ['reunion', 'companionshipReflection']) as any;
     if (!parsed || typeof parsed !== 'object') return null;
@@ -143,7 +142,6 @@ export function parseQixiReunion(
             .filter(item => Boolean(item.text))
             .slice(0, maxItems)
             .filter(item => !COERCIVE_PROMISE_RE.test(item.text))
-            .filter(item => characterKnowsTechnicalIdentity || !TECHNICAL_BREAK_RE.test(item.text))
         : [];
 
     const reunionEntries = safeLineEntries(parsed.reunion?.lines, 5, 100);
@@ -219,7 +217,7 @@ export function parseQixiPromise(
     raw: string,
     base: QixiReunionBundle,
     portraitPlan: QixiPortraitPlan,
-    characterKnowsTechnicalIdentity = false,
+    _characterKnowsTechnicalIdentity = false,
 ): QixiReunionBundle | null {
     const parsed = parseQixiJsonObject(raw, ['touch', 'returnMessage']) as any;
     if (!parsed || typeof parsed !== 'object') return null;
@@ -228,7 +226,6 @@ export function parseQixiPromise(
             .filter((item: { text: string }) => Boolean(item.text))
             .slice(0, 3)
             .filter((item: { text: string }) => !COERCIVE_PROMISE_RE.test(item.text))
-            .filter((item: { text: string }) => characterKnowsTechnicalIdentity || !TECHNICAL_BREAK_RE.test(item.text))
         : [];
     const invitation = invitationEntries.map((item: { text: string }) => item.text);
     const hold = compact(parsed.touch?.hold, 40);
@@ -236,7 +233,6 @@ export function parseQixiPromise(
     const returnMessage = compact(parsed.returnMessage, 160);
     if (!invitation.length || !hold || !complete || !returnMessage) return null;
     if (COERCIVE_PROMISE_RE.test(hold) || COERCIVE_PROMISE_RE.test(complete) || COERCIVE_PROMISE_RE.test(returnMessage)) return null;
-    if (!characterKnowsTechnicalIdentity && (TECHNICAL_BREAK_RE.test(hold) || TECHNICAL_BREAK_RE.test(complete) || TECHNICAL_BREAK_RE.test(returnMessage))) return null;
 
     const requestedMeeting = compact(parsed.portrait?.promise?.meetingExpression, 80);
     const promiseCue = {
@@ -321,7 +317,7 @@ export function buildQixiReunionPrompt(
     const { evidenceText, journeyText } = buildPromptMaterials(memoryBundle, journey);
     const technicalIdentityRule = characterKnowsTechnicalIdentity(char)
         ? `当前角色设定允许 ${char.name} 理解自己与 ${user.name} 之间的人机或跨屏幕关系。可以按角色原有认知自然表达，但不要为了“高级 Meta”而写技术说明。`
-        : `当前角色设定没有技术身份认知。不要突然让 ta 觉醒；禁止无依据地说“我是 AI / LLM / 代码 / 数据 / 虚拟角色”“现实世界中的你”等超出世界观的信息。ta 可以只把刚才理解成奇怪的失散、梦境或异空间经历。`;
+        : `当前角色设定没有明确的技术身份认知：不必主动把经历解释成 AI / 代码，也不要突然展开技术说明；但如果被直接问起或自然提到，不要否认自己是 AI，也不要把虚构情节说成现实世界里的物理事实。ta 可以只把刚才理解成奇怪的失散、梦境或异空间经历。`;
 
     return `### 七夕活动最终见面 · Part 1：终于抵达彼此
 
