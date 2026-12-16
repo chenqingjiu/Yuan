@@ -79,7 +79,7 @@ describe('本机与云端用同一份请求', () => {
         expect(Object.keys(body)).toEqual(['model', 'messages', 'temperature', 'max_tokens']);
         expect(body).toMatchObject({ model: 'test-model', temperature: 0.85, max_tokens: 8000 });
         expect(init.__sullyMeta).toEqual({ appName: '日程系统', charId: char.id, charName: char.name, purpose: '生成当日日程' });
-        expect(body.messages.at(-1).content).toContain('## Task: 生成角色的今日日程');
+        expect(body.messages.at(-1).content).toContain('## Task: 生成今日日程');
         // 解析结果：按时间排序、独白去空白、空段丢掉
         expect(result?.slots.map(s => s.activity)).toEqual(['买菜', '画草稿']);
         expect(result?.flowNarrative).toEqual({ morning: '早上好困……', afternoon: '下午在画画' });

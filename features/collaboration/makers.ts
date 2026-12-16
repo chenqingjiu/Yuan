@@ -87,17 +87,17 @@ const LAUNCHER_WIDGET_BRIEF = `你要交付的是一个桌面「模板组件」�
 - sizes：可选尺寸，1 到 6 个，写成「宽x高」（小写 x，例如 "2x2"），单位是桌面格子，宽 1 到 4、高 1 到 6，第一个是默认尺寸。竖屏桌面是 4 列 6 行；横屏桌面只有 4 行，高超过 4 的尺寸在横屏下不可选，所以至少给一个高不超过 4 的尺寸。
 - html：组件内容，最多 20000 个字符。
 - css：组件样式，最多 50000 个字符；不需要样式时写 ""。
-- open：可选，点击组件后打开的 App 的 id，只能从文末清单里选；填 chat 时打开这个组件所指定角色的聊天。不需要点击打开时去掉这一项。
+- open：可选，点击组件后打开的 App 的 id，只能从文末清单里选；填 chat 时打开这个组件所指定对象的聊天。不需要点击打开时去掉这一项。
 
 【渲染环境】
 - 模板渲染在隔离的框里：不运行任何脚本，禁止一切联网，组件里的链接和按钮都点不到，整个组件只响应一次点击（打开 open 指定的 App）。
 - 框里除了你的 html 和 css，只有几条基础样式：html 和 body 撑满组件、没有 margin 和 padding、overflow:hidden、背景透明；所有元素 box-sizing:border-box；默认字体是系统无衬线字体；color-scheme 固定为 light。
-- 不能引用外链字体和图片，引了也会被拦下、什么都不显示。图片只能用 data: 内嵌或角色头像占位符，字体只能用系统字体或 data: 内嵌字体。
+- 不能引用外链字体和图片，引了也会被拦下、什么都不显示。图片只能用 data: 内嵌或默认头像占位符，字体只能用系统字体或 data: 内嵌字体。
 - body 带 data-size 属性（例如 data-size="2x2"）和 CSS 变量 --widget-w、--widget-h（宽高的格数，不带单位的数字）。按尺寸换排版写 [data-size="4x2"] .card{...}；需要按格数算长度时写 calc(var(--widget-w) * 12px)。
 
 【占位符】只能用下表里的，写成 {{键}}。值会当纯文本转义后替换进去，拿不到数据时替换成空字符串。
 ${WIDGET_TEMPLATE_FIELDS.map(field => `- {{${field.key}}}：${field.label}${field.sample ? `（示例：${field.sample}）` : ''}`).join('\n')}
-用到 char、chat、schedule、mood 开头的占位符时，用户可以给每个组件指定角色，不指定时跟随当前角色。
+用到 char、chat、schedule、mood 开头的占位符时，用户可以给每个组件指定对象，不指定时跟随当前对象。
 
 【校验规则】任何一条不满足都会安装失败：
 1. html 里不能有这些标签：${WIDGET_TEMPLATE_BANNED_TAGS.map(tag => `<${tag}>`).join(' ')}。样式只写在 css 字段里；SVG 动画元素（set、animate 这类）也不能用，要做动画请写在 css 里。
@@ -113,7 +113,7 @@ ${WIDGET_TEMPLATE_FIELDS.map(field => `- {{${field.key}}}：${field.label}${fiel
 1. 桌面卡面按声明的宽高比显示（1x1 是正方形，4x2 是横向 2:1）。给每个尺寸单独考虑排版；1x1、2x1 这类小尺寸只放最关键的一两项。
 2. 文字一律不许溢出：单行用 white-space:nowrap、overflow:hidden、text-overflow:ellipsis，多行用 -webkit-line-clamp；flex 子项加 min-width:0。
 3. 组件格子本身是透明的，背景、圆角和阴影都要画在你自己的最外层元素上（height:100% 撑满）。用户的壁纸各不相同，文字和背景要有足够对比度。
-4. 数据可能是空的（还没有角色、此刻没有日程、没有纪念日）。用 :empty、[src=""] 或 data- 属性处理空白，别留下孤零零的分隔符或空图框。
+4. 数据可能是空的（还没有对应对象、此刻没有日程、没有纪念日）。用 :empty、[src=""] 或 data- 属性处理空白，别留下孤零零的分隔符或空图框。
 5. 持续动画只用 transform 和 opacity，并在 @media (prefers-reduced-motion: reduce) 里关掉。
 
 【可以填进 open 的 App id】

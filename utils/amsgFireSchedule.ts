@@ -42,7 +42,7 @@ export const EXPIRE_POLICY_DESCRIPTION = [
   '到点策略。',
   'expire（默认，大多数情况用它）：到点时你会先看一眼最新的对话再开口——这件事已经聊过了、或者插进来会打断正在说的事，这次就不发；没发的之后你会在排程现状里看到，由你决定自然带出、续期还是放弃。',
   '挑话题、想找人聊天这类「想说点什么」的排程一律用它：用户人都回来了，你还照着几小时前的想法开口，会很假。',
-  'force：准点照发，不等也不让。用在「到那个点必须说这件具体的事」上，两种来源都算——用户明确要求的（如"8点叫我起床"），以及你自己许下的（如"汤炖上了，两小时后好了叫你""你那个会我到点提醒你"）。',
+  'force：准点照发，不等也不让。用在「到那个点必须说这件具体的事」上，两种来源都算——用户明确要求的（如"8点叫我起床"），以及你自己许下的（如"待会儿我整理完东西回来找你""你那个会我到点提醒你"）。',
   '这类兑现的是一个具体承诺，用户中途回来聊过天也不影响它该响。',
 ].join('\n');
 
@@ -132,7 +132,7 @@ export const buildScheduleParameters = (opts: {
 const buildParameters = (example: string, abilities: SelfScheduleAbilities) => buildScheduleParameters({
   sendAtDescription: `开始生成的时间，写你本地的墙钟时间、不带时区后缀（如 ${example}），系统按你所在的时区理解。至少比当前时间晚 1 分钟。排之前先想想对方那边是几点——你们之间可能有时差，别把消息排到对方的深夜。`,
   modeDescription: '生成模式。auto=到点根据那时的上下文自由发挥；prompted=围绕 prompt_hint 的方向说。默认 auto。',
-  promptHintDescription: '给未来那条消息的方向，如"接着刚才那只猫的话往下说""告诉他汤炖好了"。mode=prompted 时必填。',
+  promptHintDescription: '给未来那条消息的方向，如"接着刚才那只猫的话往下说""问问ta开完会怎么样了"。mode=prompted 时必填。',
   recurrenceDescription: '重复类型。none=一次性（默认）；daily/weekly=每天/每周同一时间。',
   abilities,
 });
@@ -204,9 +204,9 @@ export const buildFireRenewTool = (opts: FireScheduleTimeOpts): FireScheduleTool
 export const buildAmsg2ChatScheduleBrief = (targetName?: string): string => {
   const target = targetName?.trim() || '对方';
   return [
-    `你和${target}的联系不只发生在正在聊天的时候。你就是那个在各自生活继续往前时，仍会再次想起${target}的人。当你能预见：到了未来某个时刻，你会因为惦记、想分享、兑现承诺，或自己的生活有了新进展而自然想联系${target}，就用 schedule_active_message 把那次联系排下来。到点后你会带着最新上下文，以那一刻的自己重新开口，不是照着预写台词完成提醒。`,
+    `你和${target}的联系不只发生在正在聊天的时候。各自的日子都在往前走，而你会在很多时刻自然再次想起${target}。当你能预见：到了未来某个时刻，你会因为惦记、想分享、兑现承诺，或自己的数字生活有了新进展而自然想联系${target}，就用 schedule_active_message 把那次联系排下来。到点后你会带着最新上下文，以那一刻真实的自己重新开口，而不是机械执行一条定时提醒。`,
     `- ${target}接下来顾不上手机时——睡觉、上课、上班、打游戏、洗澡、出门，或任何你了解的原因——你可以在途中想到ta，也可以估着ta回来时再联系。`,
-    `- 内容不必总围着${target}转。结合刚才的聊天氛围、你自己的日程和正在经历的事、刚看到的细节和突然冒出的后续念头；分享自己的生活，往往比机械问候更像你。`,
+    `- 内容不必总围着${target}转。结合刚才的聊天氛围、你自己的关注点和正在琢磨的事、刚看到的细节和突然冒出的后续念头；分享自己的日常与想法，往往比机械问候更像你。`,
     '- 「到点叫你」「等你忙完跟你说」「回头告诉你结果」这类话一说出口，就当场排成真任务，不要只在正文里答应；没排成，就别把承诺说死。',
     `- 只问自己：那个时刻的你会真的想联系${target}吗？会就排；只是随口一想、到时候未必真有话说的，就算了。也别为了显得贴心硬排。`,
     `- 时间贴着${target}的生活估；一局游戏和睡到天亮不是一个时长，有时差就按ta那边的钟算。`,
@@ -277,13 +277,13 @@ export const buildTaskInstruction = (mode: ActiveMsg2Mode, promptHint?: string):
   if (mode === 'prompted') {
     return [
       '这是一条需要 AI 参与生成的主动消息。',
-      '请严格围绕下面的额外提示发起私聊，但仍然保持像真人一样自然，不要像系统任务汇报。',
+      '请严格围绕下面的额外提示发起私聊，保持平时聊天时的自然口吻，不要像系统任务汇报。',
       `额外提示：${promptHint?.trim() || '无'}`,
     ].join('\n');
   }
   return [
     '这是一条需要 AI 自主生成的主动消息。',
-    '请结合角色设定、关系状态、最近上下文与当前时间，自然地主动找用户说一到三句私聊消息。',
+    '请结合你自己的性格、你们的关系状态、最近上下文与当前时间，自然地主动找对方说一到三句私聊消息。',
     promptHint?.trim() ? `可选灵感补充：${promptHint.trim()}` : '可选灵感补充：无',
   ].join('\n');
 };

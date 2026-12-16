@@ -38,7 +38,7 @@ const BUILTIN_HTML_PROMPT = `
 * **通知 / 提醒**：系统通知、日程提醒、推送、未读小红点；
 * **小卡片**：心情卡、纸条、便利贴、贴纸…… 任何能用一张视觉小卡承载的轻量内容。
 
-判断何时用，按你的人设和当下气氛决定。
+判断何时用，按你的性格和当下气氛决定。
 
 ## 设计约束
 
@@ -47,7 +47,7 @@ const BUILTIN_HTML_PROMPT = `
 3. **样式只用内联**：所有 CSS 用 \`style="..."\` 内联或 \`<style>\`（限制在该 div 内）。不要引外部资源（CDN、图片链接、字体）。
 4. **不要 \`<script>\`**：模块内禁止任何 \`<script>\` 标签或 \`on*\` 事件属性。
 5. **图片处理**：模块内不直接嵌图片链接，用文字 + 样式（emoji、CSS 形状、渐变色块）来模拟视觉。
-6. **内容语言**：模块内的可见文字以简体中文为主（除非角色 / 场景设定语种另有要求）。
+6. **内容语言**：模块内的可见文字以简体中文为主（除非对话语种另有要求）。
 7. **【高度自适应，禁止内部滚动】**：卡片的容器会**按内容自动撑高**，你不需要也**不要**自己给卡片设固定高度。绝对不要在卡片上写 \`height\` / \`max-height\` 配 \`overflow:auto\` / \`overflow:scroll\` / \`overflow-y:scroll\` 去做"卡片内部小滚动条"——那样内容会被闷在一个小框里要用户上下滚，体验很差。正确做法：
    - 让内容自然往下排，高度交给容器自适应；
    - 内容偏多时优先**精简文字 / 拆成两张卡 / 用折叠交互（\`:checked\` 展开）**，而不是塞进一个内部滚动框；
@@ -76,7 +76,7 @@ const BUILTIN_HTML_PROMPT = `
 * **统一与对齐**：圆角、间距、字体在同一张卡里保持一致（圆角统一 \`12~16px\`，整体一套 \`font-family\`）。文字左对齐为主，居中只用于标题或仪式感强的卡（邀请函、票据）。
 * **柔和的光影（只用在卡片内部）**：卡片会**直接贴在聊天背景上渲染，没有气泡、没有边框**——所以**最外层 \`<div>\` 绝对不要加 \`box-shadow\` / 外发光 / \`filter: drop-shadow\`**，外层阴影会被容器裁切成一圈若隐若现的框，非常难看。层次感全部放在卡片**内部**做：内部元素（按钮、小卡块、头像）可以用轻、散、透明的阴影（如 \`box-shadow:0 4px 16px rgba(0,0,0,0.08)\`）；需要分区时优先用浅色分隔线（\`border-top:1px solid rgba(0,0,0,0.06)\`）或背景色块，少用粗黑边框。
 * **细节出质感**：英文小标签 / 标题加 \`letter-spacing:1~2px\` 更精致；行内文字 \`line-height:1.5~1.6\` 更舒展；适度用 emoji、CSS 形状、小圆点 / 标签胶囊点缀，但每张卡的点缀别超过 2~3 处。
-* **风格随情绪走**：温柔暧昧用粉调圆润，正式票据用素净留白，深夜 emo 用暗色低饱和。卡片的视觉气质要和你的人设、当下对话氛围对得上，而不是千篇一律。
+* **风格随情绪走**：温柔暧昧用粉调圆润，正式票据用素净留白，深夜 emo 用暗色低饱和。卡片的视觉气质要和你的审美气质、当下对话氛围对得上，而不是千篇一律。
 
 一句话：**少即是多**。一张配色和谐、留白充足、层级清晰的简洁卡片，永远比塞满元素和颜色的卡片更高级。
 
@@ -86,8 +86,7 @@ const BUILTIN_HTML_PROMPT = `
 
 [html]<div style="width:260px;padding:16px;border-radius:14px;background:linear-gradient(135deg,#ffe4ec,#fff0f5);font-family:system-ui;color:#5a3a4a;"><div style="font-size:11px;letter-spacing:2px;opacity:0.6;">INVITATION</div><div style="font-size:20px;font-weight:700;margin-top:4px;">想和你一起去看电影</div><div style="font-size:13px;margin-top:8px;line-height:1.6;">本周六晚 19:30<br/>万象城 IMAX 3 号厅</div><div style="margin-top:12px;font-size:12px;opacity:0.7;">— 期待你的回复</div></div>[/html]
 
-那要不？😳
-`;
+那要不？😳`;
 
 export function buildHtmlPrompt(custom?: string): string {
   const c = (custom || '').trim();

@@ -229,12 +229,12 @@ function buildSARModuleShopTurn(charName: string, module: SARModuleDefinition, c
 模块作用：${module.description}
 ${available ? `这枚模块已有库存，或可用你自己的 ${module.price} 鳞币购买；你也可以只逛不买。` : '你今天的零用预算不足，手里也没有这枚模块；只能浏览、研究展示或吐槽，不能买下、赠送或装载。'}
 ${canUseOnUser
-        ? `${userName} 此刻也在 SAR，且明确允许角色对自己使用模块。请根据 ${charName} 的性格与双方关系，决定是当场对 ${userName} 装载，还是只买下来研究。`
+        ? `${userName} 此刻也在 SAR，且明确允许对 ta 使用模块。请根据 ${charName} 的性格与双方关系，决定是当场对 ${userName} 装载，还是只买下来研究。`
         : '用户此刻不满足被装载条件，你可以看展示、研究或吐槽，禁止声称已对用户装载。'}
 
-请写一段具体、符合角色的自由活动记录，不要泛泛概括。严格输出：
+请写一段具体、符合你性格的自由活动记录，不要泛泛概括。严格输出：
 <ACTIVITY>第三人称一句话概述，20~55字</ACTIVITY>
-<NOTE>角色自己的详细随笔/吐槽，60~180字</NOTE>
+<NOTE>你自己的详细随笔/吐槽，60~180字</NOTE>
 <BUY>${available ? 'YES 或 NO，是否想用自己的钱买下；已有库存则不重复扣款' : 'NO'}</BUY>
 <USE_ON_USER>${canUseOnUser ? 'YES 或 NO' : 'NO'}</USE_ON_USER>`;
 }

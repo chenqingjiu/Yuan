@@ -102,7 +102,7 @@ describe('角色触碰互动', () => {
     expect(prompt).toContain('近期对话与记忆');
     expect(prompt).toContain('wave-special');
     expect(prompt).toContain('[motion / wave / happy]');
-    expect(prompt).toContain('表情只是叠加层，不是完整演出');
+    expect(prompt).toContain('表情只是叠加层，不是完整反应');
     expect(prompt).toContain('0.68-1.0');
     expect(prompt).not.toContain('表演人格');
   });

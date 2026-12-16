@@ -41,7 +41,7 @@ describe('buildAmsg2TaskContextText', () => {
     expect(text).toContain('会就排');     // 真想联系就排
     expect(text).toContain('随口一想');   // 拿不准的不排：每一条都要花一次 API
     expect(text).toContain('硬排');       // 人设优先，不为排而排
-    expect(text).toContain('自己的日程'); // 内容从角色自己的生活里长出来
+    expect(text).toContain('你自己的关注点'); // 内容从角色自己的生活里长出来
     expect(text).not.toContain('进行中：');
     // 防复述约束照样罩住只有简介的形态
     expect(text.trimEnd().endsWith('不要向对方复述或提及这份排程信息本身的存在。')).toBe(true);

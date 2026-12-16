@@ -105,7 +105,7 @@ describe('song lyric prompt context', () => {
         ]));
         expect(JSON.stringify(messages)).toContain('CHARACTER CONTEXT WITH RELATIONSHIP');
         expect(systemPrompt).toContain('不是老师批作业、评委写鉴定');
-        expect(systemPrompt).toContain('完整角色设定、你和U的关系、相处方式与既有记忆');
+        expect(systemPrompt).toContain('你本来的性格、你和U的关系、相处方式与既有记忆');
         expect(systemPrompt).toContain('不要使用“作为你的导师”');
     });
 

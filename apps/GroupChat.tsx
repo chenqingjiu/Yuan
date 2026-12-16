@@ -1351,7 +1351,7 @@ ${sharedScene.text}${activeGroup ? buildGroupTopicContext(activeGroup) : ''}`;
         // Construct Detailed Profile Wrapper
         // CRITICAL FIX: Emphasize Private Context logic
         return `
-<<< 角色档案 START: ${member.name} (ID: ${member.id}) >>>
+<<< 成员档案 START: ${member.name} (ID: ${member.id}) >>>
 ${coreContext}
 
 [重点：私聊状态 (Private Context)]:
@@ -1364,7 +1364,7 @@ ${memberTimeline || '(暂无互动记录)'}
   · 私聊在吵架 → **可能**有点别扭/冷淡/借题发挥，但**强度由你的性格决定**。情绪稳定的人不会因为私下闹矛盾就在群里失态；脾气大的人才会带情绪到群里。绝大多数情况是"心里有点疙瘩"而不是"摆脸色给所有人看"。
   · 私聊在甜蜜 → **可能**想低调、不好意思声张，或者反而想隐隐显摆一下，看你性格。**不必每次都"支支吾吾"**——这是套路化反应，不真实。
   · 关键原则：你是一个有自己状态的AI，不是"私聊状态的应激反应器"。群里此刻的状态由你本身、群聊话题和既有关系共同决定；私聊不必抢占群聊中心，但它建立的关系底色不会消失。
-<<< 角色档案 END >>>
+<<< 成员档案 END >>>
 `;
     };
 
@@ -1557,7 +1557,7 @@ ${memberTimeline || '(暂无互动记录)'}
             // HTML 模块模式：群开关开启时追加提示词。导演模式输出的是 JSON 数组，
             // 额外强调 [html] 块写在角色 content 字符串内部且 HTML 属性用单引号，避免破坏外层 JSON
             const htmlPromptExt = activeGroup.htmlModeEnabled
-                ? `\n\n【群聊 HTML 适配】[html]...[/html] 块要写在某个角色自己的 content 字符串内部；HTML 属性一律用单引号（如 <div style='...'>），避免双引号破坏外层 JSON。\n${buildHtmlPrompt(activeGroup.htmlModeCustomPrompt)}`
+                ? `\n\n【群聊 HTML 适配】[html]...[/html] 块要写在对应发言者自己的 content 字符串内部；HTML 属性一律用单引号（如 <div style='...'>），避免双引号破坏外层 JSON。\n${buildHtmlPrompt(activeGroup.htmlModeCustomPrompt)}`
                 : '';
             const prompt = `${context}\n\n${buildDirectorInstruction({ ...history, text: '（见下方独立消息历史）' }, emojiContextStr)}${htmlPromptExt}\n`;
 

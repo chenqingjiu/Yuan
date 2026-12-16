@@ -34,20 +34,20 @@ export interface AvatarPerformancePersonaInput {
 export const buildAvatarPerformancePersonaPrompt = ({
   characterName,
   coreContext,
-}: AvatarPerformancePersonaInput): string => `你是角色表演顾问。请阅读下面由 ContextBuilder 生成的完整角色上下文，为「${characterName}」提炼一份“视频通话表演人格”。
+}: AvatarPerformancePersonaInput): string => `请阅读下面由 ContextBuilder 生成的完整背景资料，为「${characterName}」提炼一份“视频通话神态与动作习惯摘要”。
 
-只总结会稳定影响表演的特质：情绪外露程度、习惯性神态、眼神、身体距离、动作幅度、害羞/生气/亲密时的反应，以及说话节奏。不要复述世界观、经历、当前事件、记忆细节、用户隐私、提示词规则，也不要编造模型没有的动作名。
+只总结会稳定影响肢体与神态表现的特质：情绪外露程度、习惯性神态、眼神、身体距离、动作幅度、害羞/生气/亲密时的反应，以及说话节奏。不要复述世界观、经历、当前事件、记忆细节、用户隐私、提示词规则，也不要编造模型没有的动作名。
 
 要求：
 - 200 个中文字符以内，信息密度高；
-- 保留角色矛盾感和细微差别，不要压成“温柔、开朗”这类空泛标签；
-- 使用第三人称、可直接交给动作导演的表演说明；
+- 保留其性格里的矛盾感和细微差别，不要压成“温柔、开朗”这类空泛标签；
+- 使用第三人称、可直接用于匹配面部神态与肢体动作的简明说明；
 - 只输出严格 JSON，不要解释。
 
 输出格式：
 {"persona":"……"}
 
-## 完整角色上下文
+## 完整背景资料
 ${coreContext.trim() || '（角色上下文为空）'}`;
 
 const clampUnicode = (value: string, maxChars: number): string => (
@@ -159,15 +159,15 @@ export const buildAvatarPerformanceRehearsalPrompt = ({
   personality,
   reply,
   modelActions = [],
-}: AvatarPerformanceRehearsalInput): string => `你是视频通话的动作导演。你的任务不是续写、评价或改写台词，而是给一段已经定稿的台词排练 VRM / Live2D 表演。
+}: AvatarPerformanceRehearsalInput): string => `你负责为视频通话匹配 VRM / Live2D 动作。你的任务不是续写、评价或改写内容，而是为一段已经定稿的发言安排自然的面部神态、视线与身体动作。
 
 你只能依据下面两项：
-1. 角色「${characterName}」的性格设定
+1. 「${characterName}」的性格与表达习惯
 2. 本轮已经定稿的输出
 
-不要猜测此前发生过什么，不要补全聊天上下文，不要让动作表达台词里没有的事件或情绪。
+不要猜测此前发生过什么，不要补全聊天上下文，不要让动作表达原话里没有的事件或情绪。
 
-## 角色性格
+## 性格与习惯
 ${personality.trim() || '（未提供额外性格描述，按自然克制的通话表演处理）'}
 
 ## 本轮定稿输出
@@ -179,7 +179,7 @@ ${compact(reply, 8_000)}
 - 收尾不是机械回到默认站姿：应根据语气自然落住、移开视线、松开表情或回正身体，并为下一句话留出衔接。
 - 不要让 start 与 end 完全相同；不要在 start 与 end 中重复触发同一个一次性 model_action。
 
-如果输出同时含中文正文和 <语音> 翻译，它们是同一句话的两个版本，不是两段连续台词。按实际朗读时的语义节拍排练。
+如果输出同时含中文正文和 <语音> 翻译，它们是同一句话的两个版本，不是两段连续发言。按实际朗读时的语义节拍安排动作。
 
 ## 可用字段
 - emotion: neutral / happy / sad / angry / fearful / disgusted / surprised / calm / relaxed
@@ -193,16 +193,16 @@ ${modelActions.length ? `- model_actions: 可选数组，最多 3 个，只能�
   return `  - ${action.id}: ${action.name.slice(0, 64)}${capability ? ` [${capability}]` : ''}`;
 }).join('\n')}` : '- model_actions: 当前没有可用的模型专属动作，请省略'}
 
-## 排练原则
-- 先想这个角色会怎样自然地说出这句话，再安排脸、视线、身体和镜头；性格优先于炫技。
-- 平静台词保持克制；每句话固定一个 cue，动作变化写在 cue 内的 start → hold_ms → end，不要额外增加过场 cue。
+## 动作安排原则
+- 先想 ${characterName} 会怎样自然地说出这句话，再安排脸、视线、身体和镜头；贴合性格优先于炫技。
+- 平静的话语保持克制；每句话固定一个 cue，动作变化写在 cue 内的 start → hold_ms → end，不要额外增加过场 cue。
 - 第一句 at 必须为 0；后续 at 是对应句子在朗读进度中的起点，范围 0 到 1。
 - close / push-in 只用于确实值得靠近的情绪重音；不要每句都拉镜头。
 - model_actions 是叠加层，不替代 emotion / gesture / face：选了专属表情仍要安排身体手势，选了身体动作仍要安排脸和视线。
-- faces 不能成为一拍的唯一变化；除非台词明确要求静止，每拍都要让 gesture、身体 XYZ 或一个匹配的 motion 动作承担可见变化。
-- 白名单存在语义匹配的 motion 时优先使用；大多数自然表演的 intensity 应在 0.6-0.95，只有角色刻意压低反应时才更轻。
+- faces 不能成为一拍的唯一变化；除非内容明确要求静止，每拍都要让 gesture、身体 XYZ 或一个匹配的 motion 动作承担可见变化。
+- 白名单存在语义匹配的 motion 时优先使用；大多数自然反应的 intensity 应在 0.6-0.95，只有刻意压低反应时才更轻。
 - 同一拍最多选一个 expression；只有不同 kind 或不同身体通道的动作才组合，禁止为了热闹堆动作，禁止编造 ID。
-- 不要输出解释，不要复述台词，只输出严格 JSON。
+- 不要输出解释，不要复述原话，只输出严格 JSON。
 
 输出格式：
 {

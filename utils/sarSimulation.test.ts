@@ -176,7 +176,7 @@ describe('SAR 推演与备份状态', () => {
         expect(text).toContain('完全替代 User 的现实 bio');
         expect(text).toContain('不提供任何可调用的事件记忆');
         expect(text).not.toContain('memoryFuse');
-        expect(text).toContain('用户与角色身处同一现场');
+        expect(text).toContain('用户与 TA 身处同一现场');
     });
 
     it('运行提示会把完整身份卡和钢印固定注入每一轮', () => {
@@ -187,7 +187,7 @@ describe('SAR 推演与备份状态', () => {
         expect(text).toContain('人格钢印：绝不承认需要任何人');
         expect(text).toContain('当前进度 7/50');
         expect(text).toContain('禁止突然治愈');
-        expect(text).toContain('已经说出的开场台词：台词');
+        expect(text).toContain('已经说出的开场话：台词');
         expect(text).toContain('当前危机：处刑钟敲响');
         expect(text).toContain('下一轮所处阶段：相处与变化');
         expect(text).toContain('面具名：失印执钥者');
@@ -230,7 +230,7 @@ describe('SAR 推演与备份状态', () => {
         } as any;
         const run = { id: 'run', cardId: 'card', createdAt: 1, updatedAt: 1, status: 'active', interactionsUsed: 3, maxInteractions: 50 } as any;
         const prompt = buildSARSimulationTurnPrompt(card, run);
-        expect(prompt).toContain('现场演出｜线下剧情');
+        expect(prompt).toContain('现场推进｜面对面场景');
         expect(prompt).toContain('用户输入代表此刻在故事现场说的话');
         expect(prompt).toContain('环境变化、动作、停顿');
         expect(prompt).toContain('同一条连续世界线');
@@ -238,7 +238,7 @@ describe('SAR 推演与备份状态', () => {
         expect(prompt).toContain('不凭空传送');
         expect(prompt).toContain('不替用户行动');
         expect(prompt).toContain('世界意志｜旁白与航向');
-        expect(prompt).toContain('让玩家不必自己承担剧本规划');
+        expect(prompt).toContain('让玩家不必自己承担走向规划');
         expect(prompt).toContain('<SAR_SCENE>');
         expect(prompt).toContain('<worldNarration>');
         expect(prompt).not.toContain('保持文字联系');

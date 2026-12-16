@@ -122,8 +122,8 @@ describe('查得到的月份清单跟随「隐藏调取记忆提示」开关', (
   });
 
   it('【重要规则】里的「查记忆」跟同一个开关', async () => {
-    expect((await pack(baseChar({ memories, hideMonthlyRecallPrompt: false }))).template).toContain('描述的查记忆、读日记');
-    expect((await pack(baseChar({ memories }))).template).toContain('描述的读日记');
+    expect((await pack(baseChar({ memories, hideMonthlyRecallPrompt: false }))).template).toContain('可用的查记忆、读日记');
+    expect((await pack(baseChar({ memories }))).template).toContain('可用的读日记');
     expect((await pack(baseChar({ memories, hideMonthlyRecallPrompt: true }))).template).not.toContain('查记忆、');
   });
 });

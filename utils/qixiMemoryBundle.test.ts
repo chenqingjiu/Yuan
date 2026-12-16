@@ -64,11 +64,11 @@ describe('Qixi direct LLM script pipeline', () => {
         expect(QIXI_MEMORY_BUNDLE_VERSION).toBe(19);
         expect(QIXI_PART1_TIMEOUT_MS).toBe(600_000);
         expect(QIXI_RECALL_MAX_OUTPUT_ITEMS).toBe(20);
-        expect(prompt).toContain('直接生成玩家最终会看见、点击和经历的完整剧本');
+        expect(prompt).toContain('直接生成对方最终会看见、点击和经历的完整互动内容');
         expect(prompt).toContain('不要输出供本地代码二次创作的素材或摘要');
         expect(prompt).toContain('前六站必须各提供恰好 3 个完整 options');
         expect(prompt).toContain('叙事视角必须分开');
-        expect(prompt).toContain('面向玩家时，用第二人称“你 / 你的”');
+        expect(prompt).toContain('面向体验者时，用第二人称“你 / 你的”');
         expect(prompt).toContain('禁止写“User / 用户 / 玩家 / 该用户');
         expect(prompt).toContain('对 Char 本人有意义');
         expect(prompt).toContain('具体【私物】');

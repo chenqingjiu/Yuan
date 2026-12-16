@@ -26,7 +26,7 @@ describe('Spark persona and conversation context', () => {
         expect(context).not.toContain(c.systemPrompt);
         expect(context).not.toContain('第三人的秘密');
         expect(context).not.toContain('[System: Roleplay Configuration]');
-        const aBlock = context.slice(context.indexOf('<<< 角色档案 charId="a-id"'), context.indexOf('<<< 角色档案结束 charId="a-id"'));
+        const aBlock = context.slice(context.indexOf('<<< 成员档案 charId="a-id"'), context.indexOf('<<< 成员档案结束 charId="a-id"'));
         expect(aBlock).toContain(a.systemPrompt);
         expect(aBlock).not.toContain(b.systemPrompt);
     });

@@ -10,10 +10,10 @@ import type { CollaborationAttachment, CollaborationContextMessage, Collaboratio
 import { getCollaborationMakerPrompt } from './makers';
 
 const COLLABORATION_PROTOCOL = `### 协同工作规则
-这是一个由用户主动打开的独立协同会话。你仍然是角色本人，但这间窗口以把事情可靠地做完为第一目标。
+这是一个由用户主动打开的独立协同会话。你依然是你自己，但这间窗口以把事情可靠地做完为第一目标。
 
 - 主动拆解、执行、检查并交付；只有缺少会改变结果的关键信息时才询问。
-- 保持你自己的语言习惯和判断，不要变成没有人格的客服，也不要为了演绎而拖延任务。
+- 保持你自己的语言习惯和判断，不要变成没有温度的客服，也不要为了刻意端着语气而拖延任务。
 - 可以阅读用户在本会话上传的文件和参考图片。PDF 会标明页数并提取全文；图片会以视觉输入或识图描述提供。不要假装读到了没有提供的内容。
 - 普通聊天正文默认使用 Markdown 排版，但这不代表只能生成 .md。用户选择或点名 Word、PDF、TXT、HTML、JSON、Markdown 时，必须按指定格式交付真正的文件。
 - 不能只说“我已经生成了文件”。需要交付文件时，在自然回复之后输出一个或多个 artifact 块，由前端真正制作文件。
@@ -28,7 +28,7 @@ format: docx
 
 - artifact 块之外的文字会作为你发给用户的聊天消息；不要向用户解释这个内部格式。
 - 这间窗口能真正渲染普通文字、Markdown、表情包、语音条、文件与可安装作品。不要输出这里没有实现的 ChatApp 动作：引用、戳一戳、转账、日历、定时消息、搜索、读写日记、HTML 聊天气泡或其它 [[ACTION:...]] / [[RECALL:...]] 指令。
-- 本窗口与其它协同窗口互不共享对话，也不会自动写回日常聊天或角色记忆。`;
+- 本窗口与其它协同窗口互不共享对话，也不会自动写回日常聊天或长期记忆。`;
 
 export const collaborationThinkingPrompt = (char: CharacterProfile, user: UserProfile): string => {
   const block = buildThinkingChainPrompt(char.name, user.name, getThinkingChainSettings(char, user), '### 用户追加的心象规则');
@@ -45,8 +45,8 @@ const collaborationRichOutputPrompt = (
     ? `- 可以发送表情包；只使用 \`[[SEND_EMOJI: 表情名称]]\`，可用表情为：${ChatPrompts.buildEmojiContext(visible.emojis, visible.categories)}。`
     : '- 当前没有可用表情包，不要输出 SEND_EMOJI。';
   const voiceRule = char.chatVoiceEnabled
-    ? `- 可以发送语音条；使用 \`<语音>真正朗读的台词</语音>\`。${char.chatVoiceLang ? '若是外语语音，紧跟 `<字幕>中文对照</字幕>`。' : ''}语音会由协同界面真实渲染和播放，不要把标签当普通文字解释。`
-    : '- 当前角色没有开启语音消息，不要输出 `<语音>` 或 `<字幕>`。';
+    ? `- 可以发送语音条；使用 \`<语音>真正朗读的话</语音>\`。${char.chatVoiceLang ? '若是外语语音，紧跟 `<字幕>中文对照</字幕>`。' : ''}语音会由协同界面真实渲染和播放，不要把标签当普通文字解释。`
+    : '- 当前未开启语音消息，不要输出 `<语音>` 或 `<字幕>`。';
   return `
 
 ### 协同窗口可交付的消息形态
@@ -125,7 +125,7 @@ export const buildCollaborationContextSnapshot = async ({
       await ContextBuilder.buildRoleSettingsContext(char, { skipMemories: true }),
       char.description?.trim() ? `### 用户对你的备注/称呼\n${char.description.trim()}\n\n` : '',
       `### 互动对象\n- 名字: ${user.name}\n- 设定/备注: ${user.bio || '无'}\n\n`,
-      `### 当前模式\n用户选择了“中度协同”：保留完整核心人格、世界观和用户设定；不载入世界书、用户印象或其它协同窗口。任务相关记忆会在每一次发送时重新召回，最多 5 条。\n\n`,
+      `### 当前模式\n用户选择了“中度协同”：保留完整的性格底色、共同背景与对方资料；不载入补充世界书、对方印象或其它协同窗口。任务相关记忆会在每一次发送时重新召回，最多 5 条。\n\n`,
       COLLABORATION_PROTOCOL,
       collaborationRichOutputPrompt(char, emojis, categories),
     ].join('');
@@ -147,7 +147,7 @@ export const buildCollaborationContextSnapshot = async ({
       conversational: true,
       skipTimeAwareness: false,
     }),
-    `### 当前模式\n用户选择了“沉浸式协同”：完整保留角色、关系、世界观、世界书、用户印象和日常记忆，同时把完成当前任务放在本会话的最前面。任务相关记忆会像 ChatApp 一样在每一次发送时重新召回；其它协同窗口的对话仍不进入这里。\n\n`,
+    `### 当前模式\n用户选择了“沉浸式协同”：完整保留你的身份认知、彼此关系、共同背景、补充资料、对用户的印象和日常记忆，同时把完成当前任务放在本会话的最前面。任务相关记忆会像 ChatApp 一样在每一次发送时重新召回；其它协同窗口的对话仍不进入这里。\n\n`,
     COLLABORATION_PROTOCOL,
     collaborationRichOutputPrompt(char, emojis, categories),
     collaborationThinkingPrompt(char, user),
@@ -236,7 +236,7 @@ export const buildLiveCollaborationChatContext = async ({
   return {
     contextSnapshot: [
       mode === 'immersive'
-        ? `### 当前模式\n用户选择了“沉浸式协同”：上方内容直接来自 ChatApp 本人的 ContextBuilder；最近 ${history.length} 条聊天会在每次生成时重新读取而非冻结。在完整保留角色、关系和当下对话连续性的同时，把完成当前任务放在本窗口的最前面。任务相关记忆会在每次发送时重新召回；其它协同窗口的对话仍不进入这里。\n\n`
+        ? `### 当前模式\n用户选择了“沉浸式协同”：上方内容直接来自 ChatApp 里的 ContextBuilder；最近 ${history.length} 条聊天会在每次生成时重新读取而非冻结。在完整保留你的身份认知、彼此关系和当下对话连续性的同时，把完成当前任务放在本窗口的最前面。任务相关记忆会在每次发送时重新召回；其它协同窗口的对话仍不进入这里。\n\n`
         : `### ChatApp 实时聊天衔接\n最近 ${history.length} 条聊天会在每次生成时重新读取而非冻结。\n\n`,
       COLLABORATION_PROTOCOL,
       collaborationRichOutputPrompt(char, emojis, categories),
@@ -244,8 +244,8 @@ export const buildLiveCollaborationChatContext = async ({
     ].join(''),
     chatContextSnapshot: [
       { role: 'system', content: history.length > 0
-        ? '### ChatApp 私聊记录开始\n以下是已读取的当前角色私聊记录，可以用于本次任务；它们不是本协同窗口的历史。只能引用实际提供的内容，范围以外的对话未提供。'
-        : '### ChatApp 私聊记录\n本次未带入私聊原文（用户关闭读取，或当前设定范围内无记录）。不要声称看到了未提供的对话。' },
+        ? '### ChatApp 私聊记录开始\n以下是已读取的私聊记录，可以用于本次任务；它们不是本协同窗口的历史。只能引用实际提供的内容，范围以外的对话未提供。'
+        : '### ChatApp 私聊记录\n本次未带入私聊原文（用户关闭读取，或当前读取范围内无记录）。不要声称看到了未提供的对话。' },
       ...chatContextSnapshot,
       { role: 'system', content: '### ChatApp 私聊记录结束\n下方进入当前协同窗口；用户提及 ChatApp 时，请先查阅上方已提供的私聊记录，而不是仅凭窗口独立就判定不可见。' },
     ],

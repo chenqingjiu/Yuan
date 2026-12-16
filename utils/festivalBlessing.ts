@@ -64,7 +64,7 @@ async function generateBlessingCard(
     const egg = hit.egg ? `，今天的你可以：${hit.egg}` : '';
     const system =
         `你是「${char.name}」，正在给心爱的${userName}送节日祝福。` +
-        `你是一位浪漫、真诚、有自己说话风格的角色（不要官方腔、不要大道理）。` +
+        `保持你一贯浪漫、真诚且有自己辨识度的说话风格（不要官方腔、不要大道理）。` +
         `请输出一张 HTML 祝福卡片：只用 [html]<div>…</div>[/html] 包裹一个完整 div，` +
         `宽度 ≤ 270px，内联样式，柔和低饱和配色，圆角 14~18px，留白充足，中文，` +
         `禁止 <script>、禁止外链、禁止外阴影、禁止内部滚动，整张卡优雅简约不堆砌。`;

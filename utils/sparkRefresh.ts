@@ -198,9 +198,9 @@ export async function refreshSparkFeed({ apiConfig, characters, userProfile, ide
 你需要生成 6-8 条新的社交媒体帖子。
 
 ### 🎭 内容构成 (混合模式)
-1. **角色发帖 (30%)**:
-   - 选中的角色: ${selectedChars.map(c => c.name).join(', ')}
-   - **关键规则**: 每个角色有多个马甲(账号)。请根据内容需要，选择最合适的账号身份发帖。
+1. **已有成员发帖 (30%)**:
+   - 选中的成员: ${selectedChars.map(c => c.name).join(', ')}
+   - **关键规则**: 每位成员有多个马甲(账号)。请根据内容需要，选择最合适的账号身份发帖。
    - 例如：如果是吐槽，可能用小号；如果是发美照，用大号。请务必使用 **Configured Handle (网名)**。
    - **内容方向**: 公开发言，生活日常、吐槽、或者暗戳戳的记录。
 
@@ -208,15 +208,15 @@ export async function refreshSparkFeed({ apiConfig, characters, userProfile, ide
    - 模拟真实的互联网生态：吃瓜群众、技术宅、美妆博主、情感树洞。
 
 ### 🚫 绝对禁令
-1. **禁止扮演用户**: 用户的网名是 "${socialProfile.name}"。绝对禁止生成 \`authorName\` 等于或近似 "${socialProfile.name}" 的帖子（无论是角色帖还是路人帖）。如果你想用类似的名字，请改成完全不同的网名。
-2. **路人不得冒用身份**: 路人的 \`authorName\` 必须是全新的网名，绝对不能与上方【角色身份表】中列出的任何【网名】重合。
+1. **禁止扮演用户**: 用户的网名是 "${socialProfile.name}"。绝对禁止生成 \`authorName\` 等于或近似 "${socialProfile.name}" 的帖子（无论是成员帖还是路人帖）。如果你想用类似的名字，请改成完全不同的网名。
+2. **路人不得冒用身份**: 路人的 \`authorName\` 必须是全新的网名，绝对不能与上方【成员身份表】中列出的任何【网名】重合。
 3. **禁止上帝视角**。
 
 ### 输出格式 (JSON Array)
 [
   {
     "isCharacter": true/false,
-    "charId": "如果是角色填ID, 否则null",
+    "charId": "如果是已有成员填ID, 否则null",
     "authorName": "必须填身份表中定义的【网名】",
     "title": "简短吸睛的标题",
     "content": "正文内容...",

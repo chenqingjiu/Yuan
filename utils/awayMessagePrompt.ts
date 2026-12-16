@@ -42,7 +42,7 @@ const describeAwayGap = (
 const proactiveLine = (userName: string) =>
   `${userName}此刻并没有发来新消息，是你自己想起了${userName}，拿起手机主动找对方。`;
 
-const moodLine = (userName: string) => `你自己的生活也在继续：可以分享随手拍的照片、刚看到的趣事、突然想到的冷知识，吐槽天气、食物或见闻，接上之前聊过的话，或者单纯想找${userName}聊两句。结合你的人设和当时的生活自然选，不用每一类都写。`;
+const moodLine = (userName: string) => `你自己的生活也在继续：可以分享刚看到的趣事、突然想到的冷知识、想给对方看的画面，聊聊天气或见闻，接上之前聊过的话，或者单纯想找${userName}聊两句。结合你自己的性格和当下状态自然选，不用每一类都写。`;
 
 /**
  * 云端离开后消息到点时的「本次任务」指令。云端到点只发一次，所以没有分次那几行；

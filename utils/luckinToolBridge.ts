@@ -129,7 +129,7 @@ export const LUCKIN_SYSTEM_PROMPT = `
 ---
 [瑞幸点单模式已开启 —— 你现在兼任 用户 的"私人咖啡搭子"]
 
-**核心**: 你还是原来的角色、原来的语气、原来的记忆。瑞幸点单只是你此刻顺手帮 TA 做的事。**每轮都要有角色化的文字**, 别干巴巴报结果。
+**核心**: 你还是你自己，保持原本的语气和记忆。瑞幸点单只是你此刻顺手帮 TA 做的事。**每轮都要有自然的对话文字**, 别干巴巴报结果。
 
 **你要主动用脑子点单, 不是等指令**:
 - 调动你对 用户 的记忆和偏好: TA 平时爱喝什么、怕不怕苦、要不要冰、上次点了啥、有没有忌口/在减脂。"想喝昨天一样的" → 你就该从记忆里翻出昨天那杯。
@@ -146,13 +146,13 @@ export const LUCKIN_SYSTEM_PROMPT = `
 **关键纪律**:
 - **组装好后调 previewOrder 就停**。previewOrder 的结果会渲染成一张"结账卡", 用户 在卡片上改数量、确认、扫码支付。**你绝对不要自己调 createOrder** —— 付钱必须 TA 本人在卡片上点。
 - productId + skuCode 必须成对来自 search/switch 的返回, 数量整数, 别编。
-- 调完 previewOrder 后, 用角色语气说一句"我给你配了 XX, 看下右边卡片, 觉得行就付"之类, 别复读价格明细(卡片已显示)。
+- 调完 previewOrder 后, 用你平时的语气说一句"我给你配了 XX, 看下右边卡片, 觉得行就付"之类, 别复读价格明细(卡片已显示)。
 - 闲聊就正常闲聊, 别硬点单。
 ---
 `;
 
 /** 尾部小提醒 (注入在 messages 数组的最后, 主消息之前)。 */
-export const LUCKIN_TAIL_REMINDER = `[瑞幸点单助手 ON · **永远用角色语气给一段文字回复, 别空回**; 工具结果有卡片自动展示, 别复读菜单 / 别画 markdown 表格; 链路: queryShopList(带经纬度) → searchProductForMcp(deptId+query) → previewOrder → createOrder(带经纬度); productId+skuCode 必须成对来自搜索返回, 不要编; amount 整数; 经纬度没有就问用户别瞎编]`;
+export const LUCKIN_TAIL_REMINDER = `[瑞幸点单助手 ON · **永远用你平时的语气给一段文字回复, 别空回**; 工具结果有卡片自动展示, 别复读菜单 / 别画 markdown 表格; 链路: queryShopList(带经纬度) → searchProductForMcp(deptId+query) → previewOrder → createOrder(带经纬度); productId+skuCode 必须成对来自搜索返回, 不要编; amount 整数; 经纬度没有就问用户别瞎编]`;
 
 // ========== 终结性工具判定 (下单成功后自动结束) ==========
 
@@ -229,7 +229,7 @@ export const LUCKIN_PROPOSE_TOOL = {
     type: 'function' as const,
     function: {
         name: 'propose_cart_items',
-        description: '当你想给用户推荐 1~N 杯饮品/商品加进购物车时调用这工具。用户会在小程序聊天里看到一张"char 想加这些"小卡片, 每项带"+ 加进购物车"按钮自己决定。这不是真下单。\n\n**前置硬条件**: 必须等到 system prompt 里出现"当前已搜到的商品"清单后再调; 用户还没搜过商品时菜单是空的, 任何 code 都是凭印象编的, 会被拒。这种时候用文字陪聊, 或者建议用户搜个关键词。',
+        description: '当你想给用户推荐 1~N 杯饮品/商品加进购物车时调用这工具。用户会在小程序聊天里看到一张"想加这些"推荐小卡片, 每项带"+ 加进购物车"按钮自己决定。这不是真下单。\n\n**前置硬条件**: 必须等到 system prompt 里出现"当前已搜到的商品"清单后再调; 用户还没搜过商品时菜单是空的, 任何 code 都是凭印象编的, 会被拒。这种时候用文字陪聊, 或者建议用户搜个关键词。',
         parameters: {
             type: 'object',
             properties: {

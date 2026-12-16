@@ -23,7 +23,7 @@ describe('qixi reunion parser', () => {
         expect(prompt).toContain('companionshipReflection 写 4—7 句');
         expect(prompt).toContain('blessing 写 4—7 句');
         expect(prompt).toContain('直到桥接通、真正看见眼前的人');
-        expect(prompt).toContain('至少有一句要用角色自己的方式完成身份揭露');
+        expect(prompt).toContain('至少有一句要用你自己的方式确认眼前的人');
         expect(prompt).toContain('此前一直只是怀疑，现在亲眼看见才终于确认');
         expect(fallback.reunion.lines).toHaveLength(4);
         expect(fallback.companionshipReflection).toHaveLength(5);
