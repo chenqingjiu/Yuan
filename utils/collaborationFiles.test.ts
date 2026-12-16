@@ -26,6 +26,46 @@ format: docx
     }]);
   });
 
+  it('keeps inner triple-backtick code fences inside artifact content', () => {
+    const parsed = parseArtifactBlocks(`写好了。\n\n\`\`\`artifact\ntitle: 长文档
+format: md
+---
+# 标题
+
+\`\`\`json
+{"ok": true}
+\`\`\`
+
+结尾的 \`\`\`html 提示
+\`\`\``);
+    expect(parsed.visibleText).toBe('写好了。');
+    expect(parsed.artifacts).toHaveLength(1);
+    expect(parsed.artifacts[0].content).toContain('```json\n{"ok": true}\n```');
+    expect(parsed.artifacts[0].content).toContain('结尾的 ```html 提示');
+  });
+
+  it('parses multiple artifact blocks independently when each body has code fences', () => {
+    const parsed = parseArtifactBlocks(`先看第一份。\n\n\`\`\`artifact\ntitle: 甲
+format: md
+---
+一
+\`\`\`txt
+x
+\`\`\`
+\`\`\`
+
+中间说明。\n\n\`\`\`artifact\ntitle: 乙
+format: txt
+---
+二
+\`\`\``);
+    expect(parsed.artifacts.map(item => item.title)).toEqual(['甲', '乙']);
+    expect(parsed.artifacts[0].content).toContain('```txt\nx\n```');
+    expect(parsed.artifacts[1].content).toBe('二');
+    expect(parsed.visibleText).toContain('先看第一份。');
+    expect(parsed.visibleText).toContain('中间说明。');
+  });
+
   it('keeps malformed artifact blocks visible instead of silently losing content', () => {
     const source = '```artifact\ntitle: 缺格式\n---\n正文\n```';
     const parsed = parseArtifactBlocks(source);

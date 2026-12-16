@@ -6,6 +6,7 @@ import type {
   CollaborationAttachment,
 } from './types';
 import { collaborationId } from './types';
+import { extractFencedBlocks, removeRanges } from './fences';
 import {
   collaborationInlineText,
   parseCollaborationMarkdown,
@@ -352,35 +353,40 @@ export interface ParsedArtifactRequest {
   content: string;
 }
 
-const ARTIFACT_BLOCK = /```artifact\s*\n([\s\S]*?)```/gi;
 const ALLOWED_FORMATS = new Set<CollaborationArtifactFormat>(['txt', 'md', 'html', 'json', 'docx', 'pdf']);
+
+const parseArtifactBlockText = (blockText: string): ParsedArtifactRequest | null => {
+  try {
+    const parsed = JSON.parse(blockText.trim());
+    const format = String(parsed?.format || '').toLowerCase() as CollaborationArtifactFormat;
+    if (!ALLOWED_FORMATS.has(format) || typeof parsed?.content !== 'string') return null;
+    return {
+      title: typeof parsed.title === 'string' ? parsed.title : '协同工作文件',
+      format,
+      content: parsed.content,
+    };
+  } catch {
+    const separator = blockText.indexOf('\n---');
+    if (separator < 0) return null;
+    const header = blockText.slice(0, separator).trim();
+    const content = blockText.slice(separator + 4).replace(/^\s*\n/, '').trimEnd();
+    const title = header.match(/^title\s*:\s*(.+)$/im)?.[1]?.trim();
+    const format = header.match(/^format\s*:\s*([a-z0-9]+)$/im)?.[1]?.toLowerCase() as CollaborationArtifactFormat | undefined;
+    if (!title || !format || !ALLOWED_FORMATS.has(format) || !content) return null;
+    return { title, format, content };
+  }
+};
 
 export const parseArtifactBlocks = (response: string): { visibleText: string; artifacts: ParsedArtifactRequest[] } => {
   const artifacts: ParsedArtifactRequest[] = [];
-  const visibleText = response.replace(ARTIFACT_BLOCK, (_block, blockText: string) => {
-    try {
-      const parsed = JSON.parse(blockText.trim());
-      const format = String(parsed?.format || '').toLowerCase() as CollaborationArtifactFormat;
-      if (!ALLOWED_FORMATS.has(format) || typeof parsed?.content !== 'string') return _block;
-      artifacts.push({
-        title: typeof parsed.title === 'string' ? parsed.title : '协同工作文件',
-        format,
-        content: parsed.content,
-      });
-      return '';
-    } catch {
-      const separator = blockText.indexOf('\n---');
-      if (separator < 0) return _block;
-      const header = blockText.slice(0, separator).trim();
-      const content = blockText.slice(separator + 4).replace(/^\s*\n/, '').trimEnd();
-      const title = header.match(/^title\s*:\s*(.+)$/im)?.[1]?.trim();
-      const format = header.match(/^format\s*:\s*([a-z0-9]+)$/im)?.[1]?.toLowerCase() as CollaborationArtifactFormat | undefined;
-      if (!title || !format || !ALLOWED_FORMATS.has(format) || !content) return _block;
-      artifacts.push({ title, format, content });
-      return '';
-    }
-  }).trim();
-  return { visibleText, artifacts };
+  const spans: Array<{ start: number; end: number }> = [];
+  extractFencedBlocks(response, ['artifact']).forEach(block => {
+    const parsed = parseArtifactBlockText(block.content);
+    if (!parsed) return;
+    artifacts.push(parsed);
+    spans.push({ start: block.start, end: block.end });
+  });
+  return { visibleText: removeRanges(response, spans).trim(), artifacts };
 };
 
 const artifactMimeType = (format: CollaborationArtifactFormat): string => {

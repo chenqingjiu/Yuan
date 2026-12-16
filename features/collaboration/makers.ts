@@ -20,6 +20,7 @@ import type {
   CollaborationMakerKind,
 } from './types';
 import { collaborationId } from './types';
+import { extractFencedBlocks, removeRanges } from './fences';
 
 export type CollaborationMakerTarget = 'character' | 'optional-character' | 'global' | 'new-character';
 
@@ -222,16 +223,16 @@ export const getCollaborationMakerPrompt = (kind?: CollaborationMakerKind): stri
   kind ? COLLABORATION_MAKER_MAP[kind].prompt : ''
 );
 
-const INSTALLABLE_BLOCK = /```sully-artifact\s*\n([\s\S]*?)```/gi;
-
 export const parseInstallableArtifactBlocks = (response: string): {
   visibleText: string;
   artifacts: CollaborationInstallableArtifact[];
 } => {
   const artifacts: CollaborationInstallableArtifact[] = [];
-  const visibleText = response.replace(INSTALLABLE_BLOCK, (raw, blockText: string) => {
+  const spans: Array<{ start: number; end: number }> = [];
+  extractFencedBlocks(response, ['sully-artifact']).forEach(block => {
+    const blockText = block.content;
     const divider = blockText.indexOf('\n---');
-    if (divider < 0) return raw;
+    if (divider < 0) return;
     const header = blockText.slice(0, divider).trim();
     const payloadText = blockText.slice(divider + 4).trim();
     const values = Object.fromEntries(header.split('\n').map(line => {
@@ -239,17 +240,17 @@ export const parseInstallableArtifactBlocks = (response: string): {
       return colon < 0 ? ['', ''] : [line.slice(0, colon).trim().toLowerCase(), line.slice(colon + 1).trim()];
     }).filter(([key]) => key));
     const kind = values.kind as CollaborationMakerKind;
-    if (!COLLABORATION_MAKER_MAP[kind]) return raw;
+    if (!COLLABORATION_MAKER_MAP[kind]) return;
     try {
       const payload = JSON.parse(payloadText);
-      if (!payload || Array.isArray(payload) || typeof payload !== 'object') return raw;
+      if (!payload || Array.isArray(payload) || typeof payload !== 'object') return;
       artifacts.push({ kind, title: values.title || COLLABORATION_MAKER_MAP[kind].label, payload });
-      return '';
+      spans.push({ start: block.start, end: block.end });
     } catch {
-      return raw;
+      // 保留无法解析的原始块，避免静默丢失内容。
     }
-  }).trim();
-  return { visibleText, artifacts };
+  });
+  return { visibleText: removeRanges(response, spans).trim(), artifacts };
 };
 
 export const materializeInstallableArtifact = (artifact: CollaborationInstallableArtifact): {

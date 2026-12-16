@@ -120,6 +120,22 @@ describe('collaboration context isolation', () => {
     expect(messages.some(message => typeof message.content === 'string' && message.content.includes('PDF 共 18 页'))).toBe(true);
   });
 
+  it('splits a long attachment into smaller ordered context chunks without losing text', () => {
+    const body = Array.from({ length: 40 }, (_, index) => `第${index + 1}段：${'资料内容。'.repeat(200)}`).join('\n');
+    const messages = buildCollaborationModelMessages('角色快照', [{
+      id: 'upload', sessionId: 'session-a', role: 'user', content: '请读完这份文件', createdAt: 1,
+      attachments: [{ id: 'att', assetId: 'asset', kind: 'source', name: '长文件.md', mimeType: 'text/markdown', size: 1, createdAt: 1, extractedText: body }],
+    }]);
+    const chunkMessages = messages.filter(message => message.role === 'system' && message.content.startsWith('### 附件正文分块'));
+    expect(chunkMessages.length).toBeGreaterThan(1);
+    expect(chunkMessages.every(message => typeof message.content === 'string' && message.content.length < 13_000)).toBe(true);
+    const joined = chunkMessages.map(message => String(message.content).split('\n\n').slice(1).join('\n\n')).join('');
+    expect(joined).toBe(body);
+    const userMessage = messages[messages.length - 1];
+    expect(String(userMessage.content)).toContain('已按顺序分为');
+    expect(String(userMessage.content)).toContain('请读完这份文件');
+  });
+
   it('passes an explicitly selected Word format as an invisible delivery requirement', () => {
     const messages = buildCollaborationModelMessages('角色快照', [
       { id: 'm1', sessionId: 'session-a', role: 'user', content: '整理成报告', requestedFormat: 'docx', createdAt: 1 },
