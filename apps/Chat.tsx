@@ -100,6 +100,7 @@ import Modal from '../components/os/Modal';
 import MemoryContextSelfCheck from '../components/chat/MemoryContextSelfCheck';
 import ActiveMsg2SettingsModal from '../components/chat/ActiveMsg2SettingsModal';
 import AwayMessageSettingsModal from '../components/chat/AwayMessageSettingsModal';
+import LocationPickerModal from '../components/chat/LocationPickerModal';
 import { cancelCloudAwayTasks } from '../utils/awayMessage';
 import ThinkingChainSettingsModal from '../components/chat/ThinkingChainSettingsModal';
 import ScheduleChangeNotice from '../components/chat/ScheduleChangeNotice';
@@ -373,6 +374,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const [archiveProgress, setArchiveProgress] = useState('');
     const [showActiveMsg2Modal, setShowActiveMsg2Modal] = useState(false);
     const [showAwayMessageModal, setShowAwayMessageModal] = useState(false);
+    const [showLocationPicker, setShowLocationPicker] = useState(false);
     const [showThinkingChainModal, setShowThinkingChainModal] = useState(false);
     const [showImageGenPanel, setShowImageGenPanel] = useState(false);
     const processedMsgIdsRef = useRef<Set<number>>(new Set());
@@ -2549,6 +2551,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             case 'chrome-css': setShowPanel('none'); setDecorationTab('library'); setModalType('chrome-css'); break;
             case 'chrome-sound': setShowPanel('none'); setDecorationTab('sound'); setModalType('chrome-css'); break;
             case 'fine-tune': setShowPanel('none'); setDecorationTab('layout'); setModalType('chrome-css'); break;
+            case 'location': setShowPanel('none'); setShowLocationPicker(true); break;
             case 'emoji-import': setStickerManager({startImport:activeCategory}); break;
             case 'send-emoji': if (payload) handleSendText(payload.url, 'emoji', {stickerName:payload.name}); break;
             case 'delete-emoji-req': setSelectedEmoji(payload); setModalType('delete-emoji'); break;
@@ -5408,6 +5411,22 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 );
             })()}
 
+
+            {/* 位置分享 Modal — 入口：聊天加号面板「定位」按钮 */}
+            {showLocationPicker && char && (
+                <LocationPickerModal
+                    realtimeConfig={realtimeConfig}
+                    onClose={() => setShowLocationPicker(false)}
+                    onSend={(name, desc, source, lat, lng) => {
+                        const meta: any = { name, desc, source };
+                        if (source === 'real' && lat != null && lng != null) {
+                            meta.lat = lat;
+                            meta.lng = lng;
+                        }
+                        handleSendText(name, 'location_card', meta);
+                    }}
+                />
+            )}
 
             {/* 主动消息 2.0（云端 worker 定时任务）Settings Modal */}
             {char && (
