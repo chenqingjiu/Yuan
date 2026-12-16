@@ -641,8 +641,8 @@ const XhsFreeRoamApp: React.FC = () => {
                     <div className="w-full bg-white/80 rounded-2xl border border-slate-100 p-4 space-y-3">
                         <p className="text-xs font-bold text-slate-600">自由活动是什么？</p>
                         <p className="text-[11px] text-slate-500 leading-relaxed">
-                            让{char?.name || '角色'}自主使用小红书 — 像平时刷手机一样自然。
-                            TA会根据自己的性格和最近的聊天内容，决定要做什么。
+                            让{char?.name || '角色'}用自己的小红书账号逛逛 — 像平时刷手机一样自然。
+                            TA可以按需决定只是刷刷看，或是留言发帖。
                         </p>
                         <div className="space-y-1.5">
                             <p className="text-[10px] font-bold text-slate-400">TA可能会：</p>
