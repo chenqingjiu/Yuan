@@ -14,6 +14,7 @@ import { IMPORT_IN_PROGRESS_KEY, useOS } from '../context/OSContext';
 import { importPhaseLabel, type ImportProgressMarker } from '../utils/backupImportPolicy';
 import { RestoreDamagedAssetsStartupNotice } from './BackupMissingAssetsNotice';
 import StatusBar from './os/StatusBar';
+import OptionalOverlayBoundary from './os/OptionalOverlayBoundary';
 import { SARModuleMonitor } from './sar/SARModuleMonitor';
 import Launcher from '../apps/Launcher';
 import { CompanionSessionSlot } from './companion/CompanionSessionSlot';
@@ -65,6 +66,9 @@ const HotNewsApp = lazyApp(() => import('../apps/HotNewsApp'));
 const VRWorldApp = lazyApp(() => import('../apps/VRWorldApp'));
 const CharCreatorDevApp = lazyApp(() => import('../apps/CharCreatorDevApp'));
 const SpecialMomentsApp = lazyApp(() => import('./ValentineEvent').then(m => ({ default: m.SpecialMomentsApp })));
+const DesktopPetApp = lazyApp(() => import('../apps/DesktopPetApp'));
+const SpaceManagerApp = lazyApp(() => import('../apps/SpaceManager'));
+const DesktopPetOverlay = React.lazy(() => import('./desktopPet/DesktopPetOverlay'));
 
 // 仅供「桌面稳定后的空闲串行预热」。严格 await 前一个再取下一个，且任何用户操作都会停止队列。
 // 高频 App 在前；低端设备/省流量/2G 由 shouldUseIdleAppPreload 整体跳过。
@@ -74,7 +78,7 @@ const APP_IDLE_PRELOAD_ORDER: PreloadableLazy[] = [
   GameApp, BankApp, WorldbookApp, MemoryPalaceApp,
   VRWorldApp, SongwritingApp, FAQApp, HotNewsApp,
   XhsStockApp, XhsFreeRoamApp, VoiceDesignerApp, ThemeMaker,
-  SpecialMomentsApp, CharCreatorDevApp,
+  SpecialMomentsApp, CharCreatorDevApp, SpaceManagerApp,
 ];
 
 const IDLE_PRELOAD_START_MS = 600;
@@ -98,6 +102,7 @@ const APP_BY_ID: Partial<Record<AppID, PreloadableLazy>> = {
   [AppID.MemoryPalace]: MemoryPalaceApp,
   [AppID.HotNews]: HotNewsApp,
   [AppID.VRWorld]: VRWorldApp, [AppID.CharCreatorDev]: CharCreatorDevApp, [AppID.SpecialMoments]: SpecialMomentsApp,
+  [AppID.DesktopPet]: DesktopPetApp, [AppID.SpaceManager]: SpaceManagerApp,
 };
 // AppIcon 的 pointerdown 只预取用户正在点的 App；失败时由 preloadableLazy 清缓存，点击可正常重试。
 setAppPayloadWarmer((id: AppID) => APP_BY_ID[id]?.preload());
@@ -882,6 +887,9 @@ const PhoneShell: React.FC = () => {
 
   const bgImageValue = getBgStyle(theme.wallpaper);
   const lockBgImageValue = getBgStyle(theme.lockWallpaper || theme.wallpaper);
+  const petLayer = !startupNoticesBlocked && !errorDialog && sysOperation.status === 'idle' && (
+    <OptionalOverlayBoundary key="desktop-pets"><DesktopPetOverlay /></OptionalOverlayBoundary>
+  );
   const contentColor = theme.contentColor || '#ffffff';
   const acnhSkin = theme.skin === 'animalcrossing'; // 动森彩蛋：锁屏换暖色草地点缀
   const storedCompanionFrame = theme.skin === 'companion' ? loadCompanionFrameStyle() : null;
@@ -1021,6 +1029,8 @@ const PhoneShell: React.FC = () => {
       case AppID.SpecialMoments: return <SpecialMomentsApp />;
       case AppID.VRWorld: return <VRWorldApp />;
       case AppID.CharCreatorDev: return <CharCreatorDevApp />;
+      case AppID.DesktopPet: return <DesktopPetApp />;
+      case AppID.SpaceManager: return <SpaceManagerApp />;
       case AppID.Launcher:
       default: return <Launcher />;
     }
@@ -1135,6 +1145,7 @@ const PhoneShell: React.FC = () => {
 
           {/* Overlays: Global Mini Player (when music is playing in background) */}
           <GlobalMiniPlayer />
+          {petLayer}
           <NavigationBall />
           {!isLocked && <SARModuleMonitor />}
 

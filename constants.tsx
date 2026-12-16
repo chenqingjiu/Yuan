@@ -32,7 +32,9 @@ import {
   Leaf,
   Feather,
   FilmSlate,
+  PawPrint,
 } from '@phosphor-icons/react';
+import SpaceManagerIcon from './components/os/SpaceManagerIcon';
 
 // SVG 图标库 - Phosphor Icons
 export const Icons: Record<string, React.FC<{ className?: string }>> = {
@@ -67,6 +69,8 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   LifeRecord: ({ className }) => <Leaf className={className} weight="regular" />,
   Fanwai: ({ className }) => <Feather className={className} weight="regular" />,
   GameHub: ({ className }) => <GameController className={className} weight="regular" />,
+  DesktopPet: ({ className }) => <PawPrint className={className} weight="regular" />,
+  SpaceManager: SpaceManagerIcon,
 };
 
 export const INSTALLED_APPS: AppConfig[] = [
@@ -103,6 +107,8 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.Settings, name: '设置', icon: 'Settings', color: 'slate' },
   { id: AppID.SpecialMoments, name: '特别时光', icon: 'SpecialMoments', color: 'pink' },
   { id: AppID.Music, name: '音乐', icon: 'Music', color: 'rose' },
+  { id: AppID.DesktopPet, name: '随行桌宠', icon: 'DesktopPet', color: 'amber' },
+  { id: AppID.SpaceManager, name: '空间管家', icon: 'SpaceManager', color: 'violet' },
 ];
 
 /** 只在开发模式显示的 App：桌面（apps/Launcher.tsx）在开发模式外隐藏它们。 */

@@ -10,6 +10,8 @@ import { restoreBackupTablePages } from './backupTableRestore';
 import { writeBackupPage } from './backupPageWriter';
 import { approxRecordBytes, PAGE_BYTE_BUDGET } from './backupPageReader';
 import { BUILTIN_SULLY_ID } from './sullyIdentity';
+import { prepareScheduleWrite, readScheduleCover } from './scheduleCover';
+import { legacyStickerGroupOwner, stickerGroupFor } from './desktopPet/stickerCard';
 import { patchEmojiOriginal } from './emojiBackup';
 import { withSharedAssetLock, canCoordinateAssetDeletion } from './sharedAssetLock';
 import { readLocalCursor } from './localRead';
@@ -272,7 +274,7 @@ const withoutRuntimeRecall = <T extends CharacterProfile | undefined>(character:
 };
 
 /** 和新消息同事务失效镜像，防止后台把刚清掉的旧水位重新恢复。 */
-function clearStaleMemoryMirror(transaction: IDBTransaction, charId: string, newId: number): void {
+export function clearStaleMemoryMirror(transaction: IDBTransaction, charId: string, newId: number): void {
     const assets = transaction.objectStore(STORE_ASSETS);
     const key = `mp_hwm_v1_${charId}`;
     const request = assets.get(key);
@@ -1693,11 +1695,24 @@ export const DB = {
               resolve([]);
               return;
           }
-          const transaction = db.transaction(STORE_EMOJI_CATEGORIES, 'readonly');
+          const transaction = db.transaction([STORE_EMOJI_CATEGORIES, STORE_CHARACTERS], 'readonly');
           const store = transaction.objectStore(STORE_EMOJI_CATEGORIES);
           const request = store.getAll();
-          request.onsuccess = () => resolve(request.result || []);
-          request.onerror = () => reject(request.error);
+          request.onsuccess = () => {
+              // Show the current default even for already-received packs. Keep
+              // this read-only, so a concurrent manual rename cannot be lost.
+              const rows = request.result || [];
+              rows.forEach((group: EmojiCategory, i: number) => {
+                  const id = legacyStickerGroupOwner(group);
+                  if (!id) return;
+                  const owner = transaction.objectStore(STORE_CHARACTERS).get(id);
+                  owner.onsuccess = () => {
+                      if (owner.result) rows[i] = stickerGroupFor(owner.result, group);
+                  };
+              });
+          };
+          transaction.oncomplete = () => resolve(request.result || []);
+          transaction.onabort = () => reject(transaction.error);
       });
   },
 
@@ -2714,23 +2729,10 @@ export const DB = {
       if (!projection.generatedAt) return; // 只有确认约定，还没有当天的生成记录
       const schedule = stripContractSlots(projection);
       const db = await openDB();
+      const put = await prepareScheduleWrite(db, schedule);
       return new Promise((resolve, reject) => {
           const transaction = db.transaction(STORE_DAILY_SCHEDULE, 'readwrite');
-          const store = transaction.objectStore(STORE_DAILY_SCHEDULE);
-          // Generated schedules (including background results) may omit the local cover.
-          // Read and inherit in the same transaction so a concurrent upload is retained.
-          if (schedule.coverImage !== undefined) store.put(schedule);
-          else {
-              const range = IDBKeyRange.bound(`${schedule.charId}_`, `${schedule.charId}_\uffff`);
-              const request = store.openCursor(range, 'prev');
-              request.onsuccess = () => {
-                  const cursor = request.result;
-                  if (!cursor) store.put(schedule);
-                  else if (cursor.value.charId === schedule.charId && cursor.value.coverImage) {
-                      store.put({ ...schedule, coverImage: cursor.value.coverImage });
-                  } else cursor.continue();
-              };
-          }
+          put(transaction.objectStore(STORE_DAILY_SCHEDULE));
           transaction.oncomplete = () => resolve();
           transaction.onerror = () => reject(transaction.error);
           transaction.onabort = () => reject(transaction.error);
@@ -2797,29 +2799,7 @@ export const DB = {
       });
   },
 
-  getScheduleCoverImage: async (charId: string): Promise<string | null> => {
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-          if (!db.objectStoreNames.contains(STORE_DAILY_SCHEDULE)) { resolve(null); return; }
-          const transaction = db.transaction(STORE_DAILY_SCHEDULE, 'readonly');
-          const store = transaction.objectStore(STORE_DAILY_SCHEDULE);
-          const req = store.openCursor(null, 'prev');
-          req.onsuccess = () => {
-              const cursor = req.result;
-              if (cursor) {
-                  const val = cursor.value as DailySchedule;
-                  if (val.charId === charId && val.coverImage) {
-                      resolve(val.coverImage);
-                      return;
-                  }
-                  cursor.continue();
-              } else {
-                  resolve(null);
-              }
-          };
-          req.onerror = () => reject(req.error);
-      });
-  },
+  getScheduleCoverImage: async (charId: string) => readScheduleCover(await openDB(), charId),
 
   // ─── 生活记录（档案 App：生理期 / 药盒 / 锻炼；记账走 bank_transactions） ───
   getAllLifeRecords: async (): Promise<LifeRecord[]> => {

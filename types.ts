@@ -33,6 +33,8 @@ export enum AppID {
   Fanwai = 'fanwai', // 拾光 — 番外收藏：私聊生成的小说式番外，收藏后可转发给角色（写入记忆+注入私聊）
   GameHub = 'game_hub', // 游戏大厅 — 小游戏合集（首个内置「你说我猜」综艺局）
   WatchRoom = 'watch_room', // 观影室 — 和角色同步看本地影片/录屏，右侧小窗聊天，声音转文字后角色知道在演什么
+  DesktopPet = 'desktop_pet', // 随行桌宠 — 桌面常驻陪伴与旅行
+  SpaceManager = 'space_manager', // 空间管家 — 存储与图片清理
 }
 
 export interface SystemLogContext {
@@ -1857,7 +1859,14 @@ export interface ChibiStudioSlot {
  * QQ捏人工坊：统一管理一只角色在三处的 Q 版形象，可各捏各的、也可一键同步。
  * 图片本体写进各 App 自己的消费字段，这里主要存「再编辑用的完整 state」。
  */
+export interface VectorPetStudioSlot {
+    project: Record<string, unknown>;
+    img?: string;
+    updatedAt: number;
+}
+
 export interface ChibiStudioData {
+    vectorPet?: VectorPetStudioSlot;
     room?: ChibiStudioSlot;
     vr?: ChibiStudioSlot;
     like520?: ChibiStudioSlot;
@@ -3276,6 +3285,8 @@ export interface Emoji {
     name: string;
     url: string;
     categoryId?: string; 
+    /** 由桌宠造型制作的动态表情，记录来源工程与本轮姿势。 */
+    chibiSource?: { version: 1; projectRef: string; pose: string; sully: boolean };
 }
 
 export interface FullBackupData {

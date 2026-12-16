@@ -15,6 +15,7 @@ const SELF_HANDLED: AppID[] = [
     AppID.Call, AppID.VoiceDesigner, AppID.MemoryPalace,
     AppID.HotNews, AppID.CharCreatorDev,
     AppID.SpecialMoments, AppID.LifeRecord, AppID.Fanwai, AppID.WatchRoom,
+    AppID.DesktopPet, AppID.SpaceManager,
 ];
 
 describe('shellHandlesSafeArea', () => {

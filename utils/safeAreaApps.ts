@@ -38,6 +38,8 @@ export const SELF_SAFE_AREA_APPS: ReadonlySet<AppID> = new Set<AppID>([
     AppID.Fanwai,
     // 观影室：全屏横屏播放，自己铺满整个视口
     AppID.WatchRoom,
+    AppID.DesktopPet,
+    AppID.SpaceManager,
 ]);
 
 // 外壳是否需要替这个 App 让出安全区：不在自理名单里的才需要。
