@@ -97,22 +97,16 @@ const ThinkingChainSettingsModal: React.FC<Props> = ({ isOpen, onClose, characte
                 </section>
                 <section>
                     <div className="thinking-setting-heading">
-                        <h3><label htmlFor="thinking-prompt-mode">心象提示词</label></h3>
-                        <select id="thinking-prompt-mode" value={value.mode === 'replace' ? 'replace' : 'append'}
-                            onChange={event => editPrompt({ mode: event.target.value === 'replace' ? 'replace' : 'append' })}>
-                            <option value="append">追加</option>
-                            <option value="replace">替换默认提示词</option>
-                        </select>
+                        <h3><label htmlFor="thinking-prompt-custom">心象提示词（可选）</label></h3>
                     </div>
-                    <p className="thinking-setting-hint">{value.mode === 'replace'
-                        ? '只使用你填写的心象提示词。留空时不发送心象提示词。'
-                        : '把下方内容加在默认心象提示词之后。留空沿用默认。'}</p>
-                    <textarea aria-label="自定义心象提示词" value={draftPrompt} onChange={event => setDraftPrompt(event.target.value)} onBlur={commitPrompt}
-                        placeholder="比如：请用中文概括思考，多写一些感官细节…" />
+                    <p className="thinking-setting-hint">留空时不发送任何心象提示词，心象原样显示模型的原生思考；填写后会作为额外要求发给模型，只影响思考阶段的写法。</p>
+                    <textarea id="thinking-prompt-custom" aria-label="自定义心象提示词" value={draftPrompt} onChange={event => setDraftPrompt(event.target.value)} onBlur={commitPrompt}
+                        placeholder="留空即原生思考。想干预时可写：请用中文思考…" />
                 </section>
                 <details className="thinking-help" open={helpOpen} onToggle={event => setHelpOpen(event.currentTarget.open)}>
                     <summary>关于心象与常见问题</summary>
                     <p>「心象」展示模型或渠道返回的思考文字。有些模型只提供摘要，不代表完整的内部思考，也不保证每轮都有。</p>
+                    <p>默认不发送任何心象提示词，思考内容完全由模型和渠道决定；只有自己填写了心象提示词才会影响思考阶段。</p>
                     <p>这些文字可能是分析、规划或自言自语，语气不一定像角色台词。被识别为心象的文字与聊天正文分开保存，不作为普通聊天记录传给下一轮。</p>
                     <p>关闭显示不等于关闭模型推理，也不保证减少思考用量。卡片风格在「个性装扮 → 心象」调整。</p>
                     <h4>开了却没有卡片？</h4>

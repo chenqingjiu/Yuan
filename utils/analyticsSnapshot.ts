@@ -343,7 +343,7 @@ export function collectCharSettings(
         ),
     };
     const thinking = getThinkingChainSettings(c, user);
-    if (thinking.mode === 'replace') fields.心象提示词模式 = '替换';
+    if (thinking.customPrompt?.trim()) fields.心象提示词 = '自定义';
     if (thinking.scope === 'character') fields.心象提示词范围 = '仅当前角色';
     return fields;
 }

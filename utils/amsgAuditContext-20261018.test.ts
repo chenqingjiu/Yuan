@@ -14,12 +14,12 @@ import { RoomPlateDB } from './memoryPalace/db';
 afterEach(() => { vi.restoreAllMocks(); });
 
 it.each([
-  { mode: undefined, custom: 'AUDIT_THINKING_CUSTOM_RULE', enabled: true, hasDefault: true },
-  { mode: 'append', custom: '', enabled: true, hasDefault: true },
-  { mode: 'replace', custom: 'AUDIT_THINKING_CUSTOM_RULE', enabled: true, hasDefault: false },
-  { mode: 'replace', custom: '   ', enabled: true, hasDefault: false },
-  { mode: 'replace', custom: 'AUDIT_THINKING_CUSTOM_RULE', enabled: false, hasDefault: false },
-])('applies thinking mode $mode (enabled=$enabled, custom="$custom") to instant and scheduled prompts', async ({ mode, custom, enabled, hasDefault }) => {
+  { mode: undefined, custom: 'AUDIT_THINKING_CUSTOM_RULE', enabled: true },
+  { mode: 'append', custom: '', enabled: true },
+  { mode: 'replace', custom: 'AUDIT_THINKING_CUSTOM_RULE', enabled: true },
+  { mode: 'replace', custom: '   ', enabled: true },
+  { mode: 'replace', custom: 'AUDIT_THINKING_CUSTOM_RULE', enabled: false },
+])('applies thinking prompt (mode=$mode, enabled=$enabled, custom="$custom") to instant and scheduled prompts', async ({ mode, custom, enabled }) => {
   const char = {
     id: 'audit-context-char', name: '角色', memories: [], memoryPalaceEnabled: false,
     htmlModeEnabled: true, htmlModeCustomPrompt: 'AUDIT_HTML_CUSTOM_RULE',
@@ -46,9 +46,9 @@ it.each([
     expect(prompt).not.toContain('SPACE_RULE');
     expect(prompt).toContain('双语输出模式');
     expect(prompt).toContain('AUDIT_HTML_CUSTOM_RULE');
-    expect(prompt.includes('【以下规则仅适用于 THINKING 阶段】')).toBe(hasDefault);
+    expect(prompt.includes('【以下规则仅适用于 THINKING 阶段】')).toBe(false);
     expect(prompt.includes('AUDIT_THINKING_CUSTOM_RULE')).toBe(enabled && !!custom.trim());
-    expect(prompt.includes('## 用户对内心独白的额外要求')).toBe(hasDefault && !!custom.trim());
+    expect(prompt.includes('## 用户对内心独白的额外要求')).toBe(false);
   }
 });
 
@@ -56,8 +56,8 @@ it('uses this space’s shared prompt unless the character has its own rules', a
   const user = { name: '用户', thinkingChainPrompt: { mode: 'replace', customPrompt: 'SPACE_RULE' } } as const;
   const char = { id: 'shared-qa', name: '角色', memories: [], showThinkingChain: true } as any;
   const legacy = { ...char, thinkingChainCustomPrompt: 'OLD_RULE' };
-  expect(getThinkingChainSettings(legacy, user)).toMatchObject({ scope: 'character', mode: 'append', customPrompt: 'OLD_RULE' });
-  expect(getThinkingChainSettings(char, {})).toMatchObject({ scope: 'space', mode: 'append', customPrompt: '' });
+  expect(getThinkingChainSettings(legacy, user)).toMatchObject({ scope: 'character', mode: 'replace', customPrompt: 'OLD_RULE' });
+  expect(getThinkingChainSettings(char, {})).toMatchObject({ scope: 'space', mode: 'replace', customPrompt: '' });
   for (const follower of [char, { ...legacy, thinkingChainPromptScope: 'space' }]) {
     const thinkingChain = getThinkingChainSettings(follower, user);
     const input = { scene: 'chat.private' as const, char: follower, userProfile: { ...user, bio: '', avatar: '' }, groups: [], emojis: [], categories: [], historyMsgs: [], contextLimit: 20 };

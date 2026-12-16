@@ -111,7 +111,7 @@ it('中度窗口下一轮按新模式发送心象提示词', async () => {
     props.character = { ...props.character, showThinkingChain: true, thinkingChainCustomPrompt: '只写当下心情' };
     await chooseFocused();
     const first = JSON.stringify((await send()).messages);
-    expect(first).toContain('【以下规则仅适用于 THINKING 阶段】');
+    expect(first).not.toContain('【以下规则仅适用于 THINKING 阶段】');
     expect(first).toContain('只写当下心情');
     props.character = { ...props.character, thinkingChainPromptMode: 'replace', thinkingChainCustomPrompt: '换成一句话' };
     await render();
