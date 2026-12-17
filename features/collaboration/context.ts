@@ -301,11 +301,6 @@ const formatAttachmentContext = (message: CollaborationMessage): string => {
   }).join('');
 };
 
-/**
- * 长附件不再整段塞进一条 user 消息：按约 12k 字符切成多条只读资料消息，
- * 放在对应消息之前。这样单条消息不会超出接口/模型的单消息上限，模型也能
- * 按段号完整读完，不会只看到中间或结尾的一截。
- */
 const buildModelAttachmentParts = (message: CollaborationMessage): { inline: string; chunks: ModelMessage[] } => {
   const attachments = message.attachments || [];
   if (attachments.length === 0) return { inline: '', chunks: [] };

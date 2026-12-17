@@ -247,7 +247,6 @@ export const parseInstallableArtifactBlocks = (response: string): {
       artifacts.push({ kind, title: values.title || COLLABORATION_MAKER_MAP[kind].label, payload });
       spans.push({ start: block.start, end: block.end });
     } catch {
-      // 保留无法解析的原始块，避免静默丢失内容。
     }
   });
   return { visibleText: removeRanges(response, spans).trim(), artifacts };

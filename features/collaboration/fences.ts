@@ -9,12 +9,6 @@ export interface FencedBlock {
 const OPEN_FENCE = /^[ \t]*```([a-zA-Z0-9_-]+)[ \t]*\r?$/gm;
 const CLOSE_FENCE = /^[ \t]*```[ \t]*\r?$/gm;
 
-/**
- * 解析回复里的 ```artifact / ```sully-artifact 等围栏块。
- * 正文里经常自带三反引号代码块，因此不能像以前那样用非贪婪正则
- * 在第一个 ``` 处结束；这里按“下一个同语言开头或结尾前最后一个
- * 独立围栏行”确定结束位置，内部代码块会完整保留在正文中。
- */
 export const extractFencedBlocks = (text: string, languages: readonly string[]): FencedBlock[] => {
   const accepted = new Set(languages.map(language => language.toLowerCase()));
   const openings = Array.from(text.matchAll(OPEN_FENCE))
@@ -43,7 +37,6 @@ export const extractFencedBlocks = (text: string, languages: readonly string[]):
       start,
       end,
     });
-    // 跳过正文内部可能出现的同名开头行。
     while (cursor < openings.length && (openings[cursor].index ?? 0) < end) cursor += 1;
   }
   return blocks;

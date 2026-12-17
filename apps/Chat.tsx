@@ -5412,7 +5412,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             })()}
 
 
-            {/* 位置分享 Modal — 入口：聊天加号面板「定位」按钮 */}
             {showLocationPicker && char && (
                 <LocationPickerModal
                     realtimeConfig={realtimeConfig}
