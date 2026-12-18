@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LiveTranscript } from './liveTranscript';
 import { VisualTimeline, type VisualApi } from './visualTimeline';
+import { buildResumeRecap, wantsRecap } from './recap';
 
 const seg = { start: 0, end: 15, blob: new Blob(['wav'], { type: 'audio/wav' }) };
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -175,5 +176,64 @@ describe('VisualTimeline', () => {
         await expect(p).resolves.toBe('error');
         expect((vis as any).runFailed).toBe(true);
         expect(errors.some(m => m.includes('连续失败'))).toBe(true);
+    });
+});
+
+describe('watch recap', () => {
+    it('detects questions about earlier plot', () => {
+        expect(wantsRecap('刚才那个男的是谁')).toBe(true);
+        expect(wantsRecap('前面讲了什么')).toBe(true);
+        expect(wantsRecap('他为什么走了')).toBe(true);
+        expect(wantsRecap('这画面真好看')).toBe(false);
+    });
+
+    it('builds resume recap from visual lines with time codes', () => {
+        const recap = buildResumeRecap({
+            at: 300,
+            visual: [
+                { start: 100, end: 102.5, text: '男人在车站低头看信' },
+                { start: 110, end: 112.5, text: '男人在车站低头看信，手在抖' },
+                { start: 200, end: 202.5, text: '女人推门走进来' },
+                { start: 295, end: 297.5, text: '女人站在窗边' },
+            ],
+            transcript: [],
+        });
+        expect(recap).toContain('05:00');
+        expect(recap).toContain('男人在车站低头看信，手在抖');
+        expect(recap).toContain('女人推门走进来');
+        expect(recap).not.toContain('男人在车站低头看信\n');
+        expect(recap.split('\n').length).toBeLessThanOrEqual(7);
+    });
+
+    it('falls back to transcript when there is no visual description', () => {
+        const recap = buildResumeRecap({
+            at: 300,
+            visual: [{ start: 280, end: 282.5, text: '', sub: '我并不想去' }],
+            transcript: [
+                { start: 20, end: 35, text: '很久以前的台词' },
+                { start: 280, end: 295, text: '我并不想去' },
+            ],
+        });
+        expect(recap).toContain('台词');
+        expect(recap).toContain('我并不想去');
+        expect(recap).not.toContain('很久以前的台词');
+    });
+
+    it('recapShots only returns older visual descriptions within span', () => {
+        const vis = new VisualTimeline();
+        vis.lines = [
+            { start: 100, end: 102.5, text: '太久了' },
+            { start: 220, end: 222.5, text: '男人走进咖啡馆' },
+            { start: 222.5, end: 225, text: '男人走进咖啡馆，坐下' },
+            { start: 500, end: 501, text: '', sub: '只有字幕' },
+            { start: 520, end: 522.5, text: '女人在打电话' },
+            { start: 590, end: 592.5, text: '最近的画面' },
+        ];
+        const out = vis.recapShots(600, 14, 400, 12);
+        expect(out).toContain('[03:42] 男人走进咖啡馆，坐下');
+        expect(out).toContain('[08:40] 女人在打电话');
+        expect(out).not.toContain('太久了');
+        expect(out).not.toContain('只有字幕');
+        expect(out).not.toContain('最近的画面');
     });
 });

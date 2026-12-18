@@ -134,7 +134,7 @@ function similarShot(a: string, b: string): boolean {
     return total > 0 && (hit * 2) / total >= 0.75;
 }
 
-function mergeSimilarShots(lines: TimelineLine[]): TimelineLine[] {
+export function mergeSimilarShots(lines: TimelineLine[]): TimelineLine[] {
     const kept: TimelineLine[] = [];
     for (const l of lines) {
         const prev = kept[kept.length - 1];
@@ -631,6 +631,16 @@ export class VisualTimeline {
             .slice(-limit)
             .map(l => `[${fmt(l.start)}] ${l.text}`)
             .join('\n');
+    }
+
+    recapShots(at: number, back = 14, span = 600, limit = 12): string {
+        const kept = mergeSimilarShots(
+            this.lines.filter(l => l.text && l.text !== l.sub && l.start <= at - back && l.start >= at - span),
+        );
+        if (!kept.length) return '';
+        const stride = Math.max(1, Math.ceil(kept.length / limit));
+        const picked = kept.filter((_, i) => i % stride === 0 || i === kept.length - 1).slice(-limit);
+        return picked.map(l => `[${fmt(l.start)}] ${l.text}`).join('\n');
     }
 
     get parsedUntil(): number {

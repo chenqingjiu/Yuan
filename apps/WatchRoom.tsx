@@ -25,6 +25,7 @@ import {
 import { LiveTranscript } from '../utils/watchRoom/liveTranscript';
 import { VisualTimeline, FRAME_STEP, type VisualApi, type PausedShot } from '../utils/watchRoom/visualTimeline';
 import { filmFingerprint, type WatchRecord } from '../utils/watchRoom/types';
+import { buildResumeRecap, wantsRecap } from '../utils/watchRoom/recap';
 import { isBlobRef } from '../utils/blobRef';
 import TokenImg from '../components/os/TokenImg';
 import type { CharacterProfile, Message } from '../types';
@@ -176,6 +177,8 @@ const WatchRoomApp: React.FC = () => {
     /** 当前影片的元信息，时间轴写库时要用，避免闭包拿到旧值 */
     const curRef = useRef<{ id: string; title: string; size: number; duration: number } | null>(null);
     const wantRef = useRef<string>('');
+    /** 续看时从上次记录里抽出的前情，只在续看后的第一轮带上 */
+    const resumeRecapRef = useRef('');
     /** 上一次写库时的播放位置，避免每隔 30 秒重复写同一条 */
     const lastPersistRef = useRef(-1);
     /**
@@ -492,6 +495,7 @@ const WatchRoomApp: React.FC = () => {
         setPortraitSource(meta.height > meta.width && meta.width > 0);
         setErr('');
         setMismatch('');
+        resumeRecapRef.current = '';
         setHeard(0);
         setSeen(0);
         setAsrMode('idle');
@@ -518,7 +522,10 @@ const WatchRoomApp: React.FC = () => {
             const visualFrom = visRef.current?.parsedUntil || 0;
             setSeen(visualFrom);
             setHeard(rec.transcript?.length ? Math.max(...rec.transcript.map(l => l.end)) : 0);
-            if (rec.at > 15 && !rec.finished) setResumeAt(rec.at);
+            if (rec.at > 15 && !rec.finished) {
+                setResumeAt(rec.at);
+                resumeRecapRef.current = buildResumeRecap(rec);
+            }
             kickVisual(visualFrom);
         } else {
             if (wantedRec) setMismatch(`这个文件对不上《${wantedRec.title}》，先当成新的一部。`);
@@ -564,6 +571,7 @@ const WatchRoomApp: React.FC = () => {
         setPaused(false);
         setNowAt(0);
         setVisState('idle');
+        resumeRecapRef.current = '';
         curRef.current = null;
         trRef.current?.stop();
         trRef.current?.clear();
@@ -638,8 +646,11 @@ const WatchRoomApp: React.FC = () => {
             const api = resolveDialogueApi(apiConfig, char as any);
             // 台词只有一个来源：画面下方烧进去的字幕。
             // 暂停时这一帧是当场读的（更准），没暂停就退回时间轴。
+            const recapWide = at > 120 && wantsRecap(text);
             const frameSub = shot?.sub || '';
-            const windowRaw = visRef.current?.subsLines(at, 90, 3, 20) || '';
+            const windowRaw = visRef.current?.subsLines(
+                at, recapWide ? 600 : 90, 3, recapWide ? 40 : 20,
+            ) || '';
             // 定格那一句已经从画面里读到了，时间轴上会重复一遍，去掉
             const windowSub = frameSub
                 ? windowRaw.split('\n').filter(l => !l.trim().endsWith(frameSub)).join('\n')
@@ -648,11 +659,18 @@ const WatchRoomApp: React.FC = () => {
             const visualText = shot?.desc || visRef.current?.recentDesc(at, 2) || '';
             /** 定格之前这一包的四格画面，按时间摊开。没有定格（边播边发）时它就是主画面 */
             const beforeShots = visRef.current?.recentShots(at, 14, 4) || '';
+            const olderShots = recapWide ? visRef.current?.recapShots(at, 14, 600, 12) || '' : '';
+            const resumeRecap = resumeRecapRef.current;
             const heardText = !frameSub && !windowRaw ? heardRaw : '';
 
             const lines: string[] = [
                 `【观影场景】你正和${userProfile.name}一起在观影室看《${title || '一部影片'}》，画面停在 ${fmtTime(at)}。`,
             ];
+            let recapAdded = false;
+            if (resumeRecap) {
+                lines.push(`【续看前情】${resumeRecap}`);
+                recapAdded = true;
+            }
             if (shot) {
                 lines.push(`【定格画面 ${fmtTime(at)}】${shot.desc || '这一帧没看清'}`);
                 lines.push(`【这一帧的字幕】${frameSub || '这一帧没有字幕'}`);
@@ -666,8 +684,12 @@ const WatchRoomApp: React.FC = () => {
             } else if (visualText) {
                 lines.push(`【画面】${visualText}`);
             }
+            if (olderShots) {
+                lines.push(`【更早的画面】（时间码是播放位置，不是现在；只在对方问起前文时参考）\n${olderShots}`);
+                recapAdded = true;
+            }
             if (windowSub) {
-                lines.push(`【暂停前刚演过的】（方括号是播放位置，不是你被问的那一刻）\n${windowSub}`);
+                lines.push(`${recapWide ? '【前面演过的】' : '【暂停前刚演过的】'}（方括号是播放位置，不是你被问的那一刻）\n${windowSub}`);
             }
             if (!shot && !windowSub && heardText) {
                 lines.push(`【旁听】这一段没读到字幕，只听见些模糊的声音：「${heardText}」。`
@@ -683,6 +705,10 @@ const WatchRoomApp: React.FC = () => {
                 + '画面那几行是识图模型每隔 2.5 秒看一格、按顺序转述给你的，要按时间先后理解，'
                 + '别当成同一刻发生的几件事，也别把转述原样念出来。'
                 + '台词只认字幕原文，听来的只作背景；没读到就是没读到，不要靠猜补全。');
+            if (recapAdded) {
+                lines.push('【更早的画面】和【续看前情】是之前演过的旧片段，只在对方问起前文时用来接话，'
+                    + '不要当成此刻正在发生的事，也不要主动复述。');
+            }
             lines.push('聊天要自然，像坐在旁边小声说话；不要主动复述剧情简介，也不要把画面描述原样念出来，'
                 + '但对方问起刚才说了什么，就照字幕转述。');
             const scene = lines.join('\n');
@@ -720,6 +746,7 @@ const WatchRoomApp: React.FC = () => {
                 charId: char.id, role: 'assistant', type: 'text', content: reply,
                 metadata: { watch: { title: title || '未命名影片', at } },
             });
+            if (resumeRecap) resumeRecapRef.current = '';
             setMsgs(prev => [...prev, {
                 id: rid, charId: char.id, role: 'assistant', type: 'text', content: reply,
                 timestamp: Date.now(),
