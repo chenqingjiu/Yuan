@@ -118,7 +118,7 @@ export function buildWakePrompt(input: {
     const essayList = essays.slice(0, 8);
     const essayLines = essayList.map(e => {
         const body = String(e.content || '').replace(/\s+/g, ' ').trim();
-        const excerpt = body.length > 120 ? `${body.slice(0, 120)}…` : body;
+        const excerpt = body.length > 300 ? `${body.slice(0, 300)}…` : body;
         const notes = (e.notes || []).slice(-6);
         const noteLines = notes.length
             ? '\n    便签：' + notes.map(n => `${authorNameOf(n.authorId)}：${String(n.content || '').replace(/\s+/g, ' ').slice(0, 90)}`).join(' / ')
