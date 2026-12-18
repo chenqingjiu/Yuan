@@ -151,11 +151,15 @@ async function fetchRss2Json(feed: RssFeedSource, limit: number): Promise<FeedCa
 
 export async function fetchFeedCandidates(feed: RssFeedSource, limit = 6): Promise<FeedCandidate[]> {
     try {
+        const proxied = await fetchRss2Json(feed, limit);
+        if (proxied.length > 0) return proxied.slice(0, limit);
+    } catch { /* 代理失败时再试直连 */ }
+    try {
         const direct = await fetchDirect(feed);
-        if (direct.length > 0) return direct.slice(0, limit);
-    } catch { /* 跨域或网络失败，换 JSON 代理 */ }
-    const proxied = await fetchRss2Json(feed, limit);
-    return proxied.slice(0, limit);
+        return direct.slice(0, limit);
+    } catch {
+        return [];
+    }
 }
 
 export async function fetchAllFeedCandidates(
