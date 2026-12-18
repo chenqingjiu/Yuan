@@ -57,3 +57,15 @@ export const saveChatInputPreferences = (preferences: ChatInputPreferences): voi
         // 存储不可用的 WebView 中仍允许在当前会话使用。
     }
 };
+
+export function saveGroupChatInputPreferences(draft: ChatInputPreferences): ChatInputPreferences {
+    const next = {
+        ...loadChatInputPreferences(),
+        sendButtonGenerates: draft.sendButtonGenerates,
+        enterToSend: draft.enterToSend,
+        autoReply: draft.autoReply,
+        emojiSuggestions: draft.emojiSuggestions,
+    };
+    saveChatInputPreferences(next);
+    return next;
+}

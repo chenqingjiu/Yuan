@@ -269,6 +269,8 @@ export interface OSTheme {
   chatAvatarMode?: 'grouped' | 'every_message';
   /** 头像位置：气泡旁（默认）/ 每轮消息组上方（固定每轮一次） */
   chatAvatarPlacement?: 'beside' | 'above_group';
+  /** 头像位置被手动改过：让手动选择压过白框/部件美化 */
+  chatAvatarLayoutManual?: boolean;
   // ── 聊天细节微调（外观 → 聊天细节）。收编自社区白框美化 CSS，全部可选，缺省 = 现状。
   //    经 utils/chatFineTuneCss.ts 生成 CSS 注入 .sully-chat-root；用户自定义白框 CSS 排在其后可覆盖。
   /** 头像显示：双侧 / 隐藏角色侧 / 隐藏用户侧 / 全部隐藏 */
@@ -294,6 +296,7 @@ export interface OSTheme {
   chatShowTimestamp?: 'always' | 'hover' | 'never';
   /** 消息组末气泡下方（默认）、可见头像正下方，或按 5 分钟分段在上方居中。 */
   chatTimestampPosition?: 'below' | 'below_avatar' | 'top_center';
+  chatTimestampLayoutManual?: boolean;
   chatHeaderStyle?: 'default' | 'minimal' | 'gradient' | 'wechat' | 'telegram' | 'discord' | 'pixel';
   chatInputStyle?: 'default' | 'rounded' | 'flat' | 'wechat' | 'ios' | 'telegram' | 'discord' | 'pixel';
   chatChromeStyle?: 'soft' | 'flat' | 'floating' | 'pixel';
@@ -321,7 +324,7 @@ export interface OSTheme {
 /** 聊天细节微调字段（外观 App「聊天细节微调」区块），可整组按角色覆盖。
  *  与 OSTheme 同名字段一一对应，经 utils/chatFineTuneCss.ts 生成 CSS。 */
 export type ChatFineTuneFields = Pick<OSTheme,
-  'chatAvatarVisibility' | 'chatAvatarPlacement' | 'chatAvatarAlign' | 'chatAvatarOffsetY' |
+  'chatAvatarVisibility' | 'chatAvatarPlacement' | 'chatAvatarLayoutManual' | 'chatTimestampLayoutManual' | 'chatAvatarAlign' | 'chatAvatarOffsetY' |
   'chatBubbleFontSize' | 'chatBubbleLineHeight' | 'chatBubbleIndent' | 'chatSnapToEdge' |
   'chatModuleAlign'>;
 

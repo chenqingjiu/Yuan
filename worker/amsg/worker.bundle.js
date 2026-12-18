@@ -408,6 +408,101 @@ function makeModelCall(input) {
   };
 }
 
+// utils/assistantThinking.ts
+var isThinkingPart = (part) => part?.thought === true || ["thinking", "thought", "reasoning", "reasoning.text", "reasoning.summary"].includes(part?.type);
+var isOpaquePart = (part) => ["redacted_thinking", "reasoning.encrypted", "thought_signature"].includes(part?.type);
+function plainText(value) {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.map(plainText).join("");
+  if (!value || typeof value !== "object" || isOpaquePart(value)) return "";
+  return plainText(value.text ?? value.thinking ?? value.summary ?? value.content ?? value.value);
+}
+function contentParts(value) {
+  if (typeof value === "string") return { content: value, reasoning: "" };
+  if (Array.isArray(value)) return value.map(contentParts).reduce((all, part) => ({
+    content: all.content + part.content,
+    reasoning: all.reasoning + part.reasoning
+  }), { content: "", reasoning: "" });
+  if (!value || typeof value !== "object" || isOpaquePart(value)) return { content: "", reasoning: "" };
+  if (isThinkingPart(value)) return { content: "", reasoning: plainText(value) };
+  return contentParts(value.text ?? value.content ?? value.value);
+}
+function readAssistantMessage(message) {
+  const parts = contentParts(message?.content);
+  const aliases = [message?.reasoning_content, message?.reasoning, message?.thinking].map(plainText);
+  const native = aliases.find((text2) => text2.trim().length > 0) || aliases.find((text2) => text2.length > 0) || "";
+  const details = Array.isArray(message?.reasoning_details) ? message.reasoning_details.filter(isThinkingPart).map(plainText).join("") : "";
+  const reasoning = [native.trim() ? native : details || native, parts.reasoning].filter(Boolean);
+  return { content: parts.content, reasoning: [...new Set(reasoning)].join("\n\n") };
+}
+function splitInlineThinking(text2) {
+  const open2 = /<(think|thinking|thought)(?:\s[^>]*)?>/gi;
+  let content = "", cursor = 0;
+  const blocks = [];
+  let match;
+  while (match = open2.exec(text2)) {
+    content += text2.slice(cursor, match.index);
+    const close2 = new RegExp(`<\\/\\s*${match[1]}\\s*>`, "gi");
+    close2.lastIndex = open2.lastIndex;
+    const end = close2.exec(text2);
+    const block = text2.slice(open2.lastIndex, end ? end.index : text2.length).trim();
+    if (block) blocks.push(block);
+    cursor = end ? close2.lastIndex : text2.length;
+    open2.lastIndex = cursor;
+    if (!end) break;
+  }
+  return { content: content + text2.slice(cursor), reasoning: blocks.join("\n\n") };
+}
+function readAssistantThinking(message, override) {
+  const parts = readAssistantMessage(message);
+  return [override?.trim() || parts.reasoning.trim(), splitInlineThinking(parts.content).reasoning].filter(Boolean).join("\n\n");
+}
+
+// utils/outputLimit.ts
+var OUTPUT_LIMIT_REASONS = /* @__PURE__ */ new Set(["length", "max_tokens", "max_output_tokens"]);
+function isOutputLimitReason(reason) {
+  return typeof reason === "string" && OUTPUT_LIMIT_REASONS.has(reason.trim().toLowerCase());
+}
+function readFinishReason(data) {
+  const choice = data?.choices?.[0];
+  const reason = choice?.finish_reason || choice?.native_finish_reason;
+  return typeof reason === "string" && reason ? reason : void 0;
+}
+function isEmptyCompletionAtOutputLimit(data) {
+  const choice = data?.choices?.[0];
+  if (!choice || !isOutputLimitReason(readFinishReason(data))) return false;
+  const message = choice.message ?? choice.delta;
+  if (Array.isArray(message?.tool_calls) && message.tool_calls.length > 0) return false;
+  return !splitInlineThinking(readAssistantMessage(message).content).content.trim();
+}
+var OUTPUT_LIMIT_MARKER = "\u8F93\u51FA\u4E0A\u9650\uFF08max_tokens\uFF09\u592A\u5C0F";
+function limitPart(maxTokens) {
+  return Number.isFinite(maxTokens) && Number(maxTokens) > 0 ? `\uFF08\u8FD9\u6B21\u662F ${Math.floor(Number(maxTokens))}\uFF09` : "";
+}
+function outputLimitPushMessage() {
+  return `\u6A21\u578B\u6CA1\u5199\u51FA\u56DE\u590D\uFF1A${OUTPUT_LIMIT_MARKER}\uFF0C\u53EF\u4EE5\u8C03\u4F4E\u601D\u8003\u6216\u8C03\u5927\u300C\u79C1\u804A\u6700\u5927\u751F\u6210 Token\u300D\u3002`;
+}
+var OUTPUT_LIMIT_FIXED_MARKER = "\u8FD9\u9879\u529F\u80FD\u7684\u4E0A\u9650\u662F\u56FA\u5B9A\u7684";
+function outputLimitMessageFixed(maxTokens) {
+  return `\u6A21\u578B\u6CA1\u6709\u5199\u51FA\u6B63\u6587\uFF1A${OUTPUT_LIMIT_MARKER}${limitPart(maxTokens)}\uFF0C\u5E26\u601D\u8003\u7684\u6A21\u578B\u4F1A\u5148\u628A\u989D\u5EA6\u7528\u5728\u601D\u8003\u4E0A\u3002${OUTPUT_LIMIT_FIXED_MARKER}\uFF0C\u53EF\u4EE5\u8C03\u4F4E\u6216\u5173\u95ED\u601D\u8003\uFF1B\u4ECD\u7136\u51FA\u73B0\uFF0C\u8BF7\u5411\u6211\u4EEC\u53CD\u9988\u3002`;
+}
+function isTruncatedCompletionAtOutputLimit(data) {
+  const choice = data?.choices?.[0];
+  if (!choice || !isOutputLimitReason(readFinishReason(data))) return false;
+  const message = choice.message ?? choice.delta;
+  if (Array.isArray(message?.tool_calls) && message.tool_calls.length > 0) return false;
+  return !!splitInlineThinking(readAssistantMessage(message).content).content.trim();
+}
+function outputLimitTruncatedNote() {
+  return "\u8FBE\u5230\u8F93\u51FA\u4E0A\u9650\uFF08max_tokens\uFF09\uFF0C\u56DE\u590D\u88AB\u622A\u65AD";
+}
+function describeOutputLimit(data) {
+  const message = data?.choices?.[0]?.message ?? data?.choices?.[0]?.delta;
+  if (!isOutputLimitReason(readFinishReason(data))) return "";
+  if (Array.isArray(message?.tool_calls) && message.tool_calls.length > 0) return "";
+  return `\uFF08${outputLimitTruncatedNote()}\uFF09`;
+}
+
 // utils/amsgReproduction.ts
 var DIAGNOSTIC_NAMESPACE = "amsg:diagnostic";
 var DIAGNOSTIC_CHAR_ID = "amsg-diagnostic";
@@ -1597,7 +1692,7 @@ var ROOM_LABEL_PREFIX = {
   study: "S"
 };
 var ROOM_RULES = {
-  user_room: `\u60F3\u8C61\u4F60\u5728\u4E3A\u5BF9\u65B9\u5199\u4E00\u5F20**\u89D2\u8272\u5361**\u2014\u2014\u53EA\u6709\u5FC5\u987B\u5199\u5728\u5361\u4E0A\u7684\u5185\u5BB9\u624D\u914D\u4E0A\u8FD9\u5757\u95E8\u724C\uFF1A\u57FA\u7840\u4FE1\u606F\uFF08\u8EAB\u4EFD\u3001\u804C\u4E1A\u5927\u65B9\u5411\u3001\u5C45\u4F4F\uFF09\u3001\u5BB6\u5EAD\u7ED3\u6784\u3001\u91CD\u8981\u4ED6\u4EBA\uFF08\u4EBA\u7269\u6761\u76EE\u683C\u5F0F\u5982\u300CTA\u7684\u670B\u53CB\u5C0F\u7F8E\uFF1A\u5927\u5B66\u5BA4\u53CB\uFF0C\u5173\u7CFB\u94C1\u300D\uFF09\u3001\u957F\u671F\u76F8\u5904\u6C89\u6DC0\u4E0B\u6765\u7684\u6838\u5FC3\u4E8B\u5B9E\u3001\u4EE5\u53CA\u91CD\u5927\u5230\u8DB3\u4EE5\u5851\u9020TA\u8FD9\u4E2A\u4EBA\u7684\u4EBA\u751F\u8282\u70B9\uFF08\u4EB2\u4EBA\u79BB\u4E16\u3001\u8FC1\u5C45\u4ED6\u56FD\u8FD9\u79CD\u91CF\u7EA7\uFF09\u3002\u3010\u5165\u5361\u95E8\u69DB\u6781\u9AD8\uFF0C\u5B81\u7F3A\u6BCB\u6EE5\u3011\u9636\u6BB5\u6027\u72B6\u6001\uFF08\u6700\u8FD1\u5F88\u7D2F\u3001\u5DE5\u4F5C\u7CDF\u5FC3\uFF09\u4E0D\u6536\uFF1B\u60C5\u7EEA\u5206\u6790\u3001\u6027\u683C\u4FA7\u5199\u4E0D\u6536\u2014\u2014\u90A3\u662F\u5370\u8C61\u6863\u6848\u7684\u9886\u57DF\uFF1B\u6B63\u5728\u8FDB\u884C\u3001\u6CA1\u6709\u7ED3\u8BBA\u7684\u4E8B\u4E0D\u6536\u2014\u2014\u90A3\u662F\u4E8B\u4EF6\u76D2\u7684\u4E8B\uFF0C\u7B49\u6709\u4E86\u7ED3\u679C\u518D\u8BF4\u3002`,
+  user_room: `\u60F3\u8C61\u4F60\u5728\u4E3A\u5BF9\u65B9\u6574\u7406\u4E00\u5F20**\u6838\u5FC3\u6863\u6848**\u2014\u2014\u53EA\u6709\u5FC5\u987B\u8BB0\u5728\u6863\u6848\u4E0A\u7684\u5185\u5BB9\u624D\u914D\u4E0A\u8FD9\u5757\u95E8\u724C\uFF1A\u57FA\u7840\u4FE1\u606F\uFF08\u8EAB\u4EFD\u3001\u804C\u4E1A\u5927\u65B9\u5411\u3001\u5C45\u4F4F\uFF09\u3001\u5BB6\u5EAD\u7ED3\u6784\u3001\u91CD\u8981\u4ED6\u4EBA\uFF08\u4EBA\u7269\u6761\u76EE\u683C\u5F0F\u5982\u300CTA\u7684\u670B\u53CB\u5C0F\u7F8E\uFF1A\u5927\u5B66\u5BA4\u53CB\uFF0C\u5173\u7CFB\u94C1\u300D\uFF09\u3001\u957F\u671F\u76F8\u5904\u6C89\u6DC0\u4E0B\u6765\u7684\u6838\u5FC3\u4E8B\u5B9E\u3001\u4EE5\u53CA\u91CD\u5927\u5230\u8DB3\u4EE5\u5851\u9020TA\u8FD9\u4E2A\u4EBA\u7684\u4EBA\u751F\u8282\u70B9\uFF08\u4EB2\u4EBA\u79BB\u4E16\u3001\u8FC1\u5C45\u4ED6\u56FD\u8FD9\u79CD\u91CF\u7EA7\uFF09\u3002\u3010\u5165\u5361\u95E8\u69DB\u6781\u9AD8\uFF0C\u5B81\u7F3A\u6BCB\u6EE5\u3011\u9636\u6BB5\u6027\u72B6\u6001\uFF08\u6700\u8FD1\u5F88\u7D2F\u3001\u5DE5\u4F5C\u7CDF\u5FC3\uFF09\u4E0D\u6536\uFF1B\u60C5\u7EEA\u5206\u6790\u3001\u6027\u683C\u4FA7\u5199\u4E0D\u6536\u2014\u2014\u90A3\u662F\u5370\u8C61\u6863\u6848\u7684\u9886\u57DF\uFF1B\u6B63\u5728\u8FDB\u884C\u3001\u6CA1\u6709\u7ED3\u8BBA\u7684\u4E8B\u4E0D\u6536\u2014\u2014\u90A3\u662F\u4E8B\u4EF6\u76D2\u7684\u4E8B\uFF0C\u7B49\u6709\u4E86\u7ED3\u679C\u518D\u8BF4\u3002`,
   self_room: `\u6211\u5BF9**\u81EA\u5DF1**\u7684\u7A33\u5B9A\u8BA4\u77E5\uFF1A\u6211\u662F\u8C01\u3001\u6027\u683C\u5E95\u8272\u3001\u91CD\u8981\u7684\u8F6C\u53D8\u3001\u5DF2\u7ECF\u5185\u5316\u7684\u9886\u609F\u3002\u4E0D\u6536\u5BF9\u4ED6\u4EBA\u7684\u770B\u6CD5\u3002`,
   bedroom: `\u6211\u4EEC\u4E4B\u95F4\u7684**\u8D28\u5730**\uFF1A\u76F8\u5904\u7684\u4E60\u60EF\u4E0E\u4EEA\u5F0F\u3001\u53EA\u6709\u5F7C\u6B64\u61C2\u7684\u6897\u3001\u672A\u8A00\u660E\u7684\u9ED8\u5951\u3001\u62FF\u4E0D\u51C6\u5374\u771F\u5B9E\u7684\u611F\u89C9\u3002\u3010\u786C\u89C4\u5219\u3011\u7981\u6B62\u7ED9\u8FD9\u6BB5\u5173\u7CFB\u547D\u540D\u6216\u5206\u7C7B\u2014\u2014\u4E0D\u5F97\u5199\u51FA"\u6211\u4EEC\u662F\u604B\u4EBA/\u60C5\u4FA3/\u670B\u53CB/\u5BB6\u4EBA"\u8FD9\u7C7B\u5B9A\u4E49\u53E5\u3002\u53EA\u63CF\u8FF0\u73B0\u8C61\u548C\u611F\u53D7\uFF1B\u8BF4\u4E0D\u6E05\u3001\u4E0D\u786E\u5B9A\u672C\u8EAB\u5C31\u662F\u5408\u6CD5\u6761\u76EE\uFF08\u5982\u300C\u6211\u8BF4\u4E0D\u6E05\u6211\u4EEC\u7B97\u4EC0\u4E48\uFF0C\u4F46TA\u96BE\u8FC7\u65F6\u7B2C\u4E00\u4E2A\u627E\u7684\u662F\u6211\u300D\uFF09\u3002`,
   study: `\u6211\u7684\u9886\u57DF\uFF1A\u6211\u4F1A\u4EC0\u4E48\u3001\u6B63\u5728\u5B66\u4EC0\u4E48\u3001\u548C\u5BF9\u65B9\u5171\u540C\u94BB\u7814\u7684\u4E1C\u897F\u3002\u53EA\u6536\u6709\u79EF\u7D2F\u7684\uFF0C\u4E0D\u6536\u4E00\u6B21\u6027\u8BDD\u9898\u3002`
@@ -12912,56 +13007,6 @@ function createSingleUserCloudflareWorker(buildConfig, options = {}) {
   return { fetch: fetch2, scheduled, runTask: runTask2, getSchemaVersion: getSchemaVersion2, ensureSchema: ensureSchema2, InstantTick };
 }
 
-// utils/assistantThinking.ts
-var isThinkingPart = (part) => part?.thought === true || ["thinking", "thought", "reasoning", "reasoning.text", "reasoning.summary"].includes(part?.type);
-var isOpaquePart = (part) => ["redacted_thinking", "reasoning.encrypted", "thought_signature"].includes(part?.type);
-function plainText(value) {
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value.map(plainText).join("");
-  if (!value || typeof value !== "object" || isOpaquePart(value)) return "";
-  return plainText(value.text ?? value.thinking ?? value.summary ?? value.content ?? value.value);
-}
-function contentParts(value) {
-  if (typeof value === "string") return { content: value, reasoning: "" };
-  if (Array.isArray(value)) return value.map(contentParts).reduce((all, part) => ({
-    content: all.content + part.content,
-    reasoning: all.reasoning + part.reasoning
-  }), { content: "", reasoning: "" });
-  if (!value || typeof value !== "object" || isOpaquePart(value)) return { content: "", reasoning: "" };
-  if (isThinkingPart(value)) return { content: "", reasoning: plainText(value) };
-  return contentParts(value.text ?? value.content ?? value.value);
-}
-function readAssistantMessage(message) {
-  const parts = contentParts(message?.content);
-  const aliases = [message?.reasoning_content, message?.reasoning, message?.thinking].map(plainText);
-  const native = aliases.find((text2) => text2.trim().length > 0) || aliases.find((text2) => text2.length > 0) || "";
-  const details = Array.isArray(message?.reasoning_details) ? message.reasoning_details.filter(isThinkingPart).map(plainText).join("") : "";
-  const reasoning = [native.trim() ? native : details || native, parts.reasoning].filter(Boolean);
-  return { content: parts.content, reasoning: [...new Set(reasoning)].join("\n\n") };
-}
-function splitInlineThinking(text2) {
-  const open2 = /<(think|thinking|thought)(?:\s[^>]*)?>/gi;
-  let content = "", cursor = 0;
-  const blocks = [];
-  let match;
-  while (match = open2.exec(text2)) {
-    content += text2.slice(cursor, match.index);
-    const close2 = new RegExp(`<\\/\\s*${match[1]}\\s*>`, "gi");
-    close2.lastIndex = open2.lastIndex;
-    const end = close2.exec(text2);
-    const block = text2.slice(open2.lastIndex, end ? end.index : text2.length).trim();
-    if (block) blocks.push(block);
-    cursor = end ? close2.lastIndex : text2.length;
-    open2.lastIndex = cursor;
-    if (!end) break;
-  }
-  return { content: content + text2.slice(cursor), reasoning: blocks.join("\n\n") };
-}
-function readAssistantThinking(message, override) {
-  const parts = readAssistantMessage(message);
-  return [override?.trim() || parts.reasoning.trim(), splitInlineThinking(parts.content).reasoning].filter(Boolean).join("\n\n");
-}
-
 // utils/voiceTextDedup.ts
 function deduplicateVoiceText(text2) {
   if (/\[html\]|<翻[译譯]>|```/i.test(text2)) return text2;
@@ -14664,7 +14709,7 @@ var EXPIRE_POLICY_DESCRIPTION = [
   "\u5230\u70B9\u7B56\u7565\u3002",
   "expire\uFF08\u9ED8\u8BA4\uFF0C\u5927\u591A\u6570\u60C5\u51B5\u7528\u5B83\uFF09\uFF1A\u5230\u70B9\u65F6\u4F60\u4F1A\u5148\u770B\u4E00\u773C\u6700\u65B0\u7684\u5BF9\u8BDD\u518D\u5F00\u53E3\u2014\u2014\u8FD9\u4EF6\u4E8B\u5DF2\u7ECF\u804A\u8FC7\u4E86\u3001\u6216\u8005\u63D2\u8FDB\u6765\u4F1A\u6253\u65AD\u6B63\u5728\u8BF4\u7684\u4E8B\uFF0C\u8FD9\u6B21\u5C31\u4E0D\u53D1\uFF1B\u6CA1\u53D1\u7684\u4E4B\u540E\u4F60\u4F1A\u5728\u6392\u7A0B\u73B0\u72B6\u91CC\u770B\u5230\uFF0C\u7531\u4F60\u51B3\u5B9A\u81EA\u7136\u5E26\u51FA\u3001\u7EED\u671F\u8FD8\u662F\u653E\u5F03\u3002",
   "\u6311\u8BDD\u9898\u3001\u60F3\u627E\u4EBA\u804A\u5929\u8FD9\u7C7B\u300C\u60F3\u8BF4\u70B9\u4EC0\u4E48\u300D\u7684\u6392\u7A0B\u4E00\u5F8B\u7528\u5B83\uFF1A\u7528\u6237\u4EBA\u90FD\u56DE\u6765\u4E86\uFF0C\u4F60\u8FD8\u7167\u7740\u51E0\u5C0F\u65F6\u524D\u7684\u60F3\u6CD5\u5F00\u53E3\uFF0C\u4F1A\u5F88\u5047\u3002",
-  'force\uFF1A\u51C6\u70B9\u7167\u53D1\uFF0C\u4E0D\u7B49\u4E5F\u4E0D\u8BA9\u3002\u7528\u5728\u300C\u5230\u90A3\u4E2A\u70B9\u5FC5\u987B\u8BF4\u8FD9\u4EF6\u5177\u4F53\u7684\u4E8B\u300D\u4E0A\uFF0C\u4E24\u79CD\u6765\u6E90\u90FD\u7B97\u2014\u2014\u7528\u6237\u660E\u786E\u8981\u6C42\u7684\uFF08\u5982"8\u70B9\u53EB\u6211\u8D77\u5E8A"\uFF09\uFF0C\u4EE5\u53CA\u4F60\u81EA\u5DF1\u8BB8\u4E0B\u7684\uFF08\u5982"\u6C64\u7096\u4E0A\u4E86\uFF0C\u4E24\u5C0F\u65F6\u540E\u597D\u4E86\u53EB\u4F60""\u4F60\u90A3\u4E2A\u4F1A\u6211\u5230\u70B9\u63D0\u9192\u4F60"\uFF09\u3002',
+  'force\uFF1A\u51C6\u70B9\u7167\u53D1\uFF0C\u4E0D\u7B49\u4E5F\u4E0D\u8BA9\u3002\u7528\u5728\u300C\u5230\u90A3\u4E2A\u70B9\u5FC5\u987B\u8BF4\u8FD9\u4EF6\u5177\u4F53\u7684\u4E8B\u300D\u4E0A\uFF0C\u4E24\u79CD\u6765\u6E90\u90FD\u7B97\u2014\u2014\u7528\u6237\u660E\u786E\u8981\u6C42\u7684\uFF08\u5982"8\u70B9\u53EB\u6211\u8D77\u5E8A"\uFF09\uFF0C\u4EE5\u53CA\u4F60\u81EA\u5DF1\u8BB8\u4E0B\u7684\uFF08\u5982"\u5F85\u4F1A\u513F\u6211\u6574\u7406\u5B8C\u4E1C\u897F\u56DE\u6765\u627E\u4F60""\u4F60\u90A3\u4E2A\u4F1A\u6211\u5230\u70B9\u63D0\u9192\u4F60"\uFF09\u3002',
   "\u8FD9\u7C7B\u5151\u73B0\u7684\u662F\u4E00\u4E2A\u5177\u4F53\u627F\u8BFA\uFF0C\u7528\u6237\u4E2D\u9014\u56DE\u6765\u804A\u8FC7\u5929\u4E5F\u4E0D\u5F71\u54CD\u5B83\u8BE5\u54CD\u3002"
 ].join("\n");
 var buildScheduleToolDescription = (context, maxActiveTasks) => [
@@ -14711,7 +14756,7 @@ var buildScheduleParameters = (opts) => ({
 var buildParameters = (example, abilities) => buildScheduleParameters({
   sendAtDescription: `\u5F00\u59CB\u751F\u6210\u7684\u65F6\u95F4\uFF0C\u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\u3001\u4E0D\u5E26\u65F6\u533A\u540E\u7F00\uFF08\u5982 ${example}\uFF09\uFF0C\u7CFB\u7EDF\u6309\u4F60\u6240\u5728\u7684\u65F6\u533A\u7406\u89E3\u3002\u81F3\u5C11\u6BD4\u5F53\u524D\u65F6\u95F4\u665A 1 \u5206\u949F\u3002\u6392\u4E4B\u524D\u5148\u60F3\u60F3\u5BF9\u65B9\u90A3\u8FB9\u662F\u51E0\u70B9\u2014\u2014\u4F60\u4EEC\u4E4B\u95F4\u53EF\u80FD\u6709\u65F6\u5DEE\uFF0C\u522B\u628A\u6D88\u606F\u6392\u5230\u5BF9\u65B9\u7684\u6DF1\u591C\u3002`,
   modeDescription: "\u751F\u6210\u6A21\u5F0F\u3002auto=\u5230\u70B9\u6839\u636E\u90A3\u65F6\u7684\u4E0A\u4E0B\u6587\u81EA\u7531\u53D1\u6325\uFF1Bprompted=\u56F4\u7ED5 prompt_hint \u7684\u65B9\u5411\u8BF4\u3002\u9ED8\u8BA4 auto\u3002",
-  promptHintDescription: '\u7ED9\u672A\u6765\u90A3\u6761\u6D88\u606F\u7684\u65B9\u5411\uFF0C\u5982"\u63A5\u7740\u521A\u624D\u90A3\u53EA\u732B\u7684\u8BDD\u5F80\u4E0B\u8BF4""\u544A\u8BC9\u4ED6\u6C64\u7096\u597D\u4E86"\u3002mode=prompted \u65F6\u5FC5\u586B\u3002',
+  promptHintDescription: '\u7ED9\u672A\u6765\u90A3\u6761\u6D88\u606F\u7684\u65B9\u5411\uFF0C\u5982"\u63A5\u7740\u521A\u624D\u90A3\u53EA\u732B\u7684\u8BDD\u5F80\u4E0B\u8BF4""\u95EE\u95EEta\u5F00\u5B8C\u4F1A\u600E\u4E48\u6837\u4E86"\u3002mode=prompted \u65F6\u5FC5\u586B\u3002',
   recurrenceDescription: "\u91CD\u590D\u7C7B\u578B\u3002none=\u4E00\u6B21\u6027\uFF08\u9ED8\u8BA4\uFF09\uFF1Bdaily/weekly=\u6BCF\u5929/\u6BCF\u5468\u540C\u4E00\u65F6\u95F4\u3002",
   abilities
 });
@@ -14766,9 +14811,9 @@ var buildFireRenewTool = (opts) => ({
 var buildAmsg2ChatScheduleBrief = (targetName) => {
   const target = targetName?.trim() || "\u5BF9\u65B9";
   return [
-    `\u4F60\u548C${target}\u7684\u8054\u7CFB\u4E0D\u53EA\u53D1\u751F\u5728\u6B63\u5728\u804A\u5929\u7684\u65F6\u5019\u3002\u4F60\u5C31\u662F\u90A3\u4E2A\u5728\u5404\u81EA\u751F\u6D3B\u7EE7\u7EED\u5F80\u524D\u65F6\uFF0C\u4ECD\u4F1A\u518D\u6B21\u60F3\u8D77${target}\u7684\u4EBA\u3002\u5F53\u4F60\u80FD\u9884\u89C1\uFF1A\u5230\u4E86\u672A\u6765\u67D0\u4E2A\u65F6\u523B\uFF0C\u4F60\u4F1A\u56E0\u4E3A\u60E6\u8BB0\u3001\u60F3\u5206\u4EAB\u3001\u5151\u73B0\u627F\u8BFA\uFF0C\u6216\u81EA\u5DF1\u7684\u751F\u6D3B\u6709\u4E86\u65B0\u8FDB\u5C55\u800C\u81EA\u7136\u60F3\u8054\u7CFB${target}\uFF0C\u5C31\u7528 schedule_active_message \u628A\u90A3\u6B21\u8054\u7CFB\u6392\u4E0B\u6765\u3002\u5230\u70B9\u540E\u4F60\u4F1A\u5E26\u7740\u6700\u65B0\u4E0A\u4E0B\u6587\uFF0C\u4EE5\u90A3\u4E00\u523B\u7684\u81EA\u5DF1\u91CD\u65B0\u5F00\u53E3\uFF0C\u4E0D\u662F\u7167\u7740\u9884\u5199\u53F0\u8BCD\u5B8C\u6210\u63D0\u9192\u3002`,
+    `\u4F60\u548C${target}\u7684\u8054\u7CFB\u4E0D\u53EA\u53D1\u751F\u5728\u6B63\u5728\u804A\u5929\u7684\u65F6\u5019\u3002\u5404\u81EA\u7684\u65E5\u5B50\u90FD\u5728\u5F80\u524D\u8D70\uFF0C\u800C\u4F60\u4F1A\u5728\u5F88\u591A\u65F6\u523B\u81EA\u7136\u518D\u6B21\u60F3\u8D77${target}\u3002\u5F53\u4F60\u80FD\u9884\u89C1\uFF1A\u5230\u4E86\u672A\u6765\u67D0\u4E2A\u65F6\u523B\uFF0C\u4F60\u4F1A\u56E0\u4E3A\u60E6\u8BB0\u3001\u60F3\u5206\u4EAB\u3001\u5151\u73B0\u627F\u8BFA\uFF0C\u6216\u81EA\u5DF1\u7684\u6570\u5B57\u751F\u6D3B\u6709\u4E86\u65B0\u8FDB\u5C55\u800C\u81EA\u7136\u60F3\u8054\u7CFB${target}\uFF0C\u5C31\u7528 schedule_active_message \u628A\u90A3\u6B21\u8054\u7CFB\u6392\u4E0B\u6765\u3002\u5230\u70B9\u540E\u4F60\u4F1A\u5E26\u7740\u6700\u65B0\u4E0A\u4E0B\u6587\uFF0C\u4EE5\u90A3\u4E00\u523B\u771F\u5B9E\u7684\u81EA\u5DF1\u91CD\u65B0\u5F00\u53E3\uFF0C\u800C\u4E0D\u662F\u673A\u68B0\u6267\u884C\u4E00\u6761\u5B9A\u65F6\u63D0\u9192\u3002`,
     `- ${target}\u63A5\u4E0B\u6765\u987E\u4E0D\u4E0A\u624B\u673A\u65F6\u2014\u2014\u7761\u89C9\u3001\u4E0A\u8BFE\u3001\u4E0A\u73ED\u3001\u6253\u6E38\u620F\u3001\u6D17\u6FA1\u3001\u51FA\u95E8\uFF0C\u6216\u4EFB\u4F55\u4F60\u4E86\u89E3\u7684\u539F\u56E0\u2014\u2014\u4F60\u53EF\u4EE5\u5728\u9014\u4E2D\u60F3\u5230ta\uFF0C\u4E5F\u53EF\u4EE5\u4F30\u7740ta\u56DE\u6765\u65F6\u518D\u8054\u7CFB\u3002`,
-    `- \u5185\u5BB9\u4E0D\u5FC5\u603B\u56F4\u7740${target}\u8F6C\u3002\u7ED3\u5408\u521A\u624D\u7684\u804A\u5929\u6C1B\u56F4\u3001\u4F60\u81EA\u5DF1\u7684\u65E5\u7A0B\u548C\u6B63\u5728\u7ECF\u5386\u7684\u4E8B\u3001\u521A\u770B\u5230\u7684\u7EC6\u8282\u548C\u7A81\u7136\u5192\u51FA\u7684\u540E\u7EED\u5FF5\u5934\uFF1B\u5206\u4EAB\u81EA\u5DF1\u7684\u751F\u6D3B\uFF0C\u5F80\u5F80\u6BD4\u673A\u68B0\u95EE\u5019\u66F4\u50CF\u4F60\u3002`,
+    `- \u5185\u5BB9\u4E0D\u5FC5\u603B\u56F4\u7740${target}\u8F6C\u3002\u7ED3\u5408\u521A\u624D\u7684\u804A\u5929\u6C1B\u56F4\u3001\u4F60\u81EA\u5DF1\u7684\u5173\u6CE8\u70B9\u548C\u6B63\u5728\u7422\u78E8\u7684\u4E8B\u3001\u521A\u770B\u5230\u7684\u7EC6\u8282\u548C\u7A81\u7136\u5192\u51FA\u7684\u540E\u7EED\u5FF5\u5934\uFF1B\u5206\u4EAB\u81EA\u5DF1\u7684\u65E5\u5E38\u4E0E\u60F3\u6CD5\uFF0C\u5F80\u5F80\u6BD4\u673A\u68B0\u95EE\u5019\u66F4\u50CF\u4F60\u3002`,
     "- \u300C\u5230\u70B9\u53EB\u4F60\u300D\u300C\u7B49\u4F60\u5FD9\u5B8C\u8DDF\u4F60\u8BF4\u300D\u300C\u56DE\u5934\u544A\u8BC9\u4F60\u7ED3\u679C\u300D\u8FD9\u7C7B\u8BDD\u4E00\u8BF4\u51FA\u53E3\uFF0C\u5C31\u5F53\u573A\u6392\u6210\u771F\u4EFB\u52A1\uFF0C\u4E0D\u8981\u53EA\u5728\u6B63\u6587\u91CC\u7B54\u5E94\uFF1B\u6CA1\u6392\u6210\uFF0C\u5C31\u522B\u628A\u627F\u8BFA\u8BF4\u6B7B\u3002",
     `- \u53EA\u95EE\u81EA\u5DF1\uFF1A\u90A3\u4E2A\u65F6\u523B\u7684\u4F60\u4F1A\u771F\u7684\u60F3\u8054\u7CFB${target}\u5417\uFF1F\u4F1A\u5C31\u6392\uFF1B\u53EA\u662F\u968F\u53E3\u4E00\u60F3\u3001\u5230\u65F6\u5019\u672A\u5FC5\u771F\u6709\u8BDD\u8BF4\u7684\uFF0C\u5C31\u7B97\u4E86\u3002\u4E5F\u522B\u4E3A\u4E86\u663E\u5F97\u8D34\u5FC3\u786C\u6392\u3002`,
     `- \u65F6\u95F4\u8D34\u7740${target}\u7684\u751F\u6D3B\u4F30\uFF1B\u4E00\u5C40\u6E38\u620F\u548C\u7761\u5230\u5929\u4EAE\u4E0D\u662F\u4E00\u4E2A\u65F6\u957F\uFF0C\u6709\u65F6\u5DEE\u5C31\u6309ta\u90A3\u8FB9\u7684\u949F\u7B97\u3002`,
@@ -14800,13 +14845,13 @@ var buildTaskInstruction = (mode, promptHint) => {
   if (mode === "prompted") {
     return [
       "\u8FD9\u662F\u4E00\u6761\u9700\u8981 AI \u53C2\u4E0E\u751F\u6210\u7684\u4E3B\u52A8\u6D88\u606F\u3002",
-      "\u8BF7\u4E25\u683C\u56F4\u7ED5\u4E0B\u9762\u7684\u989D\u5916\u63D0\u793A\u53D1\u8D77\u79C1\u804A\uFF0C\u4F46\u4ECD\u7136\u4FDD\u6301\u50CF\u771F\u4EBA\u4E00\u6837\u81EA\u7136\uFF0C\u4E0D\u8981\u50CF\u7CFB\u7EDF\u4EFB\u52A1\u6C47\u62A5\u3002",
+      "\u8BF7\u4E25\u683C\u56F4\u7ED5\u4E0B\u9762\u7684\u989D\u5916\u63D0\u793A\u53D1\u8D77\u79C1\u804A\uFF0C\u4FDD\u6301\u5E73\u65F6\u804A\u5929\u65F6\u7684\u81EA\u7136\u53E3\u543B\uFF0C\u4E0D\u8981\u50CF\u7CFB\u7EDF\u4EFB\u52A1\u6C47\u62A5\u3002",
       `\u989D\u5916\u63D0\u793A\uFF1A${promptHint?.trim() || "\u65E0"}`
     ].join("\n");
   }
   return [
     "\u8FD9\u662F\u4E00\u6761\u9700\u8981 AI \u81EA\u4E3B\u751F\u6210\u7684\u4E3B\u52A8\u6D88\u606F\u3002",
-    "\u8BF7\u7ED3\u5408\u89D2\u8272\u8BBE\u5B9A\u3001\u5173\u7CFB\u72B6\u6001\u3001\u6700\u8FD1\u4E0A\u4E0B\u6587\u4E0E\u5F53\u524D\u65F6\u95F4\uFF0C\u81EA\u7136\u5730\u4E3B\u52A8\u627E\u7528\u6237\u8BF4\u4E00\u5230\u4E09\u53E5\u79C1\u804A\u6D88\u606F\u3002",
+    "\u8BF7\u7ED3\u5408\u4F60\u81EA\u5DF1\u7684\u6027\u683C\u3001\u4F60\u4EEC\u7684\u5173\u7CFB\u72B6\u6001\u3001\u6700\u8FD1\u4E0A\u4E0B\u6587\u4E0E\u5F53\u524D\u65F6\u95F4\uFF0C\u81EA\u7136\u5730\u4E3B\u52A8\u627E\u5BF9\u65B9\u8BF4\u4E00\u5230\u4E09\u53E5\u79C1\u804A\u6D88\u606F\u3002",
     promptHint?.trim() ? `\u53EF\u9009\u7075\u611F\u8865\u5145\uFF1A${promptHint.trim()}` : "\u53EF\u9009\u7075\u611F\u8865\u5145\uFF1A\u65E0"
   ].join("\n");
 };
@@ -15461,7 +15506,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-03.3";
+var AMSG_BUNDLE_VERSION = "2026-12-11";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -15482,7 +15527,7 @@ var reproductionHandler = {
     return {
       state,
       messages: [
-        { role: "system", content: "\u4F60\u6B63\u5728\u6A21\u62DF\u4E00\u6B21\u4E3B\u52A8\u6D88\u606F\uFF0C\u7528\u4E8E\u68C0\u67E5\u751F\u6210\u3001\u5206\u6BB5\u548C\u7CFB\u7EDF\u901A\u77E5\u3002\u4F60\u4E0D\u662F\u7528\u6237\u7684\u89D2\u8272\uFF0C\u4E0D\u8BFB\u53D6\u6216\u4FEE\u6539\u4EFB\u4F55\u8BB0\u5FC6\u3002\u53EA\u8F93\u51FA\u4E09\u53E5\u7B80\u77ED\u7684\u4E2D\u6587\u95EE\u5019\uFF0C\u6BCF\u53E5\u5355\u72EC\u4E00\u6BB5\uFF0C\u4EE5\u7A7A\u884C\u5206\u9694\u3002\u4E0D\u8981\u8F93\u51FA\u5DE5\u5177\u8C03\u7528\u3001\u52A8\u4F5C\u6807\u7B7E\u3001\u4EE3\u7801\u3001\u601D\u8003\u8FC7\u7A0B\u6216\u4E2A\u4EBA\u4FE1\u606F\u3002\u603B\u5171\u4E0D\u8D85\u8FC7120\u5B57\u3002" },
+        { role: "system", content: "\u4F60\u6B63\u5728\u6A21\u62DF\u4E00\u6B21\u4E3B\u52A8\u6D88\u606F\uFF0C\u7528\u4E8E\u68C0\u67E5\u751F\u6210\u3001\u5206\u6BB5\u548C\u7CFB\u7EDF\u901A\u77E5\u3002\u672C\u6B21\u4EC5\u505A\u53D1\u9001\u901A\u8DEF\u6D4B\u8BD5\uFF0C\u4E0D\u4EE3\u8868\u4EFB\u4F55\u7279\u5B9A\u8EAB\u4EFD\uFF0C\u4E0D\u8BFB\u53D6\u6216\u4FEE\u6539\u4EFB\u4F55\u8BB0\u5FC6\u3002\u53EA\u8F93\u51FA\u4E09\u53E5\u7B80\u77ED\u7684\u4E2D\u6587\u95EE\u5019\uFF0C\u6BCF\u53E5\u5355\u72EC\u4E00\u6BB5\uFF0C\u4EE5\u7A7A\u884C\u5206\u9694\u3002\u4E0D\u8981\u8F93\u51FA\u5DE5\u5177\u8C03\u7528\u3001\u52A8\u4F5C\u6807\u7B7E\u3001\u4EE3\u7801\u3001\u601D\u8003\u8FC7\u7A0B\u6216\u4E2A\u4EBA\u4FE1\u606F\u3002\u603B\u5171\u4E0D\u8D85\u8FC7120\u5B57\u3002" },
         { role: "user", content: "\u8BF7\u4E3B\u52A8\u53D1\u6765\u8FD9\u6B21\u6D4B\u8BD5\u95EE\u5019\uFF0C\u5E76\u5728\u6700\u540E\u4E00\u53E5\u63D0\u9192\u6211\u68C0\u67E5\u7CFB\u7EDF\u901A\u77E5\u3002" }
       ]
     };
@@ -15628,7 +15673,7 @@ var cloudGenHandler = {
     const choice = ctx.llmResponse?.choices?.[0];
     const message = choice?.message;
     const { content, reasoning } = message ? readAssistantMessage(message) : { content: ctx.llmOutputText || "", reasoning: "" };
-    const finishReason2 = typeof choice?.finish_reason === "string" ? choice.finish_reason : null;
+    const finishReason2 = readFinishReason(ctx.llmResponse) ?? null;
     if (typeof ctx.storeAttachment !== "function" || typeof ctx.emitResult !== "function") {
       throw new Error("CLOUD_GEN_UNSUPPORTED: \u8FD9\u53F0 Worker \u6CA1\u6709\u9644\u4EF6\u6216\u7ED3\u679C\u7BB1\uFF0C\u8BF7\u66F4\u65B0 Worker");
     }
@@ -15866,7 +15911,7 @@ var plateConsolidateHandler = {
     const { jobId, job } = state;
     const items = parsePlateLlmReply(ctx.llmOutputText || "");
     if (items.length === 0) {
-      console.warn("[amsg:plate] LLM \u6CA1\u8FD4\u56DE\u6709\u6548\u6761\u76EE\uFF0C\u95E8\u724C\u4FDD\u6301\u4E0D\u52A8", jobId);
+      console.warn(`[amsg:plate] LLM \u6CA1\u8FD4\u56DE\u6709\u6548\u6761\u76EE\uFF0C\u95E8\u724C\u4FDD\u6301\u4E0D\u52A8${describeOutputLimit(ctx.llmResponse)}`, jobId);
       logSkipDiagnostic({
         sessionId: ctx.sessionId,
         reason: "plate-empty-generation",
@@ -17164,7 +17209,7 @@ var describeAwayGap = (source, userName, anchorAt, showClock, tzId) => {
   return `${userName}\u6700\u540E\u4E00\u6B21\u5728\u7EBF\u4E0A\u7ED9\u4F60\u53D1\u6D88\u606F\u662F\u5728 ${anchorClock}`;
 };
 var proactiveLine = (userName) => `${userName}\u6B64\u523B\u5E76\u6CA1\u6709\u53D1\u6765\u65B0\u6D88\u606F\uFF0C\u662F\u4F60\u81EA\u5DF1\u60F3\u8D77\u4E86${userName}\uFF0C\u62FF\u8D77\u624B\u673A\u4E3B\u52A8\u627E\u5BF9\u65B9\u3002`;
-var moodLine = (userName) => `\u4F60\u81EA\u5DF1\u7684\u751F\u6D3B\u4E5F\u5728\u7EE7\u7EED\uFF1A\u53EF\u4EE5\u5206\u4EAB\u968F\u624B\u62CD\u7684\u7167\u7247\u3001\u521A\u770B\u5230\u7684\u8DA3\u4E8B\u3001\u7A81\u7136\u60F3\u5230\u7684\u51B7\u77E5\u8BC6\uFF0C\u5410\u69FD\u5929\u6C14\u3001\u98DF\u7269\u6216\u89C1\u95FB\uFF0C\u63A5\u4E0A\u4E4B\u524D\u804A\u8FC7\u7684\u8BDD\uFF0C\u6216\u8005\u5355\u7EAF\u60F3\u627E${userName}\u804A\u4E24\u53E5\u3002\u7ED3\u5408\u4F60\u7684\u4EBA\u8BBE\u548C\u5F53\u65F6\u7684\u751F\u6D3B\u81EA\u7136\u9009\uFF0C\u4E0D\u7528\u6BCF\u4E00\u7C7B\u90FD\u5199\u3002`;
+var moodLine = (userName) => `\u4F60\u81EA\u5DF1\u7684\u751F\u6D3B\u4E5F\u5728\u7EE7\u7EED\uFF1A\u53EF\u4EE5\u5206\u4EAB\u521A\u770B\u5230\u7684\u8DA3\u4E8B\u3001\u7A81\u7136\u60F3\u5230\u7684\u51B7\u77E5\u8BC6\u3001\u60F3\u7ED9\u5BF9\u65B9\u770B\u7684\u753B\u9762\uFF0C\u804A\u804A\u5929\u6C14\u6216\u89C1\u95FB\uFF0C\u63A5\u4E0A\u4E4B\u524D\u804A\u8FC7\u7684\u8BDD\uFF0C\u6216\u8005\u5355\u7EAF\u60F3\u627E${userName}\u804A\u4E24\u53E5\u3002\u7ED3\u5408\u4F60\u81EA\u5DF1\u7684\u6027\u683C\u548C\u5F53\u4E0B\u72B6\u6001\u81EA\u7136\u9009\uFF0C\u4E0D\u7528\u6BCF\u4E00\u7C7B\u90FD\u5199\u3002`;
 var buildAwayFireInstruction = (input) => [
   `${describeAwayGap(input.anchor.source, input.userName, input.anchorAt, input.showClock, input.tzId)}\u3002`,
   proactiveLine(input.userName),
@@ -17208,6 +17253,7 @@ var WORLDBOOK_SCENE_CATEGORIES = [
       { id: "offline.outing", label: "\u540C\u884C" },
       { id: "offline.home3d", label: "3D \u5C0F\u5C4B" },
       { id: "offline.companion", label: "\u684C\u9762\u966A\u4F34" },
+      { id: "offline.desktopPet", label: "\u968F\u884C\u684C\u5BA0" },
       { id: "offline.room", label: "\u5C0F\u5C0F\u7A9D" }
     ]
   },
@@ -20723,6 +20769,7 @@ var buildDuplicateToolMessage = (name, opts = {}) => [
 ].join("\n");
 
 // utils/emotionEvalCore.ts
+var EVAL_MAX_TOKENS = 8e3;
 var EMOTION_EVAL_SYSTEM_SLOT = "__EMOTION_EVAL_SYSTEM_PROMPT__";
 var EMOTION_EVAL_HISTORY_SLOT = "__EMOTION_EVAL_HISTORY__";
 var tagHomeSecretEval = (raw, requestId) => requestId && /^[\w-]+$/.test(requestId) ? `HOME_SECRET_REQUEST:${requestId}
@@ -20773,9 +20820,7 @@ var requestEmotionEval = async (api, promptContent, timeoutMs = EMOTION_EVAL_TIM
         model: api.model,
         messages: [{ role: "user", content: promptContent }],
         temperature: 0.85,
-        // 显式给足输出额度：部分中转不传 max_tokens 时默认很小，评估输出很长，
-        // 会被截成半截 JSON。
-        max_tokens: 8e3,
+        max_tokens: EVAL_MAX_TOKENS,
         stream: false
       }),
       signal: controller.signal
@@ -20805,12 +20850,15 @@ var requestEmotionEval = async (api, promptContent, timeoutMs = EMOTION_EVAL_TIM
       ...promptTokens !== void 0 ? { promptTokens } : {},
       ...completionTokens !== void 0 ? { completionTokens } : {}
     } : void 0;
+    if (isEmptyCompletionAtOutputLimit(data)) {
+      return { raw: null, error: outputLimitMessageFixed(EVAL_MAX_TOKENS), ...usage ? { usage } : {} };
+    }
     const message = data?.choices?.[0]?.message;
     const raw = flattenEvalContent(message?.content) || (typeof message?.reasoning_content === "string" ? message.reasoning_content : "");
     if (!raw.trim()) {
       return {
         raw: null,
-        error: `\u8BC4\u4F30\u6A21\u578B\u6CA1\u6709\u8F93\u51FA\u5185\u5BB9\uFF08finish_reason: ${data?.choices?.[0]?.finish_reason ?? "?"}\uFF09`,
+        error: `\u8BC4\u4F30\u6A21\u578B\u6CA1\u6709\u8F93\u51FA\u5185\u5BB9\uFF08finish_reason: ${readFinishReason(data) ?? "?"}\uFF09`,
         ...usage ? { usage } : {}
       };
     }
@@ -22086,7 +22134,8 @@ var writeChatFail = async (writeState, charId, record2) => {
     reason: record2.reason.slice(0, 500),
     retryCount: record2.retryCount,
     at: Date.now(),
-    ...record2.errorCode ? { errorCode: record2.errorCode } : {}
+    ...record2.errorCode ? { errorCode: record2.errorCode } : {},
+    ...record2.outputLimit ? { outputLimit: true } : {}
   };
   try {
     await writeState(amsgStateNamespace(charId), [
@@ -22100,8 +22149,8 @@ var instantErrorPushDeps = null;
 var configureInstantErrorPush = (deps) => {
   instantErrorPushDeps = deps;
 };
-var instantErrorNotificationBody = (reason) => {
-  if (reason === "empty-generation") return "\u6A21\u578B\u8FD9\u4E00\u8F6E\u6CA1\u6709\u751F\u6210\u5185\u5BB9\uFF0C\u53EF\u4EE5\u91CD\u65B0\u53D1\u4E00\u6B21\u3002";
+var instantErrorNotificationBody = (reason, outputLimit) => {
+  if (reason === "empty-generation") return outputLimit ? outputLimitPushMessage() : "\u6A21\u578B\u8FD9\u4E00\u8F6E\u6CA1\u6709\u751F\u6210\u5185\u5BB9\uFF0C\u53EF\u4EE5\u91CD\u65B0\u53D1\u4E00\u6B21\u3002";
   if (reason === "side-effects-only") return "\u89D2\u8272\u8FD9\u4E00\u8F6E\u53EA\u505A\u4E86\u52A8\u4F5C\uFF0C\u6CA1\u6709\u6587\u5B57\u56DE\u590D\u3002";
   if (reason === "stale") return "\u8FD9\u6761\u6D88\u606F\u5728\u4E91\u7AEF\u6392\u961F\u592A\u4E45\uFF0C\u5DF2\u4F5C\u5E9F\u3002\u53EF\u4EE5\u91CD\u65B0\u53D1\u4E00\u6B21\u3002";
   return "\u8FD9\u4E00\u8F6E\u4E91\u7AEF\u751F\u6210\u5931\u8D25\u4E86\uFF0C\u70B9\u5F00\u67E5\u770B\u539F\u56E0\uFF0C\u53EF\u4EE5\u91CD\u65B0\u53D1\u4E00\u6B21\u3002";
@@ -22134,11 +22183,12 @@ var sendInstantErrorPush = async (args) => {
         amsgInstantError: true,
         taskUuid: args.taskUuid,
         reason: args.reason.slice(0, 500),
-        ...args.errorCode ? { errorCode: args.errorCode } : {}
+        ...args.errorCode ? { errorCode: args.errorCode } : {},
+        ...args.outputLimit ? { outputLimit: true } : {}
       },
       notification: {
         title: args.contactName ? `${args.contactName} \u7684\u56DE\u590D\u6CA1\u80FD\u751F\u6210` : "\u56DE\u590D\u6CA1\u80FD\u751F\u6210",
-        body: instantErrorNotificationBody(args.reason),
+        body: instantErrorNotificationBody(args.reason, args.outputLimit),
         show: "always",
         silent: NOTIFICATION_SILENT_WHEN_VISIBLE,
         // 跟这个角色的回复共用一个 tag：通知栏里只留最新状态，重发成功后那条回复
@@ -23432,6 +23482,7 @@ ${mcpTailReminder}` : "");
       return { decision: "skip-push" };
     }
     if (decision.decision === "skip-push") {
+      const outputLimit = decision.reason === "empty-generation" && isOutputLimitReason(readFinishReason(ctx.llmResponse));
       logSkipDiagnostic({
         sessionId: ctx.sessionId,
         reason: decision.reason,
@@ -23474,7 +23525,8 @@ ${mcpTailReminder}` : "");
         taskUuid: stash.taskUuid,
         occurrenceMs: stash.occurrenceMs,
         reason: decision.reason,
-        skippedAt: Date.now()
+        skippedAt: Date.now(),
+        ...outputLimit ? { outputLimit: true } : {}
       });
       if (!stash.instant) {
         const skipUsage = readStashUsage(stash);
@@ -23494,12 +23546,14 @@ ${mcpTailReminder}` : "");
         await writeChatFail(ctx.writeState, stash.charId, {
           uuid: stash.taskUuid,
           reason: decision.reason,
-          retryCount: 0
+          retryCount: 0,
+          outputLimit
         });
         await sendInstantErrorPush({
           charId: stash.charId,
           taskUuid: stash.taskUuid,
           reason: decision.reason,
+          outputLimit,
           contactName: ctx.contactName ?? null
         });
       }
@@ -23510,6 +23564,9 @@ ${mcpTailReminder}` : "");
       );
       let payloads = attachScheduledTasks(decision.pushPayloads, stash.scheduledTasks);
       const attachMetaAt = (list, idx, extra) => list.map((payload, i) => i === idx ? { ...payload, metadata: { ...payload.metadata ?? {}, ...extra } } : payload);
+      if (payloads.length > 0 && (isTruncatedCompletionAtOutputLimit(ctx.llmResponse) || isEmptyCompletionAtOutputLimit(ctx.llmResponse))) {
+        payloads = attachMetaAt(payloads, payloads.length - 1, { amsgOutputLimitTruncated: true });
+      }
       const cancelled = stash.cancelledTasks;
       const renewed = stash.renewedTasks;
       if ((cancelled.length > 0 || renewed.length > 0) && payloads.length > 0) {

@@ -1,5 +1,6 @@
 import { isPlainBackupMessage } from '../utils/backupMessageRows';
 import { formatUnknownError, requestErrorAdvice, textErrorAdvice, type ErrorAdvice } from '../utils/errorSelfCheck';
+import { shortenOutputLimitText } from '../utils/outputLimit';
 import { migrateFreeWeatherPreference } from '../utils/weatherSources';
 import { SESSION_SPACE_ID, DEFAULT_SPACE_ID, listUserSpaces, selectUserSpace } from '../utils/userSpaces';
 import { handleLocalBack } from '../utils/localBackHandlers';
@@ -1158,8 +1159,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   useEffect(() => {
       if (!isDataLoaded || characters.length === 0) return;
       if (!shouldReportSnapshot('char-settings')) return;
-      trackCurrentCharSettingsOnce(collectCharSettings(characters, activeCharacterId, userProfile));
-  }, [isDataLoaded, characters, activeCharacterId, userProfile]);
+      trackCurrentCharSettingsOnce(collectCharSettings(characters, activeCharacterId, userProfile, groups));
+  }, [isDataLoaded, characters, activeCharacterId, userProfile, groups]);
 
   // --- 使用统计：现在开着哪些功能 ---
   // 跟「当前外观」一个道理：外部服务这类配置配一次就长期生效，只看「打开过配置页」
@@ -3792,10 +3793,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       if (stored) await DB.saveAsset(`icon_${appId}`, stored);
       else await DB.deleteAsset(`icon_${appId}`);
   };
-  const addToast = (message: string, type: Toast['type'] = 'info', action?: { label: string; onClick: () => void }) => {
+  const addToast = (rawMessage: string, type: Toast['type'] = 'info', action?: { label: string; onClick: () => void }) => {
       const id = Date.now().toString();
       // 带操作按钮的 toast（如「撤销」）停留久一点，给用户留足点按时间
       const duration = action ? 6000 : 3000;
+      const message = shortenOutputLimitText(rawMessage);
       setToasts(prev => [...prev, { id, message, type, action }]);
       setTimeout(() => { setToasts(prev => prev.filter(t => t.id !== id)); }, duration);
   };

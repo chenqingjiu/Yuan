@@ -695,7 +695,7 @@ export default function DesktopPetApp() {
                         <h2>桌宠与舞台</h2>
                         <button aria-label="关闭更多" type="button" onClick={closeMore}><X size={19}/></button>
                     </div>
-                    {char?.chibiStudio?.vectorPet?.project && <>
+                    {char && <>
                         <div className="pet-tide-row">桌宠形象<span><b>{char.name}</b></span></div>
                         <div className="pet-tide-segments" role="group" aria-label="桌宠形象">
                             <button type="button" data-on={still} aria-pressed={still} disabled={switchingLook}

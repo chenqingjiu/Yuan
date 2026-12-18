@@ -5,6 +5,8 @@ import { IS_IOS_PACKAGE } from '../../utils/iosPackage';
 const FINE_TUNE_DEFAULTS: Required<ChatFineTuneFields> = {
     chatAvatarVisibility: 'both',
     chatAvatarPlacement: 'beside',
+    chatAvatarLayoutManual: false,
+    chatTimestampLayoutManual: false,
     chatAvatarAlign: 'bottom',
     chatAvatarOffsetY: 0,
     chatBubbleFontSize: 0,
