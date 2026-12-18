@@ -16,6 +16,7 @@ export type TranscriptLine = { start: number; end: number; text: string };
 const ASR_URL = 'https://api.siliconflow.cn/v1/audio/transcriptions';
 const SEG_SECONDS = 15;
 const SEG_MS = SEG_SECONDS * 1000;
+const ASR_TIMEOUT_MS = 45000;
 /** 上传采样率。语音模型按 16k 训练，太大只是白花流量。 */
 const OUT_RATE = 16000;
 
@@ -102,8 +103,11 @@ export class LiveTranscript {
     private queue: { start: number; end: number; blob: Blob }[] = [];
     private inflight = 0;
     private stopped = false;
+    private gen = 0;
+    private aborts = new Set<AbortController>();
     /** 已处理到的时间点：即使某段没识别出字，也让「已听」往前走 */
     private processedUntil = 0;
+    private restartTimer: number | null = null;
 
     get ready(): boolean {
         return !!this.apiKey;
@@ -204,6 +208,14 @@ export class LiveTranscript {
     private handlePause = () => { this.stopSegment(); };
     private handlePlaying = () => { if (!this.recorder && !this.collecting) this.startSegment(); };
 
+    private scheduleStart(ms: number) {
+        if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
+        this.restartTimer = window.setTimeout(() => {
+            this.restartTimer = null;
+            this.startSegment();
+        }, ms);
+    }
+
     private startSegment() {
         if (this.stopped || this.recorder || this.collecting || !this.video) return;
         // 重试排队时又被 playing 事件叫了一次：只留最后一次，避免两条支路同时开录
@@ -265,7 +277,7 @@ export class LiveTranscript {
             });
         }
         // 继续录下一段
-        if (this.video && !this.video.paused) window.setTimeout(() => this.startSegment(), 60);
+        if (this.video && !this.video.paused) this.scheduleStart(60);
     }
 
     private startRecorderSegment() {
@@ -357,7 +369,7 @@ export class LiveTranscript {
             rec.onstop = null;
             try { if (rec.state !== 'inactive') rec.stop(); } catch { /* 已停 */ }
         }
-        if (this.video && !this.video.paused) window.setTimeout(() => this.startSegment(), 150);
+        if (this.video && !this.video.paused) this.scheduleStart(150);
     }
 
     private enqueue(seg: { start: number; end: number; blob: Blob }) {
@@ -366,17 +378,30 @@ export class LiveTranscript {
     }
 
     private pump() {
+        const gen = this.gen;
         while (this.inflight < 2 && this.queue.length > 0) {
             const seg = this.queue.shift()!;
             this.inflight++;
-            void this.transcribe(seg).finally(() => {
+            void this.transcribe(seg, gen).finally(() => {
+                if (gen !== this.gen) return;
                 this.inflight--;
                 this.pump();
             });
         }
     }
 
-    private async transcribe(seg: { start: number; end: number; blob: Blob }) {
+    private abortInflight() {
+        for (const ac of this.aborts) {
+            try { ac.abort(); } catch { /* 已结束 */ }
+        }
+        this.aborts.clear();
+    }
+
+    private async transcribe(seg: { start: number; end: number; blob: Blob }, gen = this.gen) {
+        const ac = new AbortController();
+        this.aborts.add(ac);
+        let timedOut = false;
+        const killer = setTimeout(() => { timedOut = true; ac.abort(); }, ASR_TIMEOUT_MS);
         try {
             const fd = new FormData();
             fd.append('file', seg.blob, 'seg.wav');
@@ -386,9 +411,12 @@ export class LiveTranscript {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${this.apiKey}` },
                 body: fd,
+                signal: ac.signal,
             });
+            if (gen !== this.gen) return;
             if (!res.ok) throw new Error(`识别服务返回 ${res.status}`);
             const data = await res.json();
+            if (gen !== this.gen) return;
             const text = cleanText(String(data?.text || ''));
             this.processedUntil = Math.max(this.processedUntil, seg.end);
             if (!text) { this.onLine?.({ start: seg.start, end: seg.end, text: '' }); return; }
@@ -397,9 +425,14 @@ export class LiveTranscript {
             this.lines.sort((a, b) => a.start - b.start);
             this.onLine?.(line);
         } catch (e: any) {
+            if (gen !== this.gen) return;
             this.processedUntil = Math.max(this.processedUntil, seg.end);
             this.onLine?.({ start: seg.start, end: seg.end, text: '' });
-            this.onError?.(e?.message ? String(e.message) : '这段声音没识别出来');
+            if (timedOut) this.onError?.('这段声音识别超时，先跳过');
+            else if (e?.name !== 'AbortError') this.onError?.(e?.message ? String(e.message) : '这段声音没识别出来');
+        } finally {
+            clearTimeout(killer);
+            this.aborts.delete(ac);
         }
     }
 
@@ -425,15 +458,26 @@ export class LiveTranscript {
 
     /** 换片时清掉上一部留下的内容和排队中的段。 */
     clear() {
+        this.gen++;
+        this.abortInflight();
+        this.inflight = 0;
         this.lines = [];
         this.queue = [];
         this.chunks = [];
         this.collecting = false;
         this.processedUntil = 0;
+        this.segStart = 0;
+        this.segEnd = 0;
+        if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
     }
 
     stop() {
         this.stopped = true;
+        this.gen++;
+        this.abortInflight();
+        this.inflight = 0;
+        this.queue = [];
+        if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
         this.segEnd = this.video?.currentTime || this.segEnd;
         this.stopSegment();
         this.video?.removeEventListener('pause', this.handlePause);

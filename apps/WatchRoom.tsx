@@ -164,6 +164,9 @@ const WatchRoomApp: React.FC = () => {
     const [tileMode, setTileMode] = useState<boolean>(readTileMode);
     /** 片源本身是竖屏（手机录屏），就不用转横屏，否则人都得歪着看 */
     const [portraitSource, setPortraitSource] = useState(false);
+    const [paused, setPaused] = useState(false);
+    const [nowAt, setNowAt] = useState(0);
+    const [visState, setVisState] = useState<'idle' | 'running' | 'waiting' | 'done' | 'failed' | 'blocked'>('idle');
 
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const listRef = useRef<HTMLDivElement | null>(null);
@@ -185,6 +188,21 @@ const WatchRoomApp: React.FC = () => {
     const resumeAfterRef = useRef(false);
     /** 暂停状态拖进度条时的防抖句柄 */
     const seekTimerRef = useRef<number | null>(null);
+    const filmGenRef = useRef(0);
+    const visualTimersRef = useRef<Set<number>>(new Set());
+
+    const clearVisualTimers = useCallback(() => {
+        for (const id of visualTimersRef.current) window.clearTimeout(id);
+        visualTimersRef.current.clear();
+    }, []);
+
+    const laterVisual = useCallback((fn: () => void, ms: number) => {
+        const id = window.setTimeout(() => {
+            visualTimersRef.current.delete(id);
+            fn();
+        }, ms);
+        visualTimersRef.current.add(id);
+    }, []);
 
     if (!trRef.current) trRef.current = new LiveTranscript();
     if (!visRef.current) visRef.current = new VisualTimeline();
@@ -265,18 +283,21 @@ const WatchRoomApp: React.FC = () => {
         const vis = visRef.current!;
         vis.onLine = () => setSeen(vis.parsedUntil);
         vis.onProgress = (done, total) => setParsing(total > 0 ? { done, total } : null);
+        vis.onRunState = s => setVisState(s);
         // 画面这层是「有更好、没有也能聊」，出错只在状态行提一句，不往聊天区塞红字
         vis.onError = m => setVisNote(m);
-        vis.onBlocked = reason => { setVisNote(reason); setParsing(null); };
+        vis.onBlocked = reason => { setVisNote(reason); setParsing(null); setVisState('blocked'); };
         vis.onFallback = why => setVisNote(why === 'band'
             ? '整帧过不了内容审核，这一部只读字幕、不看画面'
             : '这条通道吃不下，换成备用模型了');
         return () => {
+            filmGenRef.current++;
+            clearVisualTimers();
             tr.stop();
             vis.dispose();
             if (seekTimerRef.current) window.clearTimeout(seekTimerRef.current);
         };
-    }, []);
+    }, [clearVisualTimers]);
 
     // 画面提示自己消失，别一直挂着
     useEffect(() => {
@@ -407,18 +428,22 @@ const WatchRoomApp: React.FC = () => {
     }, [videoUrl, persist]);
 
     /** 解析画面：先给开播前的两分钟，剩下的后台补。 */
-    const runVisual = useCallback(async (from: number, to: number) => {
+    const runVisual = useCallback(async (from: number, to: number, gen = filmGenRef.current) => {
         const api = visualApi;
         const vis = visRef.current;
         if (!api || !vis || !urlRef.current) return;
+        if (gen !== filmGenRef.current) return;
         try {
             if (!vis.ready) await vis.prepare(urlRef.current, curRef.current?.duration || 0);
+            if (gen !== filmGenRef.current) return;
             await vis.run(from, to, api);
         } catch {
             /* 画面理解失败只是少一双眼，不影响看电影 */
         } finally {
-            setSeen(vis.parsedUntil);
-            setParsing(null);
+            if (gen === filmGenRef.current) {
+                setSeen(vis.parsedUntil);
+                setParsing(null);
+            }
         }
     }, [visualApi]);
 
@@ -426,14 +451,20 @@ const WatchRoomApp: React.FC = () => {
     const kickVisual = useCallback((from: number) => {
         const vis = visRef.current;
         if (!vis || !visualApi) return;
+        const gen = filmGenRef.current;
         const duration = curRef.current?.duration || 0;
         const primeEnd = Math.min(duration || PRIME_SECONDS, PRIME_SECONDS);
         const start = Math.max(0, Math.min(from, primeEnd - FRAME_STEP));
-        void runVisual(start, primeEnd).then(() => {
+        void runVisual(start, primeEnd, gen).then(() => {
+            if (gen !== filmGenRef.current) return;
             if (!duration || primeEnd >= duration) return;
-            window.setTimeout(() => { void runVisual(primeEnd, duration); }, 8000);
+            setVisState('waiting');
+            laterVisual(() => {
+                if (gen !== filmGenRef.current) return;
+                void runVisual(primeEnd, duration, gen);
+            }, 8000);
         });
-    }, [visualApi, runVisual]);
+    }, [visualApi, runVisual, laterVisual]);
 
     const onPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
@@ -443,6 +474,9 @@ const WatchRoomApp: React.FC = () => {
         // 从记录列表点进来的意图要先读出来，下面会把它覆盖成本次文件的指纹
         const wantedId = wantRef.current;
         wantRef.current = '';
+
+        filmGenRef.current++;
+        clearVisualTimers();
 
         if (urlRef.current) URL.revokeObjectURL(urlRef.current);
         const url = URL.createObjectURL(file);
@@ -462,6 +496,9 @@ const WatchRoomApp: React.FC = () => {
         setSeen(0);
         setAsrMode('idle');
         setParsing(null);
+        setPaused(false);
+        setNowAt(0);
+        setVisState('idle');
 
         trRef.current?.stop();
         trRef.current?.clear();
@@ -478,10 +515,11 @@ const WatchRoomApp: React.FC = () => {
         if (rec) {
             visRef.current?.restore(rec.visual || []);
             trRef.current?.restore(rec.transcript || []);
-            setSeen(rec.visual?.length ? Math.max(...rec.visual.map(l => l.end)) : 0);
+            const visualFrom = visRef.current?.parsedUntil || 0;
+            setSeen(visualFrom);
             setHeard(rec.transcript?.length ? Math.max(...rec.transcript.map(l => l.end)) : 0);
             if (rec.at > 15 && !rec.finished) setResumeAt(rec.at);
-            kickVisual(rec.visualUntil || 0);
+            kickVisual(visualFrom);
         } else {
             if (wantedRec) setMismatch(`这个文件对不上《${wantedRec.title}》，先当成新的一部。`);
             kickVisual(0);
@@ -510,6 +548,8 @@ const WatchRoomApp: React.FC = () => {
     const resetFilm = () => {
         const v = videoRef.current;
         if (v) void persist(v.currentTime, v.duration > 0 && v.currentTime / v.duration >= 0.92);
+        filmGenRef.current++;
+        clearVisualTimers();
         if (urlRef.current) URL.revokeObjectURL(urlRef.current);
         urlRef.current = '';
         setVideoUrl('');
@@ -521,6 +561,9 @@ const WatchRoomApp: React.FC = () => {
         setParsing(null);
         setResumeAt(null);
         setMismatch('');
+        setPaused(false);
+        setNowAt(0);
+        setVisState('idle');
         curRef.current = null;
         trRef.current?.stop();
         trRef.current?.clear();
@@ -739,6 +782,19 @@ const WatchRoomApp: React.FC = () => {
     const btnSolid: React.CSSProperties = {
         ...btnGhost, border: 'none', background: '#2b6b52', color: '#fff',
     };
+    const behind = videoUrl && seen > 0 && nowAt > seen + 15 ? Math.floor(nowAt - seen) : 0;
+    const visStatusText = (() => {
+        if (!videoUrl || !visualApi) return '';
+        if (visState === 'blocked') return '只听声音 · 画面被审核拦截';
+        if (visState === 'failed') return '画面解析中断 · 下次续看会接着补';
+        if (parsing) return '画面解析中';
+        if (visState === 'waiting') return '等待补看画面';
+        if (visState === 'done' && seen > 0) return `画面已看到 ${fmtTime(seen)}`;
+        return '';
+    })();
+    const visHud = visStatusText
+        ? `${visStatusText}${behind > 0 && (parsing || visState === 'waiting') ? ` · 落后当前 ${fmtTime(behind)}` : ''}`
+        : '';
 
     // 挂到 body 上：手机壳里有 transform / 安全区 padding，留在里面会被裁掉一条
     return createPortal(
@@ -757,14 +813,17 @@ const WatchRoomApp: React.FC = () => {
                                 const tr = trRef.current;
                                 // 又播起来了，刚才定格的帧不再代表「当下」
                                 pauseAtRef.current = null;
+                                setPaused(false);
                                 if (!v || !tr) return;
                                 if (asrKey) tr.attach(v, asrKey);
                             }}
                             onPause={() => {
                                 const v = videoRef.current;
                                 // 播完自动停的，不是用户要说话，不抓
-                                if (!v || v.ended) { pauseAtRef.current = null; return; }
+                                if (!v || v.ended) { pauseAtRef.current = null; setPaused(false); return; }
                                 pauseAtRef.current = v.currentTime;
+                                setPaused(true);
+                                setNowAt(Math.floor(v.currentTime / 5) * 5);
                                 // 暂停瞬间就开始识别，不等他打完字——多半几十秒，早回来了
                                 if (visualApi) {
                                     const at = v.currentTime;
@@ -775,18 +834,29 @@ const WatchRoomApp: React.FC = () => {
                                     void visRef.current?.rescanSubs(at - 15, at, visualApi);
                                 }
                             }}
+                            onTimeUpdate={() => {
+                                const v = videoRef.current;
+                                if (!v) return;
+                                const s = Math.floor(v.currentTime / 5) * 5;
+                                setNowAt(prev => prev === s ? prev : s);
+                            }}
                             onEnded={() => {
                                 // 播到结尾了。把「暂停那一刻」和「这一轮要不要自动续播」一起清掉：
                                 // ended 状态下调 play() 会让浏览器回到 0 重新播，看着就像
                                 // 「看完了自己又从头开始」。这条兜的是所有入口，不只是发送那一处。
                                 pauseAtRef.current = null;
                                 resumeAfterRef.current = false;
+                                setPaused(false);
                                 const v = videoRef.current;
-                                if (v) void persist(v.currentTime, true);
+                                if (v) {
+                                    setNowAt(Math.floor(v.currentTime / 5) * 5);
+                                    void persist(v.currentTime, true);
+                                }
                             }}
                             onSeeked={() => {
                                 const v = videoRef.current;
                                 if (!v) return;
+                                setNowAt(Math.floor(v.currentTime / 5) * 5);
                                 trRef.current?.resetCursor(v.currentTime);
                                 // 暂停着拖进度条：定格点跟着走，否则问的还是上一处的画面。
                                 // 拖的时候 seeked 会连着触发，等手停下来再抓。
@@ -1015,9 +1085,15 @@ const WatchRoomApp: React.FC = () => {
                                 </button>
                             </div>
                             <div style={{ fontSize: 10, color: asrKey && asrMode !== 'off' ? '#7a7872' : '#a97676', lineHeight: 1.5 }}>
+                                {paused ? '已暂停 · ' : ''}
                                 {!asrKey ? '没接语音识别' : asrMode === 'off' ? '抓不到播放声音' : `已听 ${fmtTime(heard)}`}
                                 {seen > 0 ? ` · 已看 ${fmtTime(seen)}` : ''}
                             </div>
+                            {visHud && (
+                                <div style={{ fontSize: 9.5, color: visState === 'failed' || visState === 'blocked' ? '#c9a06a' : '#6f6d67', lineHeight: 1.45, marginTop: 1 }}>
+                                    {visHud}
+                                </div>
+                            )}
                             <button
                                 onClick={() => setVisualOpen(true)}
                                 aria-label="切换画面理解通道"

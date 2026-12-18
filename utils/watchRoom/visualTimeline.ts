@@ -50,7 +50,7 @@ const TILE_BAND_MAX_H = 1100;
 const PROMPT = `这是影视作品中的一帧。第一张是整帧画面，第二张是同一帧画面下方的放大图，专门用来看字幕。
 
 画面：不超过 24 个汉字，说清在什么地方、有几个人、谁在做什么、穿什么或拿什么。
-字幕：把画面上「人物正在说的那句话」原样抄下来（通常在画面下方，也可能做成贴纸浮在中间）；一张台词都没有就写「无」。
+字幕：把画面上「人物正在说的那句话」原样抄下来（通常在画面下方，也可能做成贴纸浮在中间）；一张台词都没有就写「无」。哪怕只有一个字或两个字的短台词（如「嗯」「啊」「好」「哦」），也要照抄，不要跳过或写成「无」。
 
 这些不是字幕，绝对不要抄：平台水印、账号名（如「抖音号：xxx」）、App 按钮和标签、进度条、标题花字以外的界面文字。
 画面描述不要复述字幕内容；字幕那行原样抄，不加引号、不加解释、不要自己补字。`;
@@ -58,7 +58,7 @@ const PROMPT = `这是影视作品中的一帧。第一张是整帧画面，第�
 /** 整帧过不了内容审核时退到这一档：只给字幕带，不做画面描述。 */
 const BAND_ONLY_PROMPT = `这是影视作品画面下方区域的放大图，专门用来看字幕。
 
-字幕：把图里的台词字原样抄下来；一个字都没有就写「无」。
+字幕：把图里的台词字原样抄下来，一个字都没有就写「无」。哪怕只有一个字或两个字的短台词（如「嗯」「啊」「好」「哦」），也要照抄，不要跳过。
 画面：一句话说这块区域能看出什么（谁的衣角、手、桌上的东西），看不出来就写「无」。
 
 不要解释，不要补字。`;
@@ -76,6 +76,7 @@ const tilePrompt = (n: number) => `这是同一部影视作品里连续的 ${n} 
 2: 画面=……；字幕=……
 
 这些不是字幕，绝对不要抄：平台水印、账号名（如「抖音号：xxx」）、App 按钮和标签、进度条、标题花字以外的界面文字。
+哪怕只有一个字或两个字的短台词（如「嗯」「啊」「好」「哦」），也要照抄，不要跳过或写成「无」。
 画面不要复述字幕；字幕原样抄，不加引号、不加解释、不要自己补字。缺少的格子就不用写。`;
 
 /** 整包过不了内容审核时，只发那四段字幕带。 */
@@ -86,6 +87,7 @@ const tileBandPrompt = (n: number) => `这是影视作品画面下方区域的�
 2: 字幕=……
 
 画面：只用一句话说这些区域能看出什么（衣角、手、桌上的东西），看不出来就写「无」。
+哪怕只有一个字或两个字的短台词（如「嗯」「啊」「好」「哦」），也要照抄，不要跳过或写成「无」。
 不要解释，不要补字，不要抄水印和账号名。`;
 
 /** 暂停定格那一帧的识别结果。desc 是画面，sub 是这一帧的字幕。 */
@@ -94,7 +96,56 @@ export type PausedShot = { at: number; desc: string; sub: string };
 /** 一次视觉请求的结果。multi 表示「这条通道不收多图」，调用方要去掉字幕带重发。 */
 type AskResult =
     | { ok: true; text: string }
-    | { ok: false; sensitive: boolean; message: string; multi?: boolean };
+    | { ok: false; sensitive: boolean; message: string; multi?: boolean; timeout?: boolean };
+
+export type VisualRunState = 'running' | 'done' | 'failed' | 'blocked';
+
+const MAX_CONSECUTIVE_ERRORS = 4;
+const RETRY_DELAYS = [1200, 2400];
+
+function normalizedShot(s: string): string {
+    return s.replace(/[\s，。！？；、,.!?;:"'“”‘’（）()【】\[\]…—-]/g, '');
+}
+
+function similarShot(a: string, b: string): boolean {
+    const x = normalizedShot(a);
+    const y = normalizedShot(b);
+    if (!x || !y) return false;
+    if (x === y) return true;
+    if (Math.min(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x))) return true;
+    if (Math.min(x.length, y.length) < 4) return false;
+    const grams = (s: string) => {
+        const out = new Map<string, number>();
+        for (let i = 0; i < s.length - 1; i++) {
+            const g = s.slice(i, i + 2);
+            out.set(g, (out.get(g) || 0) + 1);
+        }
+        return out;
+    };
+    const ga = grams(x);
+    const gb = grams(y);
+    let hit = 0;
+    let total = 0;
+    for (const [g, n] of ga) {
+        total += n;
+        hit += Math.min(n, gb.get(g) || 0);
+    }
+    for (const [, n] of gb) total += n;
+    return total > 0 && (hit * 2) / total >= 0.75;
+}
+
+function mergeSimilarShots(lines: TimelineLine[]): TimelineLine[] {
+    const kept: TimelineLine[] = [];
+    for (const l of lines) {
+        const prev = kept[kept.length - 1];
+        if (prev && prev.text && similarShot(prev.text, l.text)) {
+            if (l.text.length >= prev.text.length) kept[kept.length - 1] = l;
+            continue;
+        }
+        kept.push(l);
+    }
+    return kept;
+}
 
 export type VisualApi = {
     baseUrl: string;
@@ -184,6 +235,7 @@ export class VisualTimeline {
     lines: TimelineLine[] = [];
     onLine?: (line: TimelineLine) => void;
     onProgress?: (done: number, total: number) => void;
+    onRunState?: (state: VisualRunState) => void;
     onError?: (message: string) => void;
     /** 画面彻底看不了时通知一次（内容审核），界面据此把状态改成「只听声音」 */
     onBlocked?: (reason: string) => void;
@@ -195,9 +247,11 @@ export class VisualTimeline {
     /** 定格帧单独一张画布：时间轴那边随时在改自己的尺寸，别互相踩 */
     private liveCanvas: HTMLCanvasElement | null = null;
     private stopped = false;
-    private inflight = 0;
     private done = 0;
     private total = 0;
+    private failStreak = 0;
+    private runFailed = false;
+    private runChain: Promise<unknown> = Promise.resolve();
     /** 换片时递增，用来丢弃上一部还在路上的描述请求 */
     private gen = 0;
     /** 主通道已被审核挡住，后续直接走备用，别每帧都白打一次 */
@@ -282,6 +336,8 @@ export class VisualTimeline {
         this.useFallback = false;
         this.subOnly = false;
         this.visualOff = false;
+        this.failStreak = 0;
+        this.runFailed = false;
         this.frozenCache.clear();
         this.frozenPending.clear();
         this.abortAll();
@@ -289,18 +345,38 @@ export class VisualTimeline {
 
     /** 解析 [from, to) 这段。已经有的点会跳过，所以可以分多次调用（先 2 分钟，再补剩下的）。 */
     async run(from: number, to: number, api: VisualApi, step = FRAME_STEP) {
-        if (this.tileMode) return this.runTiles(from, to, api, step);
-        return this.runSingle(from, to, api, step);
+        const gen = this.gen;
+        const job = () => {
+            if (!this.alive(gen) || this.visualOff) return Promise.resolve();
+            return this.tileMode
+                ? this.runTiles(from, to, api, step, gen)
+                : this.runSingle(from, to, api, step, gen);
+        };
+        const p = this.runChain.then(job, job);
+        this.runChain = p.then(() => undefined, () => undefined);
+        return p;
+    }
+
+    private alive(gen: number): boolean {
+        return !this.stopped && gen === this.gen;
+    }
+
+    private noteFailure(gen: number, message?: string) {
+        if (gen !== this.gen) return;
+        this.failStreak++;
+        const broke = this.failStreak >= MAX_CONSECUTIVE_ERRORS;
+        if (broke) this.runFailed = true;
+        if (message) this.onError?.(message);
+        if (broke) this.onError?.('画面理解连续失败，后面的画面先跳过，下次续看会接着补');
     }
 
     /** 逐帧解析。拼图模式关掉时走这条，和以前完全一样。 */
-    private async runSingle(from: number, to: number, api: VisualApi, step: number) {
+    private async runSingle(from: number, to: number, api: VisualApi, step: number, gen: number) {
         const v = this.video;
-        if (!v || !api.apiKey || !api.model || this.visualOff) return;
+        if (!v || !api.apiKey || !api.model || this.visualOff || !this.alive(gen)) return;
 
         const duration = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : to;
         const end = Math.min(to, duration);
-        const gen = this.gen;
         const stamps: number[] = [];
         for (let t = Math.max(0, from); t < end - step / 2; t += step) {
             // 只认「有画面描述」的行：暂停补扫插进来的行只有字幕（text 为空），
@@ -308,47 +384,67 @@ export class VisualTimeline {
             if (this.lines.some(l => l.text && Math.abs(l.start - t) < step / 2)) continue;
             stamps.push(t);
         }
-        if (!stamps.length) return;
+        if (!this.alive(gen)) return;
+        if (!stamps.length) { this.onRunState?.('done'); return; }
 
+        this.failStreak = 0;
+        this.runFailed = false;
         this.total = stamps.length;
         this.done = 0;
+        this.onRunState?.('running');
         this.onProgress?.(0, this.total);
 
         /** 第一帧先单独跑一遍，确认这条通道能过审核，再放开并发。
          *  否则一次甩出四五帧，它们几乎同时被拒，日志里就是一片 422。 */
         let warmed = false;
+        let inflight = 0;
+        const tasks: Promise<unknown>[] = [];
+        try {
+            for (const t of stamps) {
+                if (!this.alive(gen) || this.visualOff || this.runFailed) break;
+                while (inflight >= MAX_INFLIGHT && this.alive(gen) && !this.visualOff && !this.runFailed) await sleep(120);
+                if (!this.alive(gen) || this.visualOff || this.runFailed) break;
 
-        for (const t of stamps) {
-            if (this.stopped || this.visualOff) return;
-            while (this.inflight >= MAX_INFLIGHT && !this.stopped) await sleep(120);
-            if (this.stopped || this.visualOff) return;
+                const shot = await this.grab(v, t);
+                if (!this.alive(gen) || this.visualOff || this.runFailed) break;
+                if (!shot) {
+                    this.done++;
+                    this.onProgress?.(this.done, this.total);
+                    continue;
+                }
 
-            const shot = await this.grab(v, t);
-            if (!shot) {
-                this.done++;
-                this.onProgress?.(this.done, this.total);
-                continue;
+                if (!warmed) {
+                    warmed = true;
+                    const r = await this.describe(api, shot, t, step, gen);
+                    if (!this.alive(gen)) break;
+                    this.done++;
+                    this.onProgress?.(this.done, this.total);
+                    if (r === 'error') {
+                        if (!this.runFailed) {
+                            this.runFailed = true;
+                            this.onError?.('画面理解暂时失败，后面的画面先停下，下次续看会接着补');
+                        }
+                        break;
+                    }
+                    if (r === 'sensitive' || this.visualOff) break;
+                    continue;
+                }
+
+                inflight++;
+                const task = this.describe(api, shot, t, step, gen).finally(() => {
+                    inflight--;
+                    this.done++;
+                    if (this.alive(gen)) this.onProgress?.(this.done, this.total);
+                });
+                tasks.push(task);
             }
-
-            if (!warmed) {
-                warmed = true;
-                const r = await this.describe(api, shot, t, step, gen);
-                this.done++;
-                this.onProgress?.(this.done, this.total);
-                // 首帧就撞墙（网络不通 / 通道废了），后面的帧没必要继续试
-                if (r === 'error' || this.visualOff || this.stopped) return;
-                continue;
+            await Promise.all(tasks);
+        } finally {
+            if (gen === this.gen && !this.stopped) {
+                if (this.visualOff) this.onRunState?.('blocked');
+                else this.onRunState?.(this.runFailed ? 'failed' : 'done');
             }
-
-            this.inflight++;
-            void this.describe(api, shot, t, step, gen).finally(() => {
-                this.inflight--;
-                this.done++;
-                this.onProgress?.(this.done, this.total);
-            });
         }
-        // 等最后几路请求落地，不然调用方以为解析完了，其实描述还没回来
-        while (this.inflight > 0 && !this.stopped) await sleep(150);
     }
 
     /**
@@ -357,13 +453,12 @@ export class VisualTimeline {
      * 抽帧密度不变（还是 2.5 秒一帧），变的只是「攒 4 帧发一次」，
      * 所以字幕的采样密度没降，台词不会因为拼图更容易漏。
      */
-    private async runTiles(from: number, to: number, api: VisualApi, step: number) {
+    private async runTiles(from: number, to: number, api: VisualApi, step: number, gen: number) {
         const v = this.video;
-        if (!v || !api.apiKey || !api.model || this.visualOff) return;
+        if (!v || !api.apiKey || !api.model || this.visualOff || !this.alive(gen)) return;
 
         const duration = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : to;
         const end = Math.min(to, duration);
-        const gen = this.gen;
         const stamps: number[] = [];
         for (let t = Math.max(0, from); t < end - step / 2; t += step) {
             // 只认「有画面描述」的行：暂停补扫插进来的行只有字幕（text 为空），
@@ -371,7 +466,8 @@ export class VisualTimeline {
             if (this.lines.some(l => l.text && Math.abs(l.start - t) < step / 2)) continue;
             stamps.push(t);
         }
-        if (!stamps.length) return;
+        if (!this.alive(gen)) return;
+        if (!stamps.length) { this.onRunState?.('done'); return; }
 
         // 每 4 帧一包。中间有断档（续播跳过来的）就另起一包，
         // 免得把相隔十分钟的两帧拼进同一张图，模型讲成一个场景。
@@ -387,46 +483,69 @@ export class VisualTimeline {
         }
         if (cur.length) groups.push(cur);
 
+        this.failStreak = 0;
+        this.runFailed = false;
         this.total = groups.length;
         this.done = 0;
+        this.onRunState?.('running');
         this.onProgress?.(0, this.total);
 
         let warmed = false;
-        for (const g of groups) {
-            if (this.stopped || this.visualOff) return;
-            while (this.inflight >= TILE_INFLIGHT && !this.stopped) await sleep(120);
-            if (this.stopped || this.visualOff) return;
+        let inflight = 0;
+        const tasks: Promise<unknown>[] = [];
+        try {
+            for (const g of groups) {
+                if (!this.alive(gen) || this.visualOff || this.runFailed) break;
+                while (inflight >= TILE_INFLIGHT && this.alive(gen) && !this.visualOff && !this.runFailed) await sleep(120);
+                if (!this.alive(gen) || this.visualOff || this.runFailed) break;
 
-            const pack = await this.grabGroup(v, g);
-            if (!pack) {
-                this.done++;
-                this.onProgress?.(this.done, this.total);
-                continue;
+                const pack = await this.grabGroup(v, g);
+                if (!this.alive(gen) || this.visualOff || this.runFailed) break;
+                if (!pack) {
+                    this.done++;
+                    this.onProgress?.(this.done, this.total);
+                    continue;
+                }
+
+                if (!warmed) {
+                    warmed = true;
+                    const r = await this.describeTiles(api, pack, g, step, gen);
+                    if (!this.alive(gen)) break;
+                    this.done++;
+                    this.onProgress?.(this.done, this.total);
+                    if (r === 'error') {
+                        if (!this.runFailed) {
+                            this.runFailed = true;
+                            this.onError?.('画面理解暂时失败，后面的画面先停下，下次续看会接着补');
+                        }
+                        break;
+                    }
+                    if (r === 'sensitive' || this.visualOff) break;
+                    continue;
+                }
+
+                inflight++;
+                const task = this.describeTiles(api, pack, g, step, gen).finally(() => {
+                    inflight--;
+                    this.done++;
+                    if (this.alive(gen)) this.onProgress?.(this.done, this.total);
+                });
+                tasks.push(task);
             }
-
-            if (!warmed) {
-                warmed = true;
-                const r = await this.describeTiles(api, pack, g, step, gen);
-                this.done++;
-                this.onProgress?.(this.done, this.total);
-                if (r === 'error' || this.visualOff || this.stopped) return;
-                continue;
+            await Promise.all(tasks);
+        } finally {
+            if (gen === this.gen && !this.stopped) {
+                if (this.visualOff) this.onRunState?.('blocked');
+                else this.onRunState?.(this.runFailed ? 'failed' : 'done');
             }
-
-            this.inflight++;
-            void this.describeTiles(api, pack, g, step, gen).finally(() => {
-                this.inflight--;
-                this.done++;
-                this.onProgress?.(this.done, this.total);
-            });
         }
-        while (this.inflight > 0 && !this.stopped) await sleep(150);
     }
 
     /** 取当前位置前后一段的画面描述。 */
     around(at: number, span = 30): string {
-        return this.lines
-            .filter(l => l.end >= at - span && l.start <= at + span)
+        return mergeSimilarShots(
+            this.lines.filter(l => l.text && l.end >= at - span && l.start <= at + span),
+        )
             .map(l => l.text)
             .join(' / ');
     }
@@ -488,8 +607,9 @@ export class VisualTimeline {
 
     /** 最近几条画面描述，够交代「现在在哪、在干什么」就行。 */
     recentDesc(at: number, limit = 3): string {
-        return this.lines
-            .filter(l => l.text && l.start <= at + 5 && l.end >= at - 30)
+        return mergeSimilarShots(
+            this.lines.filter(l => l.text && l.start <= at + 5 && l.end >= at - 30),
+        )
             .slice(-limit)
             .map(l => l.text)
             .join(' / ');
@@ -505,15 +625,21 @@ export class VisualTimeline {
      * 只认画面描述：text 和 sub 相同的行是从字幕顶上来的，别把台词又当画面说一遍。
      */
     recentShots(at: number, back = 14, limit = 4): string {
-        return this.lines
-            .filter(l => l.text && l.text !== l.sub && l.start < at - 0.4 && l.start >= at - back)
+        return mergeSimilarShots(
+            this.lines.filter(l => l.text && l.text !== l.sub && l.start < at - 0.4 && l.start >= at - back),
+        )
             .slice(-limit)
             .map(l => `[${fmt(l.start)}] ${l.text}`)
             .join('\n');
     }
 
     get parsedUntil(): number {
-        return this.lines.length ? Math.max(...this.lines.map(l => l.end)) : 0;
+        let max = 0;
+        for (const l of this.lines) {
+            if (!l.text) continue;
+            if (l.end > max) max = l.end;
+        }
+        return max;
     }
 
     stop() {
@@ -776,23 +902,32 @@ export class VisualTimeline {
         step: number,
         gen: number,
     ): Promise<'ok' | 'sensitive' | 'error'> {
-        if (this.visualOff) return 'error';
+        if (this.visualOff || !this.alive(gen)) return 'error';
 
-        const r = await this.resolveOnce(api, frames, at, true);
-        if (r.kind === 'ok') {
-            this.commit(r.text, at, step, gen);
-            return 'ok';
+        for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {
+            if (this.visualOff || !this.alive(gen)) return 'error';
+            const r = await this.resolveOnce(api, frames, at, true);
+            if (!this.alive(gen)) return 'error';
+            if (r.kind === 'ok') {
+                this.commit(r.text, at, step, gen);
+                this.failStreak = 0;
+                return 'ok';
+            }
+            if (r.kind === 'sensitive') {
+                if (!this.visualOff) {
+                    this.visualOff = true;
+                    this.onBlocked?.('这一部的画面被内容审核挡得死死的，只能先当没看见');
+                    this.onRunState?.('blocked');
+                }
+                return 'sensitive';
+            }
+            if (r.timeout || attempt === RETRY_DELAYS.length) {
+                this.noteFailure(gen, r.message);
+                return 'error';
+            }
+            await sleep(RETRY_DELAYS[attempt]);
         }
-        // 网络错、超时，不值得为它把整部片子判死
-        if (r.kind === 'error') return 'error';
-
-        // 两条通道都嫌整帧敏感。审核是确定性的，不是偶发，所以第一次就停
-        // —— 不然一整部片子会被拒上千次。
-        if (!this.visualOff) {
-            this.visualOff = true;
-            this.onBlocked?.('这一部的画面被内容审核挡得死死的，只能先当没看见');
-        }
-        return 'sensitive';
+        return 'error';
     }
 
     private async describeTiles(
@@ -802,20 +937,32 @@ export class VisualTimeline {
         step: number,
         gen: number,
     ): Promise<'ok' | 'sensitive' | 'error'> {
-        if (this.visualOff) return 'error';
+        if (this.visualOff || !this.alive(gen)) return 'error';
 
-        const r = await this.resolveTiles(api, pack, stamps[0], stamps.length);
-        if (r.kind === 'ok') {
-            this.commitTiles(r.text, stamps, step, gen);
-            return 'ok';
+        for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {
+            if (this.visualOff || !this.alive(gen)) return 'error';
+            const r = await this.resolveTiles(api, pack, stamps[0], stamps.length);
+            if (!this.alive(gen)) return 'error';
+            if (r.kind === 'ok') {
+                this.commitTiles(r.text, stamps, step, gen);
+                this.failStreak = 0;
+                return 'ok';
+            }
+            if (r.kind === 'sensitive') {
+                if (!this.visualOff) {
+                    this.visualOff = true;
+                    this.onBlocked?.('这一部的画面被内容审核挡得死死的，只能先当没看见');
+                    this.onRunState?.('blocked');
+                }
+                return 'sensitive';
+            }
+            if (r.timeout || attempt === RETRY_DELAYS.length) {
+                this.noteFailure(gen, r.message);
+                return 'error';
+            }
+            await sleep(RETRY_DELAYS[attempt]);
         }
-        if (r.kind === 'error') return 'error';
-
-        if (!this.visualOff) {
-            this.visualOff = true;
-            this.onBlocked?.('这一部的画面被内容审核挡得死死的，只能先当没看见');
-        }
-        return 'sensitive';
+        return 'error';
     }
 
     /**
@@ -831,7 +978,7 @@ export class VisualTimeline {
         api: VisualApi,
         attempt: (target: VisualApi, bandOnly: boolean) => Promise<AskResult>,
         canBand: boolean,
-    ): Promise<{ kind: 'ok'; text: string } | { kind: 'sensitive' | 'error' }> {
+    ): Promise<{ kind: 'ok'; text: string } | { kind: 'sensitive' } | { kind: 'error'; message?: string; timeout?: boolean }> {
         // 已经被审核挡过的，直接走备用，不再先失败一次
         const first = this.useFallback && api.fallback ? api.fallback : api;
         const queue: VisualApi[] = [first];
@@ -843,8 +990,7 @@ export class VisualTimeline {
             if (r.ok) return { kind: 'ok', text: r.text };
             // 网络错误、超时不值得换通道重试，留给下一次
             if (!r.sensitive) {
-                if (r.message) this.onError?.(r.message);
-                return { kind: 'error' };
+                return { kind: 'error', message: r.message, timeout: r.timeout };
             }
             // 主通道被内容审核挡住：以后固定走备用
             if (i === 0 && target === api && api.fallback) {
@@ -861,8 +1007,7 @@ export class VisualTimeline {
             const target = this.useFallback && api.fallback ? api.fallback : api;
             const r = await attempt(target, true);
             if (r.ok) return { kind: 'ok', text: r.text };
-            if (!r.sensitive && r.message) this.onError?.(r.message);
-            return r.sensitive ? { kind: 'sensitive' } : { kind: 'error' };
+            return r.sensitive ? { kind: 'sensitive' } : { kind: 'error', message: r.message, timeout: r.timeout };
         }
         return { kind: 'sensitive' };
     }
@@ -911,6 +1056,10 @@ export class VisualTimeline {
             if (!frames) return null;
             // 定格帧不参与整片熔断：这是用户主动问的这一刻，值得单独再试一次
             const r = await this.resolveOnce(api, frames, at, true);
+            if (r.kind === 'error') {
+                if (r.message) this.onError?.(r.message);
+                return null;
+            }
             if (r.kind !== 'ok') return null;
             const shot = parseShot(r.text);
             const out: PausedShot = { at, desc: shot.desc, sub: shot.sub };
@@ -1073,13 +1222,25 @@ export class VisualTimeline {
     private commit(text: string, at: number, step: number, gen: number) {
         if (gen !== this.gen) return;
         const shot = parseShot(text);
+        const textOut = (shot.desc || shot.sub).slice(0, 60);
+        const sub = shot.sub ? shot.sub.slice(0, 80) : '';
+        const near = this.lines.find(l => Math.abs(l.start - at) < 0.1);
+        if (near) {
+            if (near.text || !textOut) return;
+            near.text = textOut;
+            if (sub) near.sub = sub;
+            near.end = Math.max(near.end, at + step);
+            this.lines.sort((a, b) => a.start - b.start);
+            this.onLine?.(near);
+            return;
+        }
         const line: TimelineLine = {
             start: at,
             end: at + step,
             // 画面描述读不出来时，拿字幕顶上，至少别留一条空行
-            text: (shot.desc || shot.sub).slice(0, 60),
+            text: textOut,
         };
-        if (shot.sub) line.sub = shot.sub.slice(0, 80);
+        if (sub) line.sub = sub;
         this.lines.push(line);
         this.lines.sort((a, b) => a.start - b.start);
         this.onLine?.(line);
@@ -1100,7 +1261,15 @@ export class VisualTimeline {
             const at = stamps[i];
             const text = (shot.desc || shot.sub).slice(0, 60);
             if (!text) return;
-            if (this.lines.some(l => Math.abs(l.start - at) < 0.1)) return;
+            const near = this.lines.find(l => Math.abs(l.start - at) < 0.1);
+            if (near) {
+                if (near.text) return;
+                near.text = text;
+                if (shot.sub) near.sub = shot.sub.slice(0, 80);
+                near.end = Math.max(near.end, at + step);
+                changed = true;
+                return;
+            }
             const line: TimelineLine = { start: at, end: at + step, text };
             if (shot.sub) line.sub = shot.sub.slice(0, 80);
             this.lines.push(line);
@@ -1238,7 +1407,7 @@ export class VisualTimeline {
             return { ok: true, text };
         } catch (e: any) {
             // 退出观影室时主动掐掉的，不算失败
-            if (timedOut) return { ok: false, sensitive: false, message: '这一帧看得太久，先跳过' };
+            if (timedOut) return { ok: false, sensitive: false, timeout: true, message: '这一帧看得太久，先跳过' };
             if (e?.name === 'AbortError') return { ok: false, sensitive: false, message: '' };
             return { ok: false, sensitive: false, message: e?.message ? String(e.message) : '这一帧没看成' };
         } finally {
