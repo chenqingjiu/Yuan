@@ -6,6 +6,7 @@ import { readFloatingSettingsUsage } from './floatingSettings';
 import { readSARClubState, sarRoomView } from './vrWorld/sarClub';
 import { ANNIVERSARY_SEEN_KEY } from './anniversaryGifts';
 import { readFishingMarketState } from './vrWorld/fishingMarket';
+import { hiddenFeatures, supportsHairBase } from './desktopPet/faceVisibility';
 /**
  * 使用统计 · 会话级快照的收集层。
  *
@@ -282,6 +283,7 @@ export function collectCharSettings(
     const fields: Record<string, string> = {
         // ── 开关：默认关的，问有没有人开过 ──
         '3D家园角色数': bucketFewCount(characters.filter(x => x.home3D?.rooms?.length).length),
+        桌宠隐藏五官: anyOn(x => hiddenFeatures(x.chibiStudio?.vectorPet?.project).length > 0),
         记忆宫殿: anyOn(x => x.memoryPalaceEnabled),
         表情看图: anyOn(x => x.stickerVision),
         聊天显示备注: anyOn(x => x.chatShowRemark === true),
@@ -353,6 +355,22 @@ export function collectCharSettings(
             characters.filter(x => x.companionAvatar?.source && x.companionAvatar.source !== 'model').length,
         ),
     };
+    const eyesOverHair: boolean[] = [];
+    const rearHairLight: boolean[] = [];
+    const hairBase: boolean[] = [];
+    for (const ch of characters) {
+        const project = ch.chibiStudio?.vectorPet?.project;
+        if (!project || typeof project !== 'object' || Array.isArray(project)) continue;
+        if (typeof project.version === 'number' && project.version < 18) continue;
+        if (typeof project.eyesOverHair === 'boolean') eyesOverHair.push(project.eyesOverHair);
+        if (typeof project.rearHairLight === 'boolean') rearHairLight.push(project.rearHairLight);
+        if (typeof project.hairBase === 'boolean' && supportsHairBase(project)) hairBase.push(project.hairBase);
+    }
+    if (eyesOverHair.length || rearHairLight.length || hairBase.length) {
+        const status = (values: boolean[]) => values.length ? anyCharToggle(values, true) : '未设置';
+        const base = hairBase.length ? `·头皮${status(hairBase)}` : '';
+        fields.桌宠发型设置 = `透眼${status(eyesOverHair)}·后发浅色${status(rearHairLight)}${base}`;
+    }
     const thinking = getThinkingChainSettings(c, user);
     if (thinking.customPrompt?.trim()) fields.心象提示词 = '自定义';
     if (thinking.scope === 'character') fields.心象提示词范围 = '仅当前角色';
@@ -706,5 +724,6 @@ export async function collectFeatureFlagsAsync(
             .then(module => module.CollaborationStore.getUsageCounts())
             .catch(() => ({ sessions: 0, messages: 0, assets: 0 })),
     ]);
-    return collectFeatureFlags({ ...src, vrIndependentApi, amsg2Global, collaborationUsage });
+    const pet = await import('./desktopPet/snapshot').then(m => m.petSnapshot()).catch(() => null);
+    return { ...collectFeatureFlags({ ...src, vrIndependentApi, amsg2Global, collaborationUsage }), ...pet };
 }
