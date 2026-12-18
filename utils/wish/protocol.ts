@@ -90,7 +90,8 @@ export function parseWakeAction(raw: string): WakeAction | null {
     }
 
     if (['work', 'studio', 'wish_work', 'make', 'create'].includes(kind)) {
-        const code = String(data.code || '').trim();
+        const rawCode = String(data.code || '');
+        const code = rawCode.replace(/\\u003c/gi, '<').replace(/\\u003e/gi, '>').trim();
         if (!code) return null;
         return {
             action: 'work',

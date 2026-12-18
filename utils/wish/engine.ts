@@ -78,6 +78,7 @@ export function buildWakePrompt(input: {
 - read：从【还没看过的新内容】里挑 1~2 篇读，写下你自己的感想（一两句，像写给自己，不必复述原文）；想给${user.name}看的标 share=true，一次活动最多分享 ${WISH_SHARE_MAX_PER_WAKE} 篇。
 - essay：写点东西放进你的「随笔」，标题自定，内容不限，用什么语言、暗号、自创文字都可以。
 - work：做一个单文件小作品放进「愿造所」。kind 用 html（小游戏/交互页/粒子画）、svg（图形动画）或 js（Canvas/WebGL 动画）；必须纯离线，不引用 CDN、外链图片、字体，不联网；不能写同步死循环；代码不超过 64KB，尽量短小精悍（最好控制在 5000 字以内）；只输出代码本体。想改旧作品就带上 targetId，会覆盖旧的那件（只留最新版）。
+  注意：code 里所有 "<" 必须写成 \\u003c、所有 ">" 必须写成 \\u003e（JSON 的转义写法，解析后就是正常的尖括号）；直接写尖括号会被通道过滤掉，作品就打不开了。
 - work_cleanup：删掉愿造所里不想留的旧作品（给 ids）。
 - xhs：去刷小红书（用你平时的自由活动方式；这一步做完，这次活动就结束）。
 - rest：什么也不做，这次到此为止。
@@ -284,7 +285,10 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
         } else if (action.action === 'work') {
             const kind = normalizeWorkKind(action.kind, action.code);
             const bytes = utf8Bytes(action.code);
-            if (bytes > WISH_WORK_MAX_BYTES) {
+            if ((kind === 'html' || kind === 'svg') && !action.code.includes('<')) {
+                actions.push('作品没存上（标签被过滤）');
+                resultText = '保存失败：你交上来的代码里一个尖括号标签都没有，像是被通道当成 HTML 过滤掉了。请把代码里所有 "<" 写成 \\u003c、所有 ">" 写成 \\u003e（JSON 转义写法）后重新输出这件作品，别省略任何标签。';
+            } else if (bytes > WISH_WORK_MAX_BYTES) {
                 resultText = `代码有 ${formatBytes(bytes)}，超过 64KB 上限，没有保存。把代码精简到 64KB 以内再试。`;
             } else {
                 const target = action.targetId ? works.find(w => w.id === action.targetId) : undefined;
