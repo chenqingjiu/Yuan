@@ -35,6 +35,8 @@ export enum AppID {
   WatchRoom = 'watch_room', // 观影室 — 和角色同步看本地影片/录屏，右侧小窗聊天，声音转文字后角色知道在演什么
   DesktopPet = 'desktop_pet', // 随行桌宠 — 桌面常驻陪伴与旅行
   SpaceManager = 'space_manager', // 空间管家 — 存储与图片清理
+  WishNews = 'wish_news', // 愿闻 — 角色自动读过的 RSS 阅读记录
+  WishStudio = 'wish_studio', // 愿造所 — 角色做的小网页作品
 }
 
 export interface SystemLogContext {
@@ -3260,7 +3262,7 @@ export interface GameSession {
     lastPlayedAt: number;
 }
 
-export type MessageType = 'contract_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'video' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'fanwai_card' | 'location_card' | 'game_replay' | 'letter_card' | 'letter_reply_card';
+export type MessageType = 'contract_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'video' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'fanwai_card' | 'location_card' | 'game_replay' | 'letter_card' | 'letter_reply_card' | 'rss_share';
 
 export interface Message {
     id: number;
@@ -3350,6 +3352,10 @@ export interface FullBackupData {
     /** 单用户媒体补图。旧版把 userProfile 当完整档案覆盖，因此单独存放。 */
     userProfileMedia?: import('./utils/userProfileMedia').UserProfileMedia;
     diaries?: DiaryEntry[];
+    rssArticles?: import('./utils/wish/types').RssArticleRecord[];
+    rssSeen?: import('./utils/wish/types').RssSeenRecord[];
+    essays?: import('./utils/wish/types').EssayRecord[];
+    wishWorks?: import('./utils/wish/types').WishWorkRecord[];
     tasks?: Task[];
     anniversaries?: Anniversary[];
     roomTodos?: RoomTodo[]; 

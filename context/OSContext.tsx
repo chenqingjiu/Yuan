@@ -69,7 +69,10 @@ import { invalidateVectorCompactScan } from '../utils/memoryPalace/db';
 import { createBackupArchive, releaseBackupBlob } from '../utils/backupArchive';
 import { streamBackupArrayStore, streamBackupVectors } from '../utils/backupStoreStreaming';
 import { VRScheduler, type VRSessionOutcome } from '../utils/vrWorld/scheduler';
-import { runVRSession } from '../utils/vrWorld/runSession';
+import { isAnyVRSessionRunning, runVRSession } from '../utils/vrWorld/runSession';
+import { WishScheduler } from '../utils/wish/scheduler';
+import { runWishWake } from '../utils/wish/engine';
+import { loadWishConfig } from '../utils/wish/config';
 import { allowsAutomaticVR } from '../utils/vrWorld/participation';
 import { logVRApiCall } from '../utils/vrWorld/vrApi';
 import { VR_DEFAULT_INTERVAL_MIN } from '../utils/vrWorld/constants';
@@ -2807,9 +2810,40 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               .map(c => ({ charId: c.id, intervalMinutes: c.vrState?.intervalMinutes || VR_DEFAULT_INTERVAL_MIN }))
       );
 
+      const runWish = async (manual: boolean) => {
+          const cfg = loadWishConfig();
+          const fallbackId = activeCharacterId || charactersRef.current[0]?.id || '';
+          const char = charactersRef.current.find(c => c.id === (cfg.charId || fallbackId));
+          if (!char) return { ok: false, error: '还没选好角色' };
+          if (!userProfileRef.current) return { ok: false, error: '还没准备好用户资料' };
+          let result: { ok: boolean; error?: string; summary?: string } = { ok: false, error: '没有开始' };
+          try {
+              const res = await runWishWake({
+                  char,
+                  user: userProfileRef.current,
+                  apiConfig: apiConfigRef.current,
+                  realtimeConfig: realtimeConfigRef.current,
+                  budget: cfg.budget,
+              });
+              result = { ok: res.ok, error: res.error, summary: res.summary };
+          } catch (e: any) {
+              result = { ok: false, error: e?.message ? String(e.message) : '自动活动出错' };
+          }
+          if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('wish-updated', { detail: { charId: char.id } }));
+          }
+          if (!result.ok && !manual) {
+              addToast(`${char.name} 这一轮自动活动没跑成：${result.error || '未知原因'}`, 'error');
+          }
+          return result;
+      };
+      WishScheduler.setBusyProbe(() => isAnyVRSessionRunning());
+      WishScheduler.onTrigger((manual) => runWish(manual));
+
       return () => {
           // Cleanup: detach scheduler listeners when OSContext unmounts (unlikely but safe)
           VRScheduler.onTrigger(() => {});
+          WishScheduler.onTrigger(null);
       };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDataLoaded]);
@@ -4435,7 +4469,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               'vr_scripts', 'vr_plays', 'vr_presets',
               // 生活记录（生活记录独立 App：饮食/饮水/睡眠/生理期/药盒/锻炼/跟练动作本 + 设置；记账走 bank_transactions）
               // 导入端 importFullData 已支持恢复，这里必须同步登记，否则备份不含生活记录。
-              'life_records', 'med_plans', 'life_record_settings', 'workout_routines'
+              'life_records', 'med_plans', 'life_record_settings', 'workout_routines',
+              'wish_rss_articles', 'wish_rss_seen', 'wish_essays', 'wish_works'
           ];
 
           if (mode === 'full') {
@@ -4777,6 +4812,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               emoji_categories: 'emojiCategories',
               gallery: 'galleryImages',
               diaries: 'diaries',
+              wish_rss_articles: 'rssArticles',
+              wish_rss_seen: 'rssSeen',
+              wish_essays: 'essays',
+              wish_works: 'wishWorks',
               tasks: 'tasks',
               anniversaries: 'anniversaries',
               room_todos: 'roomTodos',

@@ -1441,6 +1441,10 @@ ${xhsEnabled ? `${[notionEnabled, feishuEnabled, notionNotesEnabled].filter(Bool
                 else if (m.type === 'contract_card' || (m.type as string) === 'xhs_card' || (m.type as string) === 'webpage_card') {
                     content = `${timeStr} ${normalizeMessageContent(m, char?.name || '你', userProfile?.name || '用户')}`;
                 }
+                else if ((m.type as string) === 'rss_share') {
+                    const rs: any = m.metadata?.rssShare || {};
+                    content = `${timeStr}（你把愿闻里读到的一篇文章分享给了${userProfile?.name || '用户'}）\n来源：${rs.feed || ''}\n标题：${rs.title || ''}\n你的感想：${rs.thought || '（没写）'}`;
+                }
                 else if ((m.type as string) === 'vr_card') {
                     // vr_card：你自己进入 VR 社交游戏《彼方》时留下的动态。
                     // 启用了彼方的角色已在系统提示里常驻"《彼方》是什么"的设定，这里就不再逐卡重复，

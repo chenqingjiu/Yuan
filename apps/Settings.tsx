@@ -94,6 +94,7 @@ import SullySupportEntry, { SupportIcon } from '../components/settings/SullySupp
 import ApiCallLogModal from '../components/settings/ApiCallLogModal';
 import StorageUsagePanel from '../components/settings/StorageUsagePanel';
 import AppLockSettingsSection from '../components/settings/AppLockSettingsSection';
+import WishWakePanel from '../components/wish/WishWakePanel';
 import WebCacheControl from '../components/settings/WebCacheControl';
 import McpConnectionConsole from '../components/settings/McpConnectionConsole';
 import { DB } from '../utils/db';
@@ -3780,6 +3781,17 @@ const Settings: React.FC = () => {
                 </p>
             </section>
         )}
+
+        <SettingsSection
+            title="自动唤醒"
+            icon={
+                <div className="p-2 bg-slate-100/60 rounded-xl text-slate-500">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4"><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" /></svg>
+                </div>
+            }
+        >
+            <WishWakePanel />
+        </SettingsSection>
 
         <SettingsSection
             title="应用锁"

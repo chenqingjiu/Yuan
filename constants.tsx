@@ -33,6 +33,8 @@ import {
   Feather,
   FilmSlate,
   PawPrint,
+  RssSimple,
+  CodeBlock,
 } from '@phosphor-icons/react';
 import SpaceManagerIcon from './components/os/SpaceManagerIcon';
 
@@ -71,6 +73,8 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   GameHub: ({ className }) => <GameController className={className} weight="regular" />,
   DesktopPet: ({ className }) => <PawPrint className={className} weight="regular" />,
   SpaceManager: SpaceManagerIcon,
+  WishNews: ({ className }) => <RssSimple className={className} weight="regular" />,
+  WishStudio: ({ className }) => <CodeBlock className={className} weight="regular" />,
 };
 
 export const INSTALLED_APPS: AppConfig[] = [
@@ -85,7 +89,7 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.User, name: '档案', icon: 'User', color: 'blue' },
   { id: AppID.LifeRecord, name: '生活记录', icon: 'LifeRecord', color: 'emerald' },
   { id: AppID.Bank, name: '存钱罐', icon: 'Bank', color: 'lime' }, // Hidden
-  { id: AppID.Journal, name: '交换日记', icon: 'Journal', color: 'amber' },
+  { id: AppID.Journal, name: '随笔', icon: 'Journal', color: 'amber' },
   { id: AppID.Social, name: 'Spark', icon: 'Social', color: 'red' },
   { id: AppID.Game, name: 'TRPG', icon: 'Game', color: 'orange' },
   { id: AppID.GameHub, name: '游戏大厅', icon: 'GameHub', color: 'emerald' },
@@ -96,6 +100,8 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.Schedule, name: '时光契约', icon: 'Schedule', color: 'cyan' },
   { id: AppID.Worldbook, name: '世界书', icon: 'Worldbook', color: 'indigo' },
   { id: AppID.HotNews, name: '热点', icon: 'HotNews', color: 'red' },
+  { id: AppID.WishNews, name: '愿闻', icon: 'WishNews', color: 'orange' },
+  { id: AppID.WishStudio, name: '愿造所', icon: 'WishStudio', color: 'violet' },
   { id: AppID.FAQ, name: '使用帮助', icon: 'FAQ', color: 'indigo' },
   { id: AppID.Gallery, name: '相册', icon: 'Gallery', color: 'orange' },
   // iOS 包不带小红书，两个 App 不进桌面（docs/ios-package.md）；openApp 里另有一道闸。

@@ -29,6 +29,7 @@ const tableFields: Partial<Record<keyof FullBackupData, string>> = {
     anticipations: 'anticipations', eventBoxes: 'event_boxes', roomPlates: 'room_plates', digestReports: 'digest_reports', memoryBatches: 'memory_batches',
     dailySchedules: 'daily_schedule',
     lifeRecords: 'life_records', medPlans: 'med_plans', lifeRecordSettings: 'life_record_settings', workoutRoutines: 'workout_routines', hotNewsSnapshots: 'hotnews_snapshots',
+    rssArticles: 'wish_rss_articles', rssSeen: 'wish_rss_seen', essays: 'wish_essays', wishWorks: 'wish_works',
     vrNovels: 'vr_novels', vrAnnotations: 'vr_annotations', customCreatorParts: 'cc_custom_parts', vrScripts: 'vr_scripts',
     vrStagedPlays: 'vr_plays', vrPresets: 'vr_presets', vrLetters: 'vr_letters', vrSettings: 'vr_settings',
     pixelHomeAssets: 'pixel_home_assets', pixelHomeLayouts: 'pixel_home_layouts',

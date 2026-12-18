@@ -113,6 +113,10 @@ export interface VRSessionResult {
 const genId = (p: string) => `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 const running = new Set<string>();
 
+export function isAnyVRSessionRunning(): boolean {
+    return running.size > 0;
+}
+
 /**
  * 自动登入的最小间隔闸 —— 一个角色两次真实的模型调用之间，至少要隔够设定间隔的一半。
  *

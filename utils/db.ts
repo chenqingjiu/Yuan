@@ -4,6 +4,8 @@ import { putMessageVoice, readMessageVoice, deleteMessageVoice, type TtsAudioSou
 import { spaceDatabaseName, SESSION_SPACE_ID, DEFAULT_SPACE_ID, createSpaceStorage, rawSpaceStorage, listUserSpaces, assertUserSpaceAvailable } from './userSpaces';
 import { clearEmojiOriginals } from './emojiOriginals';
 import type { WatchRecord } from './watchRoom/types';
+import type { EssayRecord, RssArticleRecord, RssSeenRecord, WishWorkRecord } from './wish/types';
+import { rssArticleExpired, rssSeenExpired } from './wish/types';
 import { openBackupReadSnapshot } from './backupReadSnapshot';
 import { openLegacyMessageRows, prepareMessageBatches, restoreMessageMedia } from './backupMessageRows';
 import { restoreBackupTablePages } from './backupTableRestore';
@@ -90,7 +92,7 @@ const DB_NAME = spaceDatabaseName('AetherOS_Data');
 // v76：只索引用户明确排入角色日程的记录。未关联和待确认的记录没有索引项。
 // v78：生活记录独立 App 新增 workout_routines（跟练动作本）。
 // v79：观影室新增 watch_records —— 片名/进度/画面与台词时间轴（只存文本，不存视频）。
-const DB_VERSION = 79;
+const DB_VERSION = 80;
 
 // —— 番外收藏 localStorage 镜像（模块级函数，避免依赖 DB 对象上的 this）——
 const FANWAI_MIRROR_KEY = 'os_fanwai_stories_v1';
@@ -183,6 +185,10 @@ const STORE_LIFE_RECORDS = 'life_records';        // 生活记录：饮食/饮�
 const STORE_MED_PLANS = 'med_plans';              // 药盒计划（每天几点吃什么药）
 const STORE_LIFE_SETTINGS = 'life_record_settings'; // 生活记录设置单例（id='main'：周期长度/关注营养指标等）
 const STORE_WORKOUT_ROUTINES = 'workout_routines'; // 跟练动作本（视频抽帧/AI 拆解的动作清单与时长）
+const STORE_WISH_RSS_ARTICLES = 'wish_rss_articles';
+const STORE_WISH_RSS_SEEN = 'wish_rss_seen';
+const STORE_WISH_ESSAYS = 'wish_essays';
+const STORE_WISH_WORKS = 'wish_works';
 
 // API 调用记录：保留近 5 天，超期丢弃；再加一个硬上限防止异常情况撑爆
 const API_CALL_LOG_MAX_AGE_MS = 5 * 24 * 60 * 60 * 1000;
@@ -554,6 +560,10 @@ function makeSpaceOpener(DB_NAME: string) {
       createStore(STORE_MED_PLANS, { keyPath: 'id' });
       createStore(STORE_LIFE_SETTINGS, { keyPath: 'id' });
       createStore(STORE_WORKOUT_ROUTINES, { keyPath: 'id' });
+      createStore(STORE_WISH_RSS_ARTICLES, { keyPath: 'id' });
+      createStore(STORE_WISH_RSS_SEEN, { keyPath: 'id' });
+      createStore(STORE_WISH_ESSAYS, { keyPath: 'id' });
+      createStore(STORE_WISH_WORKS, { keyPath: 'id' });
 
       createStore(STORE_HOTNEWS, { keyPath: 'id' });
 
@@ -2573,6 +2583,137 @@ export const DB = {
       transaction.objectStore(STORE_DIARIES).delete(id);
   },
 
+  getRssArticles: async (charId: string): Promise<RssArticleRecord[]> => {
+      const db = await openDB();
+      return new Promise((resolve) => {
+          const req = db.transaction(STORE_WISH_RSS_ARTICLES, 'readonly').objectStore(STORE_WISH_RSS_ARTICLES).getAll();
+          req.onsuccess = () => resolve(((req.result || []) as RssArticleRecord[])
+              .filter(r => r.charId === charId)
+              .sort((a, b) => b.readAt - a.readAt));
+          req.onerror = () => resolve([]);
+      });
+  },
+
+  saveRssArticles: async (records: RssArticleRecord[]): Promise<void> => {
+      if (!records.length) return;
+      const db = await openDB();
+      await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_WISH_RSS_ARTICLES, 'readwrite');
+          const store = tx.objectStore(STORE_WISH_RSS_ARTICLES);
+          for (const r of records) store.put(r);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+      });
+  },
+
+  getRssSeenIds: async (charId: string): Promise<string[]> => {
+      const db = await openDB();
+      return new Promise((resolve) => {
+          const req = db.transaction(STORE_WISH_RSS_SEEN, 'readonly').objectStore(STORE_WISH_RSS_SEEN).getAll();
+          req.onsuccess = () => resolve(((req.result || []) as RssSeenRecord[])
+              .filter(r => r.charId === charId)
+              .map(r => r.id));
+          req.onerror = () => resolve([]);
+      });
+  },
+
+  markRssSeen: async (charId: string, candidateIds: string[], at = Date.now()): Promise<void> => {
+      if (!candidateIds.length) return;
+      const db = await openDB();
+      await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_WISH_RSS_SEEN, 'readwrite');
+          const store = tx.objectStore(STORE_WISH_RSS_SEEN);
+          for (const itemId of candidateIds) {
+              store.put({ id: `${charId}:${itemId}`, charId, at } as RssSeenRecord);
+          }
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+      });
+  },
+
+  pruneWishData: async (now = Date.now()): Promise<void> => {
+      const db = await openDB();
+      const prune = (storeName: string, expired: (row: any) => boolean) => new Promise<void>((resolve) => {
+          const tx = db.transaction(storeName, 'readwrite');
+          const store = tx.objectStore(storeName);
+          const req = store.getAll();
+          req.onsuccess = () => {
+              for (const row of (req.result || []) as any[]) {
+                  if (expired(row)) store.delete(row.id);
+              }
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+          tx.onabort = () => resolve();
+      });
+      await Promise.all([
+          prune(STORE_WISH_RSS_ARTICLES, row => rssArticleExpired(Number(row.readAt) || 0, now)),
+          prune(STORE_WISH_RSS_SEEN, row => rssSeenExpired(Number(row.at) || 0, now)),
+      ]);
+  },
+
+  getEssays: async (charId?: string): Promise<EssayRecord[]> => {
+      const db = await openDB();
+      return new Promise((resolve) => {
+          const req = db.transaction(STORE_WISH_ESSAYS, 'readonly').objectStore(STORE_WISH_ESSAYS).getAll();
+          req.onsuccess = () => resolve(((req.result || []) as EssayRecord[])
+              .filter(r => !charId || r.charId === charId)
+              .sort((a, b) => b.updatedAt - a.updatedAt));
+          req.onerror = () => resolve([]);
+      });
+  },
+
+  saveEssay: async (essay: EssayRecord): Promise<void> => {
+      const db = await openDB();
+      await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_WISH_ESSAYS, 'readwrite');
+          tx.objectStore(STORE_WISH_ESSAYS).put(essay);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+      });
+  },
+
+  deleteEssay: async (id: string): Promise<void> => {
+      const db = await openDB();
+      await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_WISH_ESSAYS, 'readwrite');
+          tx.objectStore(STORE_WISH_ESSAYS).delete(id);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+      });
+  },
+
+  getWishWorks: async (charId?: string): Promise<WishWorkRecord[]> => {
+      const db = await openDB();
+      return new Promise((resolve) => {
+          const req = db.transaction(STORE_WISH_WORKS, 'readonly').objectStore(STORE_WISH_WORKS).getAll();
+          req.onsuccess = () => resolve(((req.result || []) as WishWorkRecord[])
+              .filter(r => !charId || r.charId === charId)
+              .sort((a, b) => b.updatedAt - a.updatedAt));
+          req.onerror = () => resolve([]);
+      });
+  },
+
+  saveWishWork: async (work: WishWorkRecord): Promise<void> => {
+      const db = await openDB();
+      await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_WISH_WORKS, 'readwrite');
+          tx.objectStore(STORE_WISH_WORKS).put(work);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+      });
+  },
+
+  deleteWishWork: async (id: string): Promise<void> => {
+      const db = await openDB();
+      await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_WISH_WORKS, 'readwrite');
+          tx.objectStore(STORE_WISH_WORKS).delete(id);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+      });
+  },
+
   // —— 观影室 ——
   getWatchRecords: async (): Promise<WatchRecord[]> => {
       const db = await openDB();
@@ -3998,7 +4139,7 @@ export const DB = {
           });
       };
 
-      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, games, worldbooks, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, scheduledMessages, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, lifeRecords, medPlans, lifeRecordSettings, workoutRoutines] = await Promise.all([
+      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, games, worldbooks, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, scheduledMessages, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, lifeRecords, medPlans, lifeRecordSettings, workoutRoutines, wishRssArticles, wishRssSeen, wishEssays, wishWorks] = await Promise.all([
           getAllFromStore(STORE_CHARACTERS),
           getAllFromStore(STORE_CHAR_GROUPS),
           getAllFromStore(STORE_MESSAGES),
@@ -4040,6 +4181,10 @@ export const DB = {
           getAllFromStore(STORE_MED_PLANS),
           getAllFromStore(STORE_LIFE_SETTINGS),
           getAllFromStore(STORE_WORKOUT_ROUTINES),
+          getAllFromStore(STORE_WISH_RSS_ARTICLES),
+          getAllFromStore(STORE_WISH_RSS_SEEN),
+          getAllFromStore(STORE_WISH_ESSAYS),
+          getAllFromStore(STORE_WISH_WORKS),
       ]);
 
       // Personal backups retain the whole profile, including Chibi/3D slots.
@@ -4064,6 +4209,10 @@ export const DB = {
           medPlans,
           lifeRecordSettings,
           workoutRoutines,
+          rssArticles: wishRssArticles,
+          rssSeen: wishRssSeen,
+          essays: wishEssays,
+          wishWorks,
           hotNewsSnapshots,
           vrNovels,
           vrAnnotations,
@@ -4128,6 +4277,7 @@ export const DB = {
           STORE_HOTNEWS,
           STORE_VR_NOVELS, STORE_VR_ANNOTATIONS, STORE_CC_PARTS, STORE_VR_MUSIC, STORE_VR_GUESTBOOK, STORE_VR_SCRIPTS, STORE_VR_PLAYS, STORE_VR_PRESETS, STORE_VR_LETTERS, STORE_VR_SETTINGS,
           STORE_FANWAI_STORIES, STORE_COLLECTED_LETTERS,
+          STORE_WISH_RSS_ARTICLES, STORE_WISH_RSS_SEEN, STORE_WISH_ESSAYS, STORE_WISH_WORKS,
           'memory_nodes', 'memory_vectors', 'memory_links', 'topic_boxes', 'anticipations', 'event_boxes',
           'room_plates', 'digest_reports',
           'memory_batches', 'pixel_home_assets', 'pixel_home_layouts'
@@ -4543,6 +4693,22 @@ export const DB = {
           await clearAndAdd(STORE_DIARIES, data.diaries, '日记', true);
           data.diaries = undefined as any;
       }, data.diaries?.length || 0);
+      await runSection('愿闻阅读', data.rssArticles !== undefined, async () => {
+          await clearAndAdd(STORE_WISH_RSS_ARTICLES, data.rssArticles, '愿闻阅读', false);
+          data.rssArticles = undefined as any;
+      }, data.rssArticles?.length || 0);
+      await runSection('已读清单', data.rssSeen !== undefined, async () => {
+          await clearAndAdd(STORE_WISH_RSS_SEEN, data.rssSeen, '已读清单', false);
+          data.rssSeen = undefined as any;
+      }, data.rssSeen?.length || 0);
+      await runSection('随笔', data.essays !== undefined, async () => {
+          await clearAndAdd(STORE_WISH_ESSAYS, data.essays, '随笔', true);
+          data.essays = undefined as any;
+      }, data.essays?.length || 0);
+      await runSection('愿造所作品', data.wishWorks !== undefined, async () => {
+          await clearAndAdd(STORE_WISH_WORKS, data.wishWorks, '愿造所作品', true);
+          data.wishWorks = undefined as any;
+      }, data.wishWorks?.length || 0);
       await runSection('任务', data.tasks !== undefined, async () => {
           await clearAndAdd(STORE_TASKS, data.tasks, '任务', false);
           data.tasks = undefined as any;

@@ -3046,6 +3046,14 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         return () => window.removeEventListener('pet-stickers-received', refresh);
     }, [activeApp, activeCharacterId, homePhone, activeCategory, characters, userProfile, groups, realtimeConfig, reloadMessages, addToast]);
 
+    useEffect(() => {
+        const onShared = () => {
+            if (activeApp === AppID.Chat) void reloadMessages(visibleCountRef.current);
+        };
+        window.addEventListener('wish-shared', onShared);
+        return () => window.removeEventListener('wish-shared', onShared);
+    }, [activeApp, reloadMessages]);
+
     const handleAddCategory = async () => {
         if (!newCategoryName.trim()) {
              addToast('请输入分类名称', 'error');

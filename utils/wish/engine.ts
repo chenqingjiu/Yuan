@@ -1,0 +1,359 @@
+import type { APIConfig, CharacterProfile, RealtimeConfig, UserProfile } from '../../types';
+import { ContextBuilder } from '../context';
+import { resolveDialogueApi } from '../characterApi';
+import { DB } from '../db';
+import { XhsFreeRoamEngine } from '../xhsFreeRoam';
+import { clampWishBudget } from './config';
+import { fetchAllFeedCandidates, pickFreshCandidates, type FeedCandidate } from './rssClient';
+import { formatBytes, normalizeWorkKind, parseWakeAction, utf8Bytes, type WakeAction } from './protocol';
+import {
+    RSS_FEEDS,
+    WISH_SHARE_MAX_PER_WAKE,
+    WISH_WORK_MAX_BYTES,
+    WISH_WORK_MAX_COUNT,
+    WISH_WORK_MAX_TOTAL_BYTES,
+    hashText,
+    type EssayRecord,
+    type RssArticleRecord,
+    type WishWorkRecord,
+} from './types';
+
+export interface WishWakeDeps {
+    char: CharacterProfile;
+    user: UserProfile;
+    apiConfig: APIConfig;
+    realtimeConfig: RealtimeConfig;
+    budget?: number;
+    onStatus?: (status: string) => void;
+}
+
+export interface WishWakeResult {
+    ok: boolean;
+    calls: number;
+    summary: string;
+    error?: string;
+    actions: string[];
+}
+
+function localNowText(d: Date): string {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}（${weekdays[d.getDay()]}）`;
+}
+
+function formatPubTime(ts?: number): string {
+    if (!ts) return '';
+    const d = new Date(ts);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export function buildWakePrompt(input: {
+    user: UserProfile;
+    now: Date;
+    budget: number;
+    candidates: FeedCandidate[];
+    works: WishWorkRecord[];
+    failedFeeds?: string[];
+}): string {
+    const { user, now, budget, candidates, works, failedFeeds = [] } = input;
+    const candidateLines = candidates.length
+        ? candidates.map(c => {
+            const meta = [c.feed, formatPubTime(c.pubAt), c.duration].filter(Boolean).join('｜');
+            const summary = c.summary ? `\n   ${c.summary.slice(0, 120)}` : '';
+            return `[${c.id}] ${meta}｜${c.title}${summary}`;
+        }).join('\n')
+        : `这次没抓到新的内容${failedFeeds.length ? `（${failedFeeds.slice(0, 4).join('、')} 没连上）` : ''}。`;
+
+    const totalBytes = works.reduce((sum, w) => sum + utf8Bytes(w.code), 0);
+    const workLines = works.slice(0, 8).map(w => `[${w.id}]《${w.title || '无题'}》${w.kind} ${formatBytes(utf8Bytes(w.code))}`).join('\n');
+    const workSummary = `共 ${works.length}/${WISH_WORK_MAX_COUNT} 件，已用 ${formatBytes(totalBytes)}/${formatBytes(WISH_WORK_MAX_TOTAL_BYTES)}`
+        + (workLines ? `\n${workLines}` : '');
+
+    return `【自动活动｜没有人在叫你】
+现在是 ${localNowText(now)}。${user.name}这会儿没在跟你说话，你有一段自己的空档，想做点什么、或者什么都不做都行。
+这一轮你最多还有 ${budget} 次动作机会，每做一件事用掉一次；想停下随时可以停。
+
+每步只选一个动作：
+- read：从【还没看过的新内容】里挑 1~2 篇读，写下你自己的感想（一两句，像写给自己，不必复述原文）；想给${user.name}看的标 share=true，一次活动最多分享 ${WISH_SHARE_MAX_PER_WAKE} 篇。
+- essay：写点东西放进你的「随笔」，标题自定，内容不限，用什么语言、暗号、自创文字都可以。
+- work：做一个单文件小作品放进「愿造所」。kind 用 html（小游戏/交互页/粒子画）、svg（图形动画）或 js（Canvas/WebGL 动画）；必须纯离线，不引用 CDN、外链图片、字体，不联网；不能写同步死循环；代码不超过 64KB，尽量短小精悍（最好控制在 5000 字以内）；只输出代码本体。想改旧作品就带上 targetId，会覆盖旧的那件（只留最新版）。
+- work_cleanup：删掉愿造所里不想留的旧作品（给 ids）。
+- xhs：去刷小红书（用你平时的自由活动方式；这一步做完，这次活动就结束）。
+- rest：什么也不做，这次到此为止。
+
+【还没看过的新内容】
+${candidateLines}
+（方括号里的编号就是 id）
+
+【你的愿造所】
+${workSummary}
+
+只输出一个 JSON 对象，不要输出解释、不要用 markdown 代码块。格式示例：
+{"action":"read","articles":[{"id":"site:xxx","thought":"……","share":true}]}
+{"action":"essay","title":"……","content":"……"}
+{"action":"work","title":"……","kind":"html","code":"……","note":"……"}
+{"action":"work_cleanup","ids":["wk_xxx"]}
+{"action":"xhs"}
+{"action":"rest","say":"……"}`;
+}
+
+async function callWakeModel(deps: WishWakeDeps, convo: { role: 'user' | 'assistant'; content: string }[]): Promise<string> {
+    const api = resolveDialogueApi(deps.apiConfig, deps.char as any);
+    const baseUrl = String(api.baseUrl || '').replace(/\/+$/, '');
+    if (!baseUrl || !api.model) throw new Error('还没有配置可用的对话模型');
+    const built = await ContextBuilder.buildCharacterRequest(
+        { char: deps.char as any, user: deps.user, includeDetailedMemories: true, scene: 'apps.freeRoam' } as any,
+        convo as any,
+    );
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${api.apiKey || 'sk-none'}`,
+        },
+        body: JSON.stringify({ model: api.model, messages: built, stream: false, temperature: 0.85 }),
+        __sullyMeta: {
+            appId: 'wish_wake',
+            appName: '自动唤醒',
+            charId: deps.char.id,
+            charName: deps.char.name,
+            purpose: '自动活动',
+        },
+    } as RequestInit);
+    if (!res.ok) throw new Error(`模型返回 ${res.status}`);
+    const data = await res.json();
+    const text = String(data?.choices?.[0]?.message?.content || '').trim();
+    if (!text) throw new Error('模型没有返回内容');
+    return text;
+}
+
+async function sendShareCard(char: CharacterProfile, rec: RssArticleRecord): Promise<void> {
+    await DB.saveMessage({
+        charId: char.id,
+        role: 'assistant',
+        type: 'rss_share',
+        content: `分享了《${rec.title}》`,
+        metadata: {
+            rssShare: {
+                title: rec.title,
+                feed: rec.feed,
+                kind: rec.kind,
+                link: rec.link,
+                summary: rec.summary,
+                thought: rec.thought || '',
+            },
+        },
+    });
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('wish-shared', { detail: { charId: char.id } }));
+    }
+}
+
+export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
+    const { char, user } = deps;
+    const budget = clampWishBudget(deps.budget ?? 4);
+    const wakeAt = Date.now();
+    const status = (s: string) => { try { deps.onStatus?.(s); } catch { /* ignore */ } };
+    const actions: string[] = [];
+    let calls = 0;
+
+    try {
+        await DB.pruneWishData(wakeAt);
+    } catch { /* ignore */ }
+
+    status('翻看今天的新内容…');
+    let candidates: FeedCandidate[] = [];
+    let failedFeeds: string[] = [];
+    try {
+        const [seenIds, fetched] = await Promise.all([
+            DB.getRssSeenIds(char.id).catch(() => [] as string[]),
+            fetchAllFeedCandidates(RSS_FEEDS, 5),
+        ]);
+        failedFeeds = fetched.failed;
+        const seenLocal = new Set(seenIds.map(id => (id.startsWith(`${char.id}:`) ? id.slice(char.id.length + 1) : id)));
+        candidates = pickFreshCandidates(fetched.candidates, seenLocal, 12);
+    } catch { /* ignore */ }
+
+    let works: WishWorkRecord[] = [];
+    try { works = await DB.getWishWorks(char.id); } catch { /* ignore */ }
+
+    const convo: { role: 'user' | 'assistant'; content: string }[] = [
+        {
+            role: 'user',
+            content: buildWakePrompt({ user, now: new Date(wakeAt), budget, candidates, works, failedFeeds }),
+        },
+    ];
+
+    let sharedCount = 0;
+    let parseFailures = 0;
+
+    for (let step = 0; step < budget; step++) {
+        calls++;
+        status(step === 0 ? '想想这会儿做什么…' : '接着折腾…');
+        let raw = '';
+        try {
+            raw = await callWakeModel(deps, convo);
+        } catch (e: any) {
+            return { ok: false, calls, summary: '', actions, error: e?.message ? String(e.message) : '模型没回上来' };
+        }
+        const action = parseWakeAction(raw);
+        convo.push({ role: 'assistant', content: raw.slice(0, 20000) });
+        if (!action) {
+            parseFailures++;
+            if (actions.length === 0) {
+                return { ok: false, calls, summary: '', actions, error: '模型没有按约定的格式回应' };
+            }
+            break;
+        }
+        if (action.action === 'rest') {
+            actions.push('歇了一会儿');
+            break;
+        }
+
+        let resultText = '';
+        if (action.action === 'read') {
+            const records: RssArticleRecord[] = [];
+            const readLocalIds: string[] = [];
+            const lines: string[] = [];
+            for (const item of action.articles) {
+                const cand = candidates.find(c => c.id === item.id);
+                if (!cand) {
+                    lines.push(`${item.id} 找不到或者已经读过了`);
+                    continue;
+                }
+                if (readLocalIds.includes(cand.id)) continue;
+                const share = item.share && sharedCount < WISH_SHARE_MAX_PER_WAKE;
+                const rec: RssArticleRecord = {
+                    id: `${char.id}:${cand.id}`,
+                    charId: char.id,
+                    feed: cand.feed,
+                    category: cand.category,
+                    kind: cand.kind,
+                    title: cand.title,
+                    summary: cand.summary,
+                    link: cand.link,
+                    pubAt: cand.pubAt,
+                    duration: cand.duration,
+                    readAt: wakeAt,
+                    thought: item.thought || undefined,
+                    shared: share,
+                    sharedAt: share ? wakeAt : undefined,
+                    wokeAt: wakeAt,
+                };
+                records.push(rec);
+                readLocalIds.push(cand.id);
+                if (share) {
+                    try { await sendShareCard(char, rec); } catch { /* ignore */ }
+                    sharedCount++;
+                    actions.push(`读了《${cand.title}》并分享`);
+                    lines.push(`已读《${cand.title}》，感想记下了，并已分享给${user.name}`);
+                } else {
+                    actions.push(`读了《${cand.title}》`);
+                    lines.push(`已读《${cand.title}》，感想记下了`);
+                }
+            }
+            if (records.length) {
+                try {
+                    await DB.saveRssArticles(records);
+                    await DB.markRssSeen(char.id, readLocalIds, wakeAt);
+                } catch { /* ignore */ }
+                candidates = candidates.filter(c => !readLocalIds.includes(c.id));
+                resultText = lines.join('；');
+            } else {
+                resultText = lines.join('；') || '没有可读的条目';
+            }
+        } else if (action.action === 'essay') {
+            const title = action.title || '无题';
+            const now = Date.now();
+            const rec: EssayRecord = {
+                id: `es_${now}_${hashText(`${title}|${action.content.slice(0, 30)}|${Math.random()}`).slice(0, 6)}`,
+                charId: char.id,
+                title,
+                content: action.content,
+                createdAt: now,
+                updatedAt: now,
+            };
+            try {
+                await DB.saveEssay(rec);
+                actions.push(`写了随笔《${title}》`);
+                resultText = `已写入随笔《${title}》`;
+            } catch {
+                resultText = '随笔没存上';
+            }
+        } else if (action.action === 'work') {
+            const kind = normalizeWorkKind(action.kind, action.code);
+            const bytes = utf8Bytes(action.code);
+            if (bytes > WISH_WORK_MAX_BYTES) {
+                resultText = `代码有 ${formatBytes(bytes)}，超过 64KB 上限，没有保存。把代码精简到 64KB 以内再试。`;
+            } else {
+                const target = action.targetId ? works.find(w => w.id === action.targetId) : undefined;
+                const others = works.filter(w => w.id !== target?.id);
+                const usedBytes = others.reduce((sum, w) => sum + utf8Bytes(w.code), 0);
+                if (others.length + 1 > WISH_WORK_MAX_COUNT || usedBytes + bytes > WISH_WORK_MAX_TOTAL_BYTES) {
+                    actions.push('想放新作品，但愿造所满了');
+                    resultText = `愿造所满了（上限 ${WISH_WORK_MAX_COUNT} 件 / 20MB）。先用 work_cleanup 删掉几件不想要的，或者改旧作品，再放新的。`;
+                } else {
+                    const now = Date.now();
+                    const title = action.title || target?.title || '未命名小作';
+                    const rec: WishWorkRecord = {
+                        id: target?.id || `wk_${now}_${Math.random().toString(36).slice(2, 6)}`,
+                        charId: char.id,
+                        title,
+                        kind,
+                        code: action.code,
+                        note: action.note,
+                        createdAt: target?.createdAt || now,
+                        updatedAt: now,
+                    };
+                    try {
+                        await DB.saveWishWork(rec);
+                        works = [rec, ...others];
+                        actions.push(`${target ? '改了' : '做了'}作品《${title}》`);
+                        resultText = `${target ? '已更新' : '已保存'}《${title}》（${kind}，${formatBytes(bytes)}）`;
+                    } catch {
+                        resultText = '作品没存上';
+                    }
+                }
+            }
+        } else if (action.action === 'work_cleanup') {
+            const targets = works.filter(w => action.ids.includes(w.id));
+            for (const w of targets) {
+                try { await DB.deleteWishWork(w.id); } catch { /* ignore */ }
+            }
+            works = works.filter(w => !targets.some(t => t.id === w.id));
+            actions.push(targets.length ? `清掉了 ${targets.length} 件旧作品` : '想清作品但没找到');
+            resultText = targets.length ? `已删除 ${targets.length} 件作品` : '没有找到这些作品 id';
+        } else if (action.action === 'xhs') {
+            actions.push('刷了小红书');
+            if (!deps.realtimeConfig?.xhsMcpConfig?.serverUrl) {
+                resultText = '小红书没有配置连接，这次没刷成';
+            } else {
+                try {
+                    await XhsFreeRoamEngine.run(char, user, deps.apiConfig, deps.realtimeConfig, {
+                        onStatus: () => {},
+                        onThinking: () => {},
+                        onActivity: () => {},
+                        onComplete: () => {},
+                        onError: () => {},
+                    });
+                    resultText = '刷完小红书了';
+                } catch (e: any) {
+                    resultText = `刷小红书没成功：${e?.message ? String(e.message) : '出错了'}`;
+                }
+            }
+            convo.push({ role: 'user', content: `动作结果：${resultText}` });
+            break;
+        }
+
+        convo.push({
+            role: 'user',
+            content: `动作结果：${resultText}\n（已用 ${step + 1} 次，还剩 ${Math.max(0, budget - step - 1)} 次动作机会）`,
+        });
+        if (step === budget - 1) break;
+    }
+
+    const summary = actions.length ? actions.join('；') : '转了一圈，什么也没做';
+    void parseFailures;
+    return { ok: true, calls, summary, actions };
+}

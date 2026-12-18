@@ -43,7 +43,9 @@ const Appearance = lazyApp(() => import('../apps/Appearance'));
 const Gallery = lazyApp(() => import('../apps/Gallery'));
 const UserApp = lazyApp(() => import('../apps/UserApp'));
 const LifeRecordApp = lazyApp(() => import('../apps/LifeRecordApp'));
-const JournalApp = lazyApp(() => import('../apps/JournalApp'));
+const EssayApp = lazyApp(() => import('../apps/EssayApp'));
+const WishNewsApp = lazyApp(() => import('../apps/WishNewsApp'));
+const WishStudioApp = lazyApp(() => import('../apps/WishStudioApp'));
 const ScheduleApp = lazyApp(() => import('../apps/ScheduleApp'));
 const RoomApp = lazyApp(() => import('../apps/RoomApp'));
 const SocialApp = lazyApp(() => import('../apps/SocialApp'));
@@ -74,7 +76,7 @@ const DesktopPetOverlay = React.lazy(() => import('./desktopPet/DesktopPetOverla
 // 高频 App 在前；低端设备/省流量/2G 由 shouldUseIdleAppPreload 整体跳过。
 const APP_IDLE_PRELOAD_ORDER: PreloadableLazy[] = [
   Chat, Character, Settings, Appearance, GroupChat, RoomApp,
-  JournalApp, ScheduleApp, SocialApp, MusicApp, CallApp, Gallery, UserApp, LifeRecordApp,
+  EssayApp, ScheduleApp, SocialApp, MusicApp, CallApp, Gallery, UserApp, LifeRecordApp,
   GameApp, BankApp, WorldbookApp, MemoryPalaceApp,
   VRWorldApp, SongwritingApp, FAQApp, HotNewsApp,
   XhsStockApp, XhsFreeRoamApp, VoiceDesignerApp, ThemeMaker,
@@ -93,7 +95,8 @@ const APP_BY_ID: Partial<Record<AppID, PreloadableLazy>> = {
   [AppID.Settings]: Settings, [AppID.Character]: Character, [AppID.Chat]: Chat,
   [AppID.GroupChat]: GroupChat, [AppID.ThemeMaker]: ThemeMaker, [AppID.Appearance]: Appearance,
   [AppID.Gallery]: Gallery, [AppID.User]: UserApp, [AppID.LifeRecord]: LifeRecordApp,
-  [AppID.Journal]: JournalApp, [AppID.Schedule]: ScheduleApp, [AppID.Room]: RoomApp,
+  [AppID.Journal]: EssayApp, [AppID.Schedule]: ScheduleApp, [AppID.Room]: RoomApp,
+  [AppID.WishNews]: WishNewsApp, [AppID.WishStudio]: WishStudioApp,
   [AppID.Social]: SocialApp,
   [AppID.FAQ]: FAQApp, [AppID.Game]: GameApp, [AppID.GameHub]: GameHubApp, [AppID.Worldbook]: WorldbookApp,
   [AppID.Fanwai]: FanwaiApp, [AppID.Bank]: BankApp, [AppID.XhsStock]: XhsStockApp,
@@ -1015,7 +1018,9 @@ const PhoneShell: React.FC = () => {
       case AppID.Gallery: return <Gallery />;
       case AppID.User: return <UserApp />;
       case AppID.LifeRecord: return <LifeRecordApp />;
-      case AppID.Journal: return <JournalApp />; 
+      case AppID.Journal: return <EssayApp />;
+      case AppID.WishNews: return <WishNewsApp />;
+      case AppID.WishStudio: return <WishStudioApp />;
       case AppID.Schedule: return <ScheduleApp />;
       case AppID.Room: return <RoomApp />; 
       case AppID.Social: return <SocialApp />;

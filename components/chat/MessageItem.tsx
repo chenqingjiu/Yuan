@@ -2552,6 +2552,30 @@ const MessageItem = React.memo(({
         );
     }
 
+    if (m.type === 'rss_share' && m.metadata?.rssShare) {
+        const rs = m.metadata.rssShare;
+        const openLink = () => {
+            if (rs.link) window.open(rs.link, '_blank', 'noopener,noreferrer');
+        };
+        return commonLayout(
+            <div className="w-64 max-w-[82vw] rounded-2xl overflow-hidden border border-emerald-200/70 bg-[#fbfaf6] shadow-[0_2px_10px_rgba(0,0,0,0.05)]">
+                <div className="px-3 py-2 flex items-center gap-2 border-b border-emerald-900/10">
+                    <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    <span className="text-[9px] tracking-[0.18em] font-bold text-emerald-800/70">愿闻 · 分享</span>
+                    <span className="ml-auto text-[9px] text-stone-400 truncate">{rs.feed || ''}</span>
+                </div>
+                <button type="button" onClick={openLink} className="block w-full text-left px-3 py-2.5 active:opacity-80 transition-opacity">
+                    <div className="text-[13.5px] font-bold leading-snug text-stone-800" style={{ fontFamily: "'Noto Serif SC',serif" }}>{rs.title || '一篇新文章'}</div>
+                    {rs.thought && (
+                        <div className="mt-1.5 text-[11px] leading-relaxed text-stone-600" style={{ fontFamily: "'Noto Serif SC',serif" }}>「{rs.thought}」</div>
+                    )}
+                    {rs.summary && <div className="mt-1 text-[10px] leading-relaxed text-stone-400 line-clamp-2">{rs.summary}</div>}
+                    <div className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700">点开看原文 <span aria-hidden="true">↗</span></div>
+                </button>
+            </div>
+        );
+    }
+
     if (m.type === 'vr_card') {
         const md: any = m.metadata || {};
         const roomNameMap: Record<string, string> = {
