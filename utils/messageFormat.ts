@@ -156,6 +156,9 @@ export function normalizeMessageContent(
     if (type === 'score_card') {
         try {
             const card = msg.metadata?.scoreCard || JSON.parse(msg.content);
+            if(card?.type==='pet_view_card')return '[角色借桌宠看了'+card.title+'] '+card.text;
+            if(card?.type==='pet_postcard')return '[用户分享了旅行明信片 · '+card.title+'] '+card.text;
+            if(card?.type==='pet_sticker_pack')return '[用户寄来了桌宠专属动态表情'+(card.received?'，已收下':'')+']';
             const qixiCard = tryParseQixiEventChatCard(card);
             if (qixiCard) return formatQixiEventCardForContext(qixiCard, 'archive');
             if (card?.type === 'whiteday_card') {

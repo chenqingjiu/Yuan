@@ -15,6 +15,9 @@ import ChatAvatarTimestamp, { AVATAR_TIMESTAMP_HEIGHT, ChatDayDivider } from './
 import GroupTopicDate from './GroupTopicDate';
 import type { ChatSendPhase } from '../../utils/chatSendProgress';
 import { createPortal } from 'react-dom';
+const PetChatCard=React.lazy(()=>import("../desktopPet/PetChatCard"));
+import StickerDeliveryCard from '../desktopPet/StickerDeliveryCard';
+import { stickerCard } from '../../utils/desktopPet/stickerCard';
 const AivenFishSaleReceipt = React.lazy(() => import('../../apps/vrWorld/AivenFishSaleReceipt').then(module => ({ default: module.AivenFishSaleReceipt })));
 import { Message, ChatTheme, type OSTheme, type LetterRecord, type LetterPaperThemeId } from '../../types';
 import { VALID_INTERJECTION_TAGS, cleanVoiceMarkupForDisplay } from '../../utils/minimaxTts';
@@ -2928,9 +2931,12 @@ const MessageItem = React.memo(({
 
     // --- Score Card Rendering (Songwriting & Quiz) ---
     if (m.type === 'score_card') {
+        const pack = stickerCard(m);
+        if (pack) return commonLayout(<div {...interactionProps}><StickerDeliveryCard card={pack}/></div>);
         let scoreData: any = null;
         try { scoreData = m.metadata?.scoreCard || JSON.parse(m.content); } catch {}
 
+        if(scoreData?.type==='pet_postcard'||scoreData?.type==='pet_view_card')return commonLayout(<React.Suspense fallback="正在展开卡片…"><PetChatCard data={scoreData}/></React.Suspense>);
         if (scoreData?.type === 'qixi_event_card') {
             return commonLayout(<QixiEventCardView card={scoreData} timestamp={m.timestamp} interactionProps={interactionProps} />);
         }

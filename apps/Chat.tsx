@@ -3032,6 +3032,20 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
      */
     const markEmojiLibraryChanged = () => markAmsgStateDirtyForAll({ characters, userProfile, groups, realtimeConfig });
 
+    useEffect(() => {
+        const refresh = (event: Event) => {
+            const { charId, count } = (event as CustomEvent).detail;
+            if (charId === activeCharacterId && (activeApp === AppID.Chat || homePhone)) {
+                addToast('已签收 ' + count + ' 张专属表情', 'success');
+                if (!historyWindowRangeRef.current) void reloadMessages(visibleCountRef.current);
+            }
+            void loadEmojiData().catch(() => addToast('请重新打开表情栏查看新表情', 'info'));
+            markEmojiLibraryChanged();
+        };
+        window.addEventListener('pet-stickers-received', refresh);
+        return () => window.removeEventListener('pet-stickers-received', refresh);
+    }, [activeApp, activeCharacterId, homePhone, activeCategory, characters, userProfile, groups, realtimeConfig, reloadMessages, addToast]);
+
     const handleAddCategory = async () => {
         if (!newCategoryName.trim()) {
              addToast('请输入分类名称', 'error');
