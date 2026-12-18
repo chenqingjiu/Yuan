@@ -51,7 +51,40 @@ export function buildHistoryBlock(lines: TableLine[], limit = 5): string {
 }
 
 /**
- * 谁来回这句话：先看有没有点名，其次轮到谁，最后随便找一个（尽量不连续同一人）。
+ * 这句谁来：点名了谁，就只让被点到的人回（同时叫了两个人则都回）；没点名则同桌的人都回。
+ * 顺序：轮到出牌的人先说，上次接过话的人排后。
+ */
+export function pickResponders(
+    text: string,
+    candidates: ChatCandidate[],
+    preferId?: string | null,
+    lastSpeakerId?: string | null,
+): ChatCandidate[] {
+    if (!candidates.length) return [];
+    const t = norm(text).toLowerCase();
+    const matched = candidates.filter((c) => {
+        const n = norm(c.name).toLowerCase();
+        return n.length >= 2 && t.includes(n);
+    });
+    const named = matched.filter((c) => {
+        const n = norm(c.name).toLowerCase();
+        return !matched.some((o) => {
+            const m = norm(o.name).toLowerCase();
+            return m.length > n.length && m.includes(n);
+        });
+    });
+    return [...(named.length ? named : candidates)].sort((a, b) => {
+        const pa = a.id === preferId ? 0 : 1;
+        const pb = b.id === preferId ? 0 : 1;
+        if (pa !== pb) return pa - pb;
+        const la = a.id === lastSpeakerId ? 1 : 0;
+        const lb = b.id === lastSpeakerId ? 1 : 0;
+        return la - lb;
+    });
+}
+
+/**
+ * 谁来回这句话（旧版单选入口）：点名优先，其次轮到谁，最后依次序选一个。
  */
 export function pickResponder(
     text: string,
@@ -59,26 +92,7 @@ export function pickResponder(
     preferId?: string | null,
     lastSpeakerId?: string | null,
 ): string | null {
-    if (!candidates.length) return null;
-
-    // 1) 点名优先。取匹配到的最长名字，避免「小美」被「美」误伤。
-    const t = norm(text);
-    let named: ChatCandidate | null = null;
-    for (const c of candidates) {
-        const n = norm(c.name);
-        if (n.length < 2) continue; // 单字名太容易误伤，交给下面的规则
-        if (!t.includes(n)) continue;
-        if (!named || n.length > norm(named.name).length) named = c;
-    }
-    if (named) return named.id;
-
-    // 2) 轮到谁谁说
-    if (preferId && candidates.some((c) => c.id === preferId)) return preferId;
-
-    // 3) 别让同一个人连着接话
-    const others = candidates.filter((c) => c.id !== lastSpeakerId);
-    const pool = others.length ? others : candidates;
-    return pool[Math.floor(Math.random() * pool.length)].id;
+    return pickResponders(text, candidates, preferId, lastSpeakerId)[0]?.id ?? null;
 }
 
 /** 战报里的对话原文（一条不删、一句不改，只做「谁：说了什么」的排版）。 */

@@ -21,7 +21,7 @@ import {
     buildHistoryBlock,
     formatChatForReport,
     makeLine,
-    pickResponder,
+    pickResponders,
     toReportChat,
     type TableLine,
 } from '../../utils/games/doudizhu/tableChat';
@@ -382,7 +382,7 @@ export default function DoudizhuApp({ onBack }: Props) {
     };
 
     /** 某个角色当场接一句。失败静默，绝不打断牌局。 */
-    const replyChat = async (seat: Seat, text: string) => {
+    const replyChat = async (seat: Seat, text: string, userTs: number) => {
         // 用最新局面（发送时可能已经过了几手）
         const s = stateRef.current;
         const endpoint = resolveSpeechEndpoint(seat);
@@ -393,6 +393,9 @@ export default function DoudizhuApp({ onBack }: Props) {
             }
             return;
         }
+        const followChar = chatRef.current
+            .filter((l) => l.role === 'char' && l.ts >= userTs)
+            .slice(-1)[0];
         setChatBusyId(seat.id);
         try {
             const history = buildHistoryBlock(chatRef.current, 5);
@@ -406,6 +409,7 @@ export default function DoudizhuApp({ onBack }: Props) {
                     '- 先接住对方的话头，再带一点自己的处境或情绪，别答非所问',
                     '- 不要旁白、不要动作描写、不要引号、不要解释你在做什么',
                     '- 不要报具体手牌，但可以拿牌好牌差说事',
+                    followChar ? `刚才 ${followChar.speakerName} 已经接了一句，你是接着话头说的：可以补充、反驳或顺着聊，别重复他已经说过的意思。` : '',
                 ].filter(Boolean).join('\n'),
                 messages: [{
                     role: 'user',
@@ -440,20 +444,24 @@ export default function DoudizhuApp({ onBack }: Props) {
         const s = stateRef.current;
         if (!text || !s) return;
         setChatDraft('');
-        pushChat(makeLine('user', meName(), 'user', text));
+        const userLine = makeLine('user', meName(), 'user', text);
+        pushChat(userLine);
         setChatOpen(true);
 
         const rivals = seatsRef.current.filter((x) => !x.isUser);
         if (!rivals.length) return;
-        const targetId = pickResponder(
+        const targets = pickResponders(
             text,
             rivals.map((r) => ({ id: r.id, name: r.name })),
             s.currentPlayer,
             lastChatterRef.current,
         );
-        const seat = rivals.find((r) => r.id === targetId);
-        if (!seat) return;
-        chatQueueRef.current = chatQueueRef.current.then(() => replyChat(seat, text)).catch(() => { });
+        const seatMap = new Map(rivals.map((r) => [r.id, r]));
+        for (const target of targets) {
+            const seat = seatMap.get(target.id);
+            if (!seat) continue;
+            chatQueueRef.current = chatQueueRef.current.then(() => replyChat(seat, text, userLine.ts)).catch(() => { });
+        }
     };
 
     // ---- 战报

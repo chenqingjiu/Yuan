@@ -4,6 +4,7 @@ import {
     formatChatForReport,
     makeLine,
     pickResponder,
+    pickResponders,
     toReportChat,
     type TableLine,
 } from './tableChat';
@@ -67,6 +68,34 @@ describe('pickResponder', () => {
 
     it('没有候选就没人接', () => {
         expect(pickResponder('在吗', [], 'ai1')).toBeNull();
+    });
+});
+
+describe('pickResponders', () => {
+    it('没点名两人都回，轮到出牌的人先说', () => {
+        expect(pickResponders('这牌打得没意思', seats, 'ai2').map((c) => c.id)).toEqual(['ai2', 'ai1']);
+    });
+
+    it('点名只让被点名的人回', () => {
+        expect(pickResponders('周野你是不是藏牌了', seats, 'ai1').map((c) => c.id)).toEqual(['ai2']);
+    });
+
+    it('同时叫到两个人都回', () => {
+        expect(pickResponders('林小满和周野你们俩说句话', seats, null).map((c) => c.id)).toEqual(['ai1', 'ai2']);
+    });
+
+    it('英文名不区分大小写', () => {
+        const list = [{ id: 'a', name: 'Sully' }, { id: 'b', name: '王愿' }];
+        expect(pickResponders('sully 你是不是藏牌了', list, 'b').map((c) => c.id)).toEqual(['a']);
+    });
+
+    it('没轮流到角色时上次说话的人排后', () => {
+        expect(pickResponders('嗯', seats, 'user', 'ai1').map((c) => c.id)).toEqual(['ai2', 'ai1']);
+    });
+
+    it('名字有包含关系时只算被叫到的那个人', () => {
+        const list = [{ id: 'a', name: '林小满' }, { id: 'b', name: '小满' }];
+        expect(pickResponders('林小满你说话', list, null).map((c) => c.id)).toEqual(['a']);
     });
 });
 
