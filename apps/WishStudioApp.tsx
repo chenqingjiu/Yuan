@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOS } from '../context/OSContext';
-import BackButton from '../components/os/BackButton';
 import { DB } from '../utils/db';
-import { CodeBlock, DownloadSimple, Copy, Trash, X, ArrowSquareOut } from '@phosphor-icons/react';
+import { ArrowLeft, CodeBlock, DownloadSimple, Copy, Trash, X, ArrowSquareOut } from '@phosphor-icons/react';
 import { formatBytes, utf8Bytes } from '../utils/wish/protocol';
 import { buildWorkExport, buildWorkSrcDoc } from '../utils/wish/workRender';
 import { WISH_WORK_MAX_COUNT, WISH_WORK_MAX_TOTAL_BYTES, type WishWorkRecord } from '../utils/wish/types';
+import './wishStudio.css';
 
 function fmtDate(ts: number): string {
     const d = new Date(ts);
@@ -14,6 +14,79 @@ function fmtDate(ts: number): string {
 }
 
 const kindLabel: Record<string, string> = { html: 'HTML', svg: 'SVG', js: 'JS' };
+
+const StudioCircuits: React.FC = () => (
+    <svg className="studio-svg" viewBox="0 0 390 844" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+            <filter id="studioGlowWide" x="-80%" y="-80%" width="260%" height="260%">
+                <feGaussianBlur stdDeviation="7" />
+            </filter>
+            <filter id="studioGlowMid" x="-60%" y="-60%" width="220%" height="220%">
+                <feGaussianBlur stdDeviation="2.8" />
+            </filter>
+        </defs>
+        <g fill="none" stroke="#1fff6a" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round" opacity="0.32" filter="url(#studioGlowWide)">
+            <path d="M0 770 H55 L76 750 H106 L130 728 H190" />
+            <path d="M390 604 H346 L330 620 V658 L318 670" />
+        </g>
+        <g fill="none" stroke="#2bff74" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" opacity="0.62" filter="url(#studioGlowMid)">
+            <path d="M0 770 H55 L76 750 H106 L130 728 H190" />
+            <path d="M390 604 H346 L330 620 V658 L318 670" />
+        </g>
+        <g fill="none" stroke="#1ecdf2" strokeWidth="10" strokeLinecap="round" strokeLinejoin="round" opacity="0.3" filter="url(#studioGlowWide)">
+            <path d="M0 668 H34 L58 692 H130" />
+            <path d="M390 650 H350 L338 662 V712 L308 740 H272" />
+        </g>
+        <g fill="none" stroke="#2fd8f5" strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round" opacity="0.6" filter="url(#studioGlowMid)">
+            <path d="M0 668 H34 L58 692 H130" />
+            <path d="M390 650 H350 L338 662 V712 L308 740 H272" />
+        </g>
+        <g fill="#2bff74" opacity="0.55" filter="url(#studioGlowWide)">
+            <circle cx="194" cy="728" r="8" />
+            <circle cx="316" cy="670" r="8" />
+        </g>
+        <g fill="#2fd8f5" opacity="0.55" filter="url(#studioGlowWide)">
+            <circle cx="270" cy="740" r="8" />
+        </g>
+        <g fill="none" stroke="#2bff74" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M0 770 H55 L76 750 H106 L130 728 H190" />
+            <path d="M390 604 H346 L330 620 V658 L318 670" />
+        </g>
+        <g fill="none" stroke="#2fd8f5" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M0 668 H34 L58 692 H130" />
+            <path d="M390 650 H350 L338 662 V712 L308 740 H272" />
+        </g>
+        <g fill="none" stroke="#f6fff9" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M0 668 H16" />
+            <path d="M80 750 H100" />
+        </g>
+        <g fill="none" stroke="#f0fdff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M330 640 V658" />
+            <path d="M338 682 V702" />
+            <path d="M292 740 H274" />
+        </g>
+        <g>
+            <circle cx="132" cy="692" r="3.8" fill="#f4fff9" />
+            <circle cx="194" cy="728" r="4" fill="#2bff74" />
+            <circle cx="316" cy="670" r="4" fill="#2bff74" />
+            <circle cx="270" cy="740" r="3.8" fill="#2fd8f5" />
+        </g>
+        <g stroke="#2eff75" strokeWidth="1.2" opacity="0.22">
+            <path d="M22 812 h12 v12 h-12 z" />
+        </g>
+    </svg>
+);
+
+const StudioBackdrop: React.FC = () => (
+    <>
+        <div className="studio-bg" aria-hidden="true">
+            <div className="studio-grid" />
+            <div className="studio-scan" />
+            <div className="studio-vignette" />
+        </div>
+        <StudioCircuits />
+    </>
+);
 
 const WishStudioApp: React.FC = () => {
     const { closeApp, addToast, characters, activeCharacterId } = useOS();
@@ -88,41 +161,44 @@ const WishStudioApp: React.FC = () => {
 
     if (selected) {
         return (
-            <div className="relative h-full w-full bg-[#0f1115] flex flex-col text-stone-100">
-                <div className="shrink-0 border-b border-white/10 bg-[#0f1115]" style={{ paddingTop: 'var(--chrome-top)' }}>
-                    <div className="flex items-center gap-2 px-3 py-2.5">
-                        <button
-                            type="button"
-                            onClick={() => setSelected(null)}
-                            className="p-2 rounded-full text-stone-300 hover:bg-white/10 active:scale-90 transition-transform"
-                            aria-label="关闭预览"
-                        >
-                            <X size={20} />
-                        </button>
-                        <div className="min-w-0 flex-1">
-                            <div className="text-sm font-bold truncate">{selected.title || '无题'}</div>
-                            <div className="text-[10px] text-stone-400">
-                                {kindLabel[selected.kind] || selected.kind} · {formatBytes(utf8Bytes(selected.code))} · {fmtDate(selected.updatedAt)}
-                            </div>
+            <div className="studio-root">
+                <div className="studio-bg" aria-hidden="true">
+                    <div className="studio-grid" />
+                    <div className="studio-scan" />
+                    <div className="studio-vignette" />
+                </div>
+                <div className="studio-preview-top" style={{ paddingTop: 'calc(var(--chrome-top) + 8px)' }}>
+                    <button
+                        type="button"
+                        onClick={() => setSelected(null)}
+                        className="studio-preview-close"
+                        aria-label="关闭预览"
+                    >
+                        <X size={18} weight="bold" />
+                    </button>
+                    <div className="studio-preview-info">
+                        <div className="studio-preview-title">{selected.title || '无题'}</div>
+                        <div className="studio-preview-meta">
+                            {kindLabel[selected.kind] || selected.kind} · {formatBytes(utf8Bytes(selected.code))} · {fmtDate(selected.updatedAt)}
                         </div>
-                        <button
-                            type="button"
-                            onClick={() => handleExport(selected)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold active:scale-95 transition-transform"
-                        >
-                            <DownloadSimple size={16} weight="bold" /> 导出
-                        </button>
                     </div>
+                    <button
+                        type="button"
+                        onClick={() => handleExport(selected)}
+                        className="studio-export-btn"
+                    >
+                        <DownloadSimple size={14} weight="bold" /> 导出
+                    </button>
                 </div>
                 <iframe
                     key={selected.id + selected.updatedAt}
                     title={selected.title || '作品预览'}
                     sandbox="allow-scripts"
                     srcDoc={buildWorkSrcDoc(selected)}
-                    className="flex-1 w-full border-0 bg-[#0f1115]"
+                    className="studio-preview-frame"
                 />
                 {selected.note && (
-                    <div className="shrink-0 px-3 py-2 text-[10px] text-stone-400 border-t border-white/10 bg-[#0f1115]" style={{ paddingBottom: 'calc(0.5rem + var(--standalone-safe-area-bottom, 0px))' }}>
+                    <div className="studio-preview-note">
                         {selected.note}
                     </div>
                 )}
@@ -133,79 +209,85 @@ const WishStudioApp: React.FC = () => {
     const char = characters.find(c => c.id === activeCharacterId);
 
     return (
-        <div className="h-full w-full bg-[#f5f3ef] flex flex-col text-stone-800">
-            <div className="shrink-0 border-b border-stone-300/70 bg-[#f5f3ef]" style={{ paddingTop: 'var(--chrome-top)' }}>
-                <div className="flex items-center gap-2 px-4 py-3">
-                    <BackButton onClick={closeApp} className="text-stone-700" />
-                    <h1 className="text-xl font-bold tracking-wide text-stone-800 flex items-center gap-1.5">
-                        <CodeBlock size={21} weight="bold" className="text-violet-700" /> 愿造所
-                    </h1>
-                    <div className="ml-auto text-right text-[10px] text-stone-400 leading-tight">
-                        <div>{works.length}/{WISH_WORK_MAX_COUNT} 件</div>
-                        <div>{formatBytes(totalBytes)}/{formatBytes(WISH_WORK_MAX_TOTAL_BYTES)}</div>
+        <div className="studio-root">
+            <StudioBackdrop />
+
+            <div className="studio-top" style={{ paddingTop: 'var(--chrome-top)' }}>
+                <div className="studio-top-row">
+                    <button type="button" onClick={closeApp} className="studio-back" aria-label="返回">
+                        <ArrowLeft size={16} weight="bold" />
+                    </button>
+                    <div className="studio-title-box">
+                        <div className="studio-title-icon">
+                            <CodeBlock size={22} weight="bold" />
+                        </div>
+                        <div className="studio-title">愿造所</div>
+                    </div>
+                    <div className="studio-quota">
+                        <div><b>{works.length}</b><span className="dim">/{WISH_WORK_MAX_COUNT}</span> 件</div>
+                        <div><b>{formatBytes(totalBytes)}</b><span className="dim">/{formatBytes(WISH_WORK_MAX_TOTAL_BYTES)}</span></div>
                     </div>
                 </div>
-                <div className="px-4 pb-2.5 text-[10px] text-stone-500">
-                    {char?.name || '他'}做的小东西都放在这里：HTML / SVG / JS 单文件，离线可跑；点开就能看，还能导出存手机。
+                <div className="studio-subline">
+                    {char?.name || '他'}做的小东西都放在这里 · HTML / SVG / JS 单文件 · 离线可跑
                 </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-4 pt-4" style={{ paddingBottom: 'calc(2.5rem + var(--standalone-safe-area-bottom, 0px))' }}>
+            <div className="studio-list">
                 {loaded && works.length === 0 && (
-                    <div className="text-center text-sm text-stone-400 py-16 leading-relaxed">
+                    <div className="studio-empty">
                         架子还是空的。<br />
                         他哪天来了兴致，会在这儿放个会动的小东西。
                     </div>
                 )}
-                <div className="space-y-3">
-                    {works.map(w => (
-                        <div key={w.id} className="rounded-2xl bg-white border border-stone-200/80 px-4 py-3.5 shadow-[0_1px_0_rgba(0,0,0,0.03)]">
+                {works.map((w, i) => (
+                    <div key={w.id} className="studio-card">
+                        <button
+                            type="button"
+                            onClick={() => setSelected(w)}
+                            className="studio-card-main"
+                        >
+                            <div className="studio-card-top">
+                                <span className="studio-card-title">{w.title || '无题'}</span>
+                                <span className={`studio-badge${i % 2 === 1 ? ' mag' : ''}`}>{kindLabel[w.kind] || w.kind}</span>
+                                <span className="studio-size">{formatBytes(utf8Bytes(w.code))}</span>
+                            </div>
+                            {w.note && <p className="studio-desc">{w.note}</p>}
+                            <div className="studio-meta">
+                                <span>{fmtDate(w.updatedAt)}</span>
+                                {authorName(w.charId) && <><span>·</span><span className="char">{authorName(w.charId)}</span></>}
+                                <span className="studio-open-link">
+                                    打开看看 <ArrowSquareOut size={12} weight="bold" />
+                                </span>
+                            </div>
+                        </button>
+                        <div className="studio-actions">
                             <button
                                 type="button"
-                                onClick={() => setSelected(w)}
-                                className="w-full text-left active:opacity-80"
+                                onClick={() => handleExport(w)}
+                                className="studio-btn"
                             >
-                                <div className="flex items-center gap-2">
-                                    <span className="text-[15px] font-bold text-stone-800 truncate">{w.title || '无题'}</span>
-                                    <span className="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 text-[10px] font-bold">{kindLabel[w.kind] || w.kind}</span>
-                                    <span className="ml-auto text-[10px] text-stone-400">{formatBytes(utf8Bytes(w.code))}</span>
-                                </div>
-                                {w.note && <p className="mt-1.5 text-xs text-stone-500 leading-relaxed">{w.note}</p>}
-                                <div className="mt-2 flex items-center gap-2 text-[10px] text-stone-400">
-                                    <span>{fmtDate(w.updatedAt)}</span>
-                                    {authorName(w.charId) && <span>· {authorName(w.charId)}</span>}
-                                    <span className="ml-auto inline-flex items-center gap-1 text-violet-600 font-bold">
-                                        打开看看 <ArrowSquareOut size={12} weight="bold" />
-                                    </span>
-                                </div>
+                                <DownloadSimple size={13} weight="bold" /> 导出
                             </button>
-                            <div className="mt-2.5 pt-2.5 border-t border-stone-100 flex items-center gap-2">
-                                <button
-                                    type="button"
-                                    onClick={() => handleExport(w)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-stone-100 text-stone-600 text-[11px] font-bold active:scale-95 transition-transform"
-                                >
-                                    <DownloadSimple size={14} weight="bold" /> 导出
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => void handleCopy(w)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-stone-100 text-stone-600 text-[11px] font-bold active:scale-95 transition-transform"
-                                >
-                                    <Copy size={14} weight="bold" /> 复制代码
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => void handleDelete(w)}
-                                    className="ml-auto p-1.5 rounded-full text-stone-400 hover:text-rose-600 active:scale-90 transition-transform"
-                                    aria-label="删除作品"
-                                >
-                                    <Trash size={16} />
-                                </button>
-                            </div>
+                            <button
+                                type="button"
+                                onClick={() => void handleCopy(w)}
+                                className="studio-btn mag"
+                            >
+                                <Copy size={13} weight="bold" /> 复制代码
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => void handleDelete(w)}
+                                className="studio-btn danger"
+                                aria-label="删除作品"
+                            >
+                                <Trash size={14} weight="bold" />
+                            </button>
                         </div>
-                    ))}
-                </div>
+                    </div>
+                ))}
+                <div className="studio-footer-line">STUDIO TERMINAL · 001</div>
             </div>
         </div>
     );
