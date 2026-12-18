@@ -38,12 +38,17 @@
   mask-image: radial-gradient(120% 80% at 50% 15%, #000 10%, transparent 75%);
   -webkit-mask-image: radial-gradient(120% 80% at 50% 15%, #000 10%, transparent 75%);
 }
-.studio-svg {
-  position: absolute;
-  inset: 0;
+.studio-footer {
+  flex: none;
+  margin-top: auto;
+  margin-left: -16px;
+  margin-right: -16px;
+  padding-bottom: var(--standalone-safe-area-bottom, 0px);
+}
+.studio-circuits {
+  display: block;
   width: 100%;
-  height: 100%;
-  z-index: 1;
+  height: 240px;
   pointer-events: none;
 }
 .studio-scan {
@@ -157,7 +162,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 16px calc(30px + var(--standalone-safe-area-bottom, 0px));
+  padding: 16px 16px 0;
   display: flex;
   flex-direction: column;
   gap: 15px;
@@ -335,7 +340,7 @@
   font-size: 8.5px;
   color: rgba(90, 170, 190, 0.5);
   letter-spacing: 0.22em;
-  padding: 4px 0 6px;
+  padding: 4px 0 0;
 }
 .studio-footer-line::before,
 .studio-footer-line::after {

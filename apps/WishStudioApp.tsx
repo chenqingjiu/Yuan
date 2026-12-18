@@ -16,7 +16,7 @@ function fmtDate(ts: number): string {
 const kindLabel: Record<string, string> = { html: 'HTML', svg: 'SVG', js: 'JS' };
 
 const StudioCircuits: React.FC = () => (
-    <svg className="studio-svg" viewBox="0 0 390 844" preserveAspectRatio="none" aria-hidden="true">
+    <svg className="studio-circuits" viewBox="0 0 390 240" preserveAspectRatio="none" aria-hidden="true">
         <defs>
             <filter id="studioGlowWide" x="-80%" y="-80%" width="260%" height="260%">
                 <feGaussianBlur stdDeviation="7" />
@@ -26,66 +26,63 @@ const StudioCircuits: React.FC = () => (
             </filter>
         </defs>
         <g fill="none" stroke="#1fff6a" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round" opacity="0.32" filter="url(#studioGlowWide)">
-            <path d="M0 770 H55 L76 750 H106 L130 728 H190" />
-            <path d="M390 604 H346 L330 620 V658 L318 670" />
+            <path d="M0 198 H55 L76 178 H106 L130 156 H190" />
+            <path d="M390 32 H346 L330 48 V86 L318 98" />
         </g>
         <g fill="none" stroke="#2bff74" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" opacity="0.62" filter="url(#studioGlowMid)">
-            <path d="M0 770 H55 L76 750 H106 L130 728 H190" />
-            <path d="M390 604 H346 L330 620 V658 L318 670" />
+            <path d="M0 198 H55 L76 178 H106 L130 156 H190" />
+            <path d="M390 32 H346 L330 48 V86 L318 98" />
         </g>
         <g fill="none" stroke="#1ecdf2" strokeWidth="10" strokeLinecap="round" strokeLinejoin="round" opacity="0.3" filter="url(#studioGlowWide)">
-            <path d="M0 668 H34 L58 692 H130" />
-            <path d="M390 650 H350 L338 662 V712 L308 740 H272" />
+            <path d="M0 96 H34 L58 120 H130" />
+            <path d="M390 78 H350 L338 90 V140 L308 168 H272" />
         </g>
         <g fill="none" stroke="#2fd8f5" strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round" opacity="0.6" filter="url(#studioGlowMid)">
-            <path d="M0 668 H34 L58 692 H130" />
-            <path d="M390 650 H350 L338 662 V712 L308 740 H272" />
+            <path d="M0 96 H34 L58 120 H130" />
+            <path d="M390 78 H350 L338 90 V140 L308 168 H272" />
         </g>
         <g fill="#2bff74" opacity="0.55" filter="url(#studioGlowWide)">
-            <circle cx="194" cy="728" r="8" />
-            <circle cx="316" cy="670" r="8" />
+            <circle cx="194" cy="156" r="8" />
+            <circle cx="316" cy="98" r="8" />
         </g>
         <g fill="#2fd8f5" opacity="0.55" filter="url(#studioGlowWide)">
-            <circle cx="270" cy="740" r="8" />
+            <circle cx="270" cy="168" r="8" />
         </g>
         <g fill="none" stroke="#2bff74" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M0 770 H55 L76 750 H106 L130 728 H190" />
-            <path d="M390 604 H346 L330 620 V658 L318 670" />
+            <path d="M0 198 H55 L76 178 H106 L130 156 H190" />
+            <path d="M390 32 H346 L330 48 V86 L318 98" />
         </g>
         <g fill="none" stroke="#2fd8f5" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M0 668 H34 L58 692 H130" />
-            <path d="M390 650 H350 L338 662 V712 L308 740 H272" />
+            <path d="M0 96 H34 L58 120 H130" />
+            <path d="M390 78 H350 L338 90 V140 L308 168 H272" />
         </g>
         <g fill="none" stroke="#f6fff9" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M0 668 H16" />
-            <path d="M80 750 H100" />
+            <path d="M0 96 H16" />
+            <path d="M80 178 H100" />
         </g>
         <g fill="none" stroke="#f0fdff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M330 640 V658" />
-            <path d="M338 682 V702" />
-            <path d="M292 740 H274" />
+            <path d="M330 68 V86" />
+            <path d="M338 110 V130" />
+            <path d="M292 168 H274" />
         </g>
         <g>
-            <circle cx="132" cy="692" r="3.8" fill="#f4fff9" />
-            <circle cx="194" cy="728" r="4" fill="#2bff74" />
-            <circle cx="316" cy="670" r="4" fill="#2bff74" />
-            <circle cx="270" cy="740" r="3.8" fill="#2fd8f5" />
+            <circle cx="132" cy="120" r="3.8" fill="#f4fff9" />
+            <circle cx="194" cy="156" r="4" fill="#2bff74" />
+            <circle cx="316" cy="98" r="4" fill="#2bff74" />
+            <circle cx="270" cy="168" r="3.8" fill="#2fd8f5" />
         </g>
         <g stroke="#2eff75" strokeWidth="1.2" opacity="0.22">
-            <path d="M22 812 h12 v12 h-12 z" />
+            <path d="M22 220 h12 v12 h-12 z" />
         </g>
     </svg>
 );
 
 const StudioBackdrop: React.FC = () => (
-    <>
-        <div className="studio-bg" aria-hidden="true">
-            <div className="studio-grid" />
-            <div className="studio-scan" />
-            <div className="studio-vignette" />
-        </div>
-        <StudioCircuits />
-    </>
+    <div className="studio-bg" aria-hidden="true">
+        <div className="studio-grid" />
+        <div className="studio-scan" />
+        <div className="studio-vignette" />
+    </div>
 );
 
 const WishStudioApp: React.FC = () => {
@@ -287,7 +284,10 @@ const WishStudioApp: React.FC = () => {
                         </div>
                     </div>
                 ))}
-                <div className="studio-footer-line">STUDIO TERMINAL · 001</div>
+                <div className="studio-footer">
+                    <div className="studio-footer-line">STUDIO TERMINAL · 001</div>
+                    <StudioCircuits />
+                </div>
             </div>
         </div>
     );

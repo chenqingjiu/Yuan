@@ -592,13 +592,13 @@
 }
 .ew-fern {
   position: absolute;
-  left: -10px;
+  left: -12px;
   bottom: 42px;
   width: 48px;
   height: 164px;
   object-fit: contain;
   z-index: 6;
-  transform: scaleX(-1) rotate(-17deg);
+  transform: scaleX(-1) rotate(3deg);
   transform-origin: 50% 100%;
   filter: drop-shadow(1px 2px 2px rgba(60, 40, 18, 0.25));
   pointer-events: none;
