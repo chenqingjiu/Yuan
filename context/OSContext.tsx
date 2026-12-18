@@ -43,12 +43,13 @@ import { reportDatabaseFailure } from '../utils/databaseHealth';
 import type { AvatarTouchRecord } from '../utils/avatarTouch';
 import { clampClaudeTemperature, modelRejectsSamplingParams, stripSamplingParams } from '../utils/samplingParamCompat';
 import { buildMalformedImageDiagnostics, extractImagesInPlace, deepCloneForExport, stripBackupImages, parseImageDataUrlForBackup, type BackupObjectPath, type MalformedBackupImageDiagnostic } from '../utils/backupExport';
-import { isBlobRef, getBlobForRef, restoreBlobRef, migrateDataUrlToRef, migrateAppearancePresetBlobRefs, migrateWidgetInstanceImages, stripInlineWidgetInstanceImages, migrateChatThemeBlobRefs, resolveBlobRefsDeep, resolveRefToDataUrl, BLOBREF_PREFIX, deleteBlobRefIfUnreferenced } from '../utils/blobRef';
+import { isBlobRef, getBlobForRef, restoreBlobRef, migrateDataUrlToRef, migrateAppearancePresetBlobRefs, migrateWidgetInstanceImages, stripInlineWidgetInstanceImages, migrateThemeWidgetImages, stripInlineThemeWidgetImages, migrateChatThemeBlobRefs, resolveBlobRefsDeep, resolveRefToDataUrl, BLOBREF_PREFIX, deleteBlobRefIfUnreferenced } from '../utils/blobRef';
 import { resolveBlobRefsInRequestBody } from '../utils/apiBlobRefs';
 import { createRestoreImageCache, collectBlobRefs, writeBlobsToZip, readBlobsIndex, restoreBlobsFromZip, restoreAssetFilesInPlace } from '../utils/backupBlobs';
 import { missingBackupAssetsSummary, writeMissingBackupAssets, type BackupExportOptions, type BackupMissingAsset } from '../utils/backupMissingAssets';
 import { readBackupPreferences } from '../utils/backupPreferences';
 import { mergeAppliedTheme, selectBeautyShareContents, type BeautyShareSelection } from '../utils/beautyShareContents';
+import { withCleanHomeShortcuts } from '../utils/homeShortcuts';
 import { initPwaIcon, clearPwaIcon } from '../utils/appIcon';
 import { LEGACY_DEFAULT_WALLPAPER, isLegacyDefaultWallpaper, shouldPreserveLegacyDefaultWallpaper } from '../utils/wallpaperCompat';
 import { migrateSharkpanAssets } from '../utils/sharkpanAssetMigration';
@@ -3021,15 +3022,14 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   }, [isDataLoaded]);
 
   const updateTheme = async (updates: Partial<OSTheme>) => {
+    const savingShortcut = 'homeShortcuts' in updates && Object.keys(updates).length === 1;
     updates = decorationSelection(theme, updates, 'global');
     // 恢复不含桌面坐标布局的旧备份时，让备份里的图标顺序生效，别被本机已有的坐标布局盖住（判断条件见 utils/launcherLayout.ts）
     updates = resetLayoutsForLegacyOrder(updates);
     stopBeautyForThemeChange(updates);
     // 照片组件实例的图：从预设、备份带进来的 data: 先转成令牌（为什么不能像槽位图那样只在写 localStorage 时剥，见 migrateWidgetInstanceImages）。
     // 只在真有要转的值时才 await，平时的组件设置改动照旧同步进 state。
-    if (updates.launcherWidgetInstances && stripInlineWidgetInstanceImages(updates.launcherWidgetInstances) !== updates.launcherWidgetInstances) {
-        updates = { ...updates, launcherWidgetInstances: await migrateWidgetInstanceImages(updates.launcherWidgetInstances) };
-    }
+    if (stripInlineThemeWidgetImages(updates) !== updates) updates = await migrateThemeWidgetImages(updates);
     // 外观字体：上传、旧备份、旧预设带来的 data URL 先存进字体库，主题里只记编号。
     // 字体校验不通过时保留 data URL，走下面的旧存法，不让这次设置失败。
     if (typeof updates.customFont === 'string' && updates.customFont.startsWith('data:')) {
@@ -3062,7 +3062,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     if ('lockWallpaper' in updates) {
         newTheme.lockWallpaper = await resolveLockWallpaperStoredValue(lockWallpaper);
     }
-    setTheme(newTheme);
+    if (!savingShortcut) setTheme(newTheme);
 
     // Legacy single-image asset is permanently banned — always delete, never save.
     await DB.deleteAsset('launcherWidgetImage');
@@ -3128,7 +3128,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
     // Save lightweight settings to LocalStorage (strip data URIs & blob object URLs)
     // blob: objectURL 是本次会话临时的，重启后失效——不能进 LS，清空让加载路径从 assets 重新解析。
-    const lsTheme = { ...newTheme };
+    const lsTheme = { ...stripInlineThemeWidgetImages(newTheme) };
     if (lsTheme.wallpaper && (lsTheme.wallpaper.startsWith('data:') || lsTheme.wallpaper.startsWith('blob:'))) lsTheme.wallpaper = '';
     if (lsTheme.lockWallpaper && (lsTheme.lockWallpaper.startsWith('data:') || lsTheme.lockWallpaper.startsWith('blob:'))) lsTheme.lockWallpaper = undefined;
     // Banned legacy field — never persist.
@@ -3142,9 +3142,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         }
         lsTheme.launcherWidgets = cleanWidgets;
     }
-    // 照片组件实例的图上面已转成令牌，这里兜底：state 里万一还有 data: / blob:，也不落 localStorage
-    lsTheme.launcherWidgetInstances = stripInlineWidgetInstanceImages(lsTheme.launcherWidgetInstances);
-
     // Strip data URIs from desktop decorations for LS
     if (lsTheme.desktopDecorations) {
         lsTheme.desktopDecorations = lsTheme.desktopDecorations.map(d => ({
@@ -3158,8 +3155,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
     try {
         localStorage.setItem('os_theme', JSON.stringify(lsTheme));
+        if (savingShortcut) setTheme(newTheme);
     } catch (e) {
-        // quota 满时静默失败 = 用户这次看着正常、下次启动主题回初始。必须让用户知道。
+        if (savingShortcut) throw e;
         console.warn('[updateTheme] localStorage 写入失败', e);
         addToast('主题没能保存到本地（存储空间可能已满），重启后可能会还原', 'error');
     }
@@ -4163,7 +4161,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       const old=JSON.parse(existing) as AppearancePreset;
       const raw=data as any;
       if(raw?.type!=='sully_appearance_preset'||!raw.theme)throw Error('主题格式无效');
-      const presetTheme={...raw.theme};
+      const presetTheme=withCleanHomeShortcuts({...raw.theme});
       if(presetTheme.wallpaper?.startsWith('blob:'))presetTheme.wallpaper=(await DB.getAsset('wallpaper'))||'';
       if(presetTheme.lockWallpaper?.startsWith('blob:'))presetTheme.lockWallpaper=(await DB.getAsset('lock_wallpaper'))||undefined;
       const preset=await migrateAppearancePresetBlobRefs({id,name:raw.name||old.name,createdAt:old.createdAt,theme:presetTheme,customIcons:raw.customIcons,chatThemes:raw.chatThemes,chatLayout:raw.chatLayout} as AppearancePreset);
@@ -4189,6 +4187,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       // 预设里的壁纸可能是 blobref 令牌（本机 blob_assets），导出到别的设备会失效——
       // 先深拷贝再把令牌解析回 data:image，保证导出文件自包含可移植。
       const exportPreset = deepCloneForExport(selection ? selectBeautyShareContents(pack, selection) : pack);
+      if (exportPreset && typeof exportPreset === 'object' && 'theme' in exportPreset && exportPreset.theme) {
+        exportPreset.theme = withCleanHomeShortcuts(exportPreset.theme);
+      }
       await resolveBlobRefsDeep(exportPreset);
       // 外观字体在本机只是字体库编号，导出文件要自包含：换回内嵌的字体文件；文件已不在就不带字体。
       const exportTheme = (exportPreset as any).theme;

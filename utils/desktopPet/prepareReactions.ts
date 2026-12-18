@@ -6,8 +6,9 @@ import { createMotion } from './reactionMotion.js';
 import { prepareDrawing } from './drawParts';
 import { hiddenFeatures } from './faceVisibility';
 
+const nativeEyes = ['eyes', 'sclera', 'iris', 'lid', 'glint'];
 const featureLayers = {
-  eyes: ['eyes','sclera','iris','lid','glint','sl','sr','morningEyes','weep','dropR','singEyes','dizzyEyes'],
+  eyes: [...nativeEyes,'sl','sr','morningEyes','weep','dropR','singEyes','dizzyEyes'],
   brows: ['brows'],
   nose: ['nose'],
   mouth: ['mouth','sm','90','sweetSmile','smallFrown'],
@@ -30,6 +31,19 @@ async function loadLayer(source: string) {
   }
 }
 
+function clipPortrait(ctx:CanvasRenderingContext2D) {
+  ctx.beginPath();
+  ctx.rect(-60, -60, 520, 381);
+  ctx.clip();
+}
+
+function clearLayer(layer: CanvasRenderingContext2D, target: HTMLCanvasElement) {
+  if (layer.canvas.width < target.width) layer.canvas.width = target.width;
+  if (layer.canvas.height < target.height) layer.canvas.height = target.height;
+  layer.setTransform(1, 0, 0, 1, 0, 0);
+  layer.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
+}
+
 export async function prepareReactions(project: Project, sully: boolean, signal: AbortSignal) {
   signal.throwIfAborted();
   const hidden = new Set(hiddenFeatures(project));
@@ -37,11 +51,12 @@ export async function prepareReactions(project: Project, sully: boolean, signal:
   const hideFace = project.hideFace === true;
   const runtime = await loadPetRuntime();
   signal.throwIfAborted();
-  const { sources, tone, eyeColors, browColors } = await runtime.stickerLayers(project);
+  const { sources, tone, eyeColors, browColors, eyesOverHair, browsOverHair } = await runtime.stickerLayers(project);
   signal.throwIfAborted();
   if (sully) {
     const { default: exclusive } = await import('./sullyReactions.json');
     delete sources.eyes;
+    delete sources.throughEyes;
     Object.assign(sources, exclusive);
   }
   // Some original sticker packs supply separate eye and mouth images.
@@ -60,7 +75,15 @@ export async function prepareReactions(project: Project, sully: boolean, signal:
   }
   signal.throwIfAborted();
   const drawPart = prepareDrawing(tone, sully ? ['#b56bae', '#b56bae'] : eyeColors, browColors, hidden);
+  // v19 added the brow layer and lets the eyes show through side locks too.
+  // Reuse the scratch canvases across frames and both sticker sizes.
+  const throughHair = eyesOverHair && (images.fronthair || (browsOverHair && images.earhair));
+  const combineHair = !!(browsOverHair && images.fronthair && images.earhair);
+  const throughLayers = browsOverHair ? [...nativeEyes, 'brows'] : nativeEyes;
+  let eyes: CanvasRenderingContext2D | null | undefined;
+  let hair: CanvasRenderingContext2D | null | undefined;
   function layerPainter(c: CanvasRenderingContext2D) {
+    let captured = false;
     return function paint(ids: string | number | (string | number)[]) {
       for (const k of Array.isArray(ids) ? ids : [ids]) {
         if (skip.has(String(k))) continue;
@@ -69,13 +92,55 @@ export async function prepareReactions(project: Project, sully: boolean, signal:
           drawPart(c, String(k));
           continue;
         }
-        c.save();
-        if (['torso', 'coatBack', 'back2', 'back1', 'earhair'].includes(String(k))) {
-          c.beginPath();
-          c.rect(-60, -60, 520, 381);
-          c.clip();
+        const locks = k === 'earhair';
+        const hairPart = locks || k === 'fronthair';
+        // The two moving layers are consecutive. Paint each SVG just once,
+        // then use the same bitmap for both the visible hair and its mask.
+        if (captured && locks && combineHair && hair === undefined) hair = document.createElement('canvas').getContext('2d');
+        const combined = captured && hairPart && hair;
+        if (combined) {
+          if (locks) clearLayer(combined, c.canvas);
+          combined.save();
+          combined.setTransform(c.getTransform());
+          if (locks) clipPortrait(combined);
+          combined.drawImage(img, -60, -60, 520, 520);
+          combined.restore();
+          if (locks) continue;
         }
-        c.drawImage(img, -60, -60, 520, 520);
+        c.save();
+        if (combined) {
+          c.setTransform(1, 0, 0, 1, 0, 0);
+          c.drawImage(combined.canvas, 0, 0);
+        } else {
+          if (locks || ['torso', 'coatBack', 'back2', 'back1'].includes(String(k))) clipPortrait(c);
+          c.drawImage(img, -60, -60, 520, 520);
+        }
+        if (throughHair && throughLayers.includes(String(k))) {
+          if (eyes === undefined) eyes = document.createElement('canvas').getContext('2d');
+          if (eyes) {
+            if (!captured) clearLayer(eyes, c.canvas);
+            eyes.setTransform(c.getTransform());
+            eyes.drawImage(k === 'eyes' ? images.throughEyes ?? img : img, -60, -60, 520, 520);
+            captured = true;
+          }
+        } else if (hairPart && captured && eyes && !(locks && combineHair)) {
+          // Only v18 subtracts the locks before masking against the fringe.
+          const subtract = locks && !browsOverHair;
+          eyes.save();
+          if (combined) eyes.setTransform(1, 0, 0, 1, 0, 0);
+          else eyes.setTransform(c.getTransform());
+          if (subtract) clipPortrait(eyes);
+          eyes.globalCompositeOperation = subtract ? 'destination-out' : 'destination-in';
+          if (combined) eyes.drawImage(combined.canvas, 0, 0);
+          else eyes.drawImage(img, -60, -60, 520, 520);
+          eyes.restore();
+          if (!subtract) {
+            if (!combined) c.setTransform(1, 0, 0, 1, 0, 0);
+            c.globalAlpha *= 0.4;
+            c.drawImage(eyes.canvas, 0, 0);
+            captured = false;
+          }
+        }
         c.restore();
       }
     };

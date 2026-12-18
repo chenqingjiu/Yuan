@@ -1,7 +1,8 @@
 // Curated full-body looks. Each look lists the pieces to wear and one colour
 // per garment; accent regions follow that garment's own palette rules, so a
 // look stays consistent with what the colour swatches would produce by hand.
-import {garmentPalette,garmentTemplate,wornStyles} from './figure.js';
+import {garmentPalette,garmentTemplate,paletteTint,regionColor,wornStyles} from './figure.js';
+import {trimInsideDefault} from './trims.js';
 
 export const lookTags=[['sweet','甜美'],['school','学院'],['daily','日常'],['cool','帅气'],['fantasy','幻想'],['festive','节日'],
   ['work','通勤'],['sport','运动'],['home','居家'],['outing','出游'],['stage','舞台']];
@@ -12,6 +13,54 @@ const builtInTags={
 export function lookTag(outfit){
   return outfit.tag || builtInTags[outfit.name] || 'daily';
 }
+// Keep a reference palette for the worn preset only. Other slots can still
+// hold an earlier accessory. Copies are distinct garments, even on one layer.
+export function lookPalette(look,parts,lead){
+  const ids=new Set(Object.values(look.clothes).flatMap(wornStyles));
+  const pieces=parts.filter(p=>ids.has(p.garment));
+  const main=pieces.find(p=>p.garment===lead) || pieces[0];
+  if(!main)return null;
+  // wearGarments renumbers trims to avoid collisions. Match the corresponding
+  // trims on each host in insertion order, including repeated stripes.
+  const trims=[...(look.trims || [])];
+  const colors=new Map(pieces.map(p=>[p,look.edits?.[p.id] || {}]));
+  for(const p of parts){
+    if(!p.trim || !ids.has(p.trim.host.split(':')[0]))continue;
+    const index=trims.findIndex(t=>t.host===p.trim.host && t.kind===p.trim.kind);
+    if(index<0)continue;
+    const [source]=trims.splice(index,1);
+    colors.set(p,look.edits?.[source.id+':whole'] || {});
+  }
+  const original=colors.get(main).color || main.color;
+  function apply(state,color){
+    const paint=paletteTint(original,color);
+    let edits=state.edits;
+    for(const [p,base] of colors){
+      const current=edits[p.id] || {};
+      const next=paint(base.color || p.color);
+      const patch={};
+      if(next!==(current.color || p.color).toLowerCase())patch.color=next;
+      for(const region of p.regions || []){
+        const shade=regionColor(p,region,base);
+        if(!shade || current.unifiedRegions)continue;
+        const tint=paint(shade);
+        if(tint===regionColor(p,region,current)?.toLowerCase())continue;
+        patch.regionColors ??= {...current.regionColors};
+        patch.regionColors[region.key]=tint;
+      }
+      if(p.trim?.kind==='hem-fold-1'){
+        const inside=paint(base.trimInsideColor || trimInsideDefault);
+        if(inside!==(current.trimInsideColor || trimInsideDefault).toLowerCase())patch.trimInsideColor=inside;
+      }
+      if(!Object.keys(patch).length)continue;
+      if(edits===state.edits)edits={...edits};
+      edits[p.id]={...current,...patch};
+    }
+    return edits===state.edits?state:{...state,edits};
+  }
+  return {main,apply};
+}
+
 function paintPart(part,spec){
   if(!spec)return null;
   const own=typeof spec==='string'?{color:spec}:spec;
@@ -90,7 +139,10 @@ export function expandLook(data,look){
     ...(look.tag && {tag:look.tag}),
     ...(look.source && {source:look.source}),
     ...(look.shelf && {shelf:look.shelf}),
-    figure:{clothes:structuredClone(look.clothes),edits:seatSailorKnot(data,look.clothes,edits),trims:structuredClone(look.trims || [])},
+    figure:{
+      clothes:structuredClone(look.clothes),edits:seatSailorKnot(data,look.clothes,edits),trims:structuredClone(look.trims || []),
+      ...(look.combinations && {combinations:structuredClone(look.combinations)}),
+    },
   };
 }
 
@@ -136,7 +188,7 @@ const extras={
   collar:[['cloth-10','light'],['cloth-11','light'],['cloth-46','light'],['cloth-47','main'],['cloth-183','light'],['cloth-48','accent']],
   sock:[['cloth-19','light'],['cloth-19','dark'],['cloth-20','light'],['cloth-66','light'],['cloth-67','light'],['cloth-68','light']],
   shoe:[['cloth-21','dark'],['cloth-22','dark'],['cloth-69','accent'],['cloth-70','main'],['cloth-71','light'],['cloth-89','light'],['cloth-92',null]],
-  headwear:[['cloth-29','dark'],['cloth-34','accent'],['cloth-35',null],['cloth-82','light'],['cloth-114','accent'],['cloth-32','light'],['cloth-33',null],['cloth-36',null],['cloth-38','light'],['cloth-101',null],['cloth-119',null],['cloth-120','main'],['cloth-121',null],['cloth-122',null]],
+  headwear:[['cloth-29','dark'],['cloth-34','accent'],['cloth-35',null],['cloth-82','light'],['cloth-114','accent'],['cloth-32','light'],['cloth-33',null],['cloth-36',null],['cloth-38','light'],['cloth-101',null],['cloth-119',null],['cloth-120','main'],['cloth-266',null],['cloth-267',null],['cloth-122',null]],
   bow:[['cloth-12','accent'],['cloth-13','accent'],['cloth-14','accent'],['cloth-49','accent'],['cloth-52','accent'],['cloth-117','dark'],['cloth-184','accent']],
   face:[['cloth-115','dark'],['cloth-116','dark'],['cloth-133',null],['cloth-134',null],['cloth-135',null],['cloth-136',null]],
   bag:[['cloth-72',null],['cloth-73',null],['cloth-74',null],['cloth-100',null]],

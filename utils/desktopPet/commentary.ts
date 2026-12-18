@@ -8,6 +8,7 @@ import {safeFetchJson,extractJson} from '../safeApi';
 import {readAssistantMessage,splitInlineThinking} from '../assistantThinking';
 import {nowInTimeZone,resolveCharTimeZone} from '../timezone';
 import {isPetMotion,type PetState,type Line,type Motion} from './state';
+import {isSelfPet} from './self';
 
 export const appLabel=(id:AppID)=>INSTALLED_APPS.find(app=>app.id===id)?.name || '桌面';
 export function cleanSummary(value:string){
@@ -18,25 +19,13 @@ export function blocked(app:AppID,state:Pick<PetState,'muted'>,locked=false,doc=
     return passwordShown || locked || doc.hidden || state.muted.includes(app) || !!doc.querySelector('dialog[open], [data-app-lock-screen], [data-pet-private], input[type=password]:focus, [autocomplete=one-time-code]:focus');
 }
 export function screenSummary(app:AppID,state:PetState,chars:CharacterProfile[],activeName:string,entered:number){
-    if(blocked(app,state))return null;
+    if(chars.some(c=>isSelfPet(c.id))||blocked(app,state))return null;
     const time=new Date(),music=loadMusicPlaybackSnapshot();
     const label=appLabel(app);
     // Only app-authored semantic labels can leave this view. Never traverse form or chat text.
     const scene=document.querySelector<HTMLElement>('[data-pet-scene]')?.dataset.petScene;
     let excerpt='';
-    if(app===AppID.FriendFeed){
-        const text=document.querySelector<HTMLElement>('.friend-feed [data-pet-public-excerpt]');
-        if(text){
-            const box=text.getBoundingClientRect();
-            const y=Math.max(0,box.top)+4;
-            if(y<Math.min(innerHeight,box.bottom) && text.contains(document.elementFromPoint(box.left+box.width/2,y))){
-                const paragraph=text.textContent?.split('\n')[0] || '';
-                if(!/密码|密钥|验证码|救援码|恢复码|口令|token|password|api.?key|secret/i.test(paragraph))excerpt=cleanSummary(paragraph).slice(0,90);
-            }
-        }
-    }
-    const detail=app===AppID.Settings?'调整系统设置':app===AppID.Chat?'私聊对象 '+activeName:
-        app===AppID.CheckPhone?(scene || '在挑选手机'):scene || '';
+    const detail=app===AppID.Settings?'调整系统设置':app===AppID.Chat?'私聊对象 '+activeName:scene || '';
     const song=music?.playing && music.current && chars.every(c=>canCharSeeUserListening(c,{songName:music.current!.name},music.listeningTogetherWith.includes(c.id)))?music.current.name:'';
     return cleanSummary([label,detail,excerpt,'停留约'+Math.floor((Date.now()-entered)/60000)+'分钟',
         '设备时间 '+time.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}),time.getHours()<5?'深夜':'',
@@ -48,7 +37,7 @@ import {readSlot} from './preset';
 export {readSlot,saveSlot} from './preset';
 export function effectivePetApi(slot:Slot|null,presets:ApiPreset[],global:APIConfig,char:CharacterProfile){
     const preset=slot?.presetId && presets.find(p=>p.id===slot.presetId);
-    return resolveDialogueApi(global,char,preset?pickDialogueApi(preset.config):slot?.config);
+    return resolveDialogueApi(global,isSelfPet(char.id)?undefined:char,preset?pickDialogueApi(preset.config):slot?.config);
 }
 export function parseLines(raw:string,chars:Pick<CharacterProfile,'id'|'name'>[]):Line[]{
     const body=splitInlineThinking(raw).content.trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gi,'');
@@ -69,6 +58,8 @@ export function parseLines(raw:string,chars:Pick<CharacterProfile,'id'|'name'>[]
 }
 export async function petDialogueContext(lead:CharacterProfile,user:UserProfile,signal:AbortSignal,realtimeConfig:RealtimeConfig|undefined,
     rules:string,scene:string,caption:string,recallQueryHint:string){
+    // 自己没有绑定私聊。只使用工坊或来信提供的素材，不进入角色上下文、记忆和世界书管线。
+    if(isSelfPet(lead.id))return [{role:'system',content:rules+'\n'+scene},{role:'user',content:caption}];
     const {loadCharacterContextRange}=await import('../chatContextRange');
     const {buildChatRequestPayload}=await import('../chatRequestPayload');
     const [range,groups,emojis,categories]=await Promise.all([loadCharacterContextRange(lead),DB.getGroups(),DB.getEmojis(),DB.getEmojiCategories()]);
@@ -82,6 +73,7 @@ export async function petDialogueContext(lead:CharacterProfile,user:UserProfile,
 }
 
 export async function comment(lead:CharacterProfile,user:UserProfile,api:APIConfig,presets:ApiPreset[],view:{text:string;image?:string},valid:()=>boolean,signal:AbortSignal,realtimeConfig?:RealtimeConfig,automatic=false){
+    if(isSelfPet(lead.id))throw Error('自己的桌宠不能借眼看屏幕');
     const config=effectivePetApi(await readSlot(),presets,api,lead);
     if(!config.baseUrl || !config.model)throw Error('请先配置对话 API');
     const meta={appId:AppID.DesktopPet,appName:'随行桌宠',charId:lead.id,charName:lead.name,purpose:'桌宠界面吐槽'};

@@ -4,6 +4,17 @@ import {trackEvent} from '../analytics';
 
 vi.mock('../analytics',()=>({trackEvent:vi.fn()}));
 
+it('收回与头像换宠仅上报固定动作，不传出勤位、伙伴身份和错误原文',()=>{
+    vi.mocked(trackEvent).mockClear();
+    const actions=['收回桌宠','启用','头像换宠','出勤','阵容写入失败'] as const;
+    actions.forEach(action=>petEvent(action));
+    petEvent('收回桌宠：自己' as never);
+    petEvent('头像换宠：2号位' as never);
+    petEvent('阵容写入失败：私人内容' as never);
+    expect(vi.mocked(trackEvent).mock.calls).toEqual(actions.map(动作=>['随行桌宠互动',{动作}]));
+    vi.mocked(trackEvent).mockClear();
+});
+
 it('写信只记录固定动作，不接收地名、见闻或错误原文',()=>{
     vi.mocked(trackEvent).mockClear();
     const actions=['归来写信','旅行册补写','旅行册重写','来信写好','来信失败'] as const;
@@ -21,6 +32,38 @@ it('跟唱只发送固定动作，拒绝歌名、主唱和歌词',()=>{
     petEvent('指定主唱：角色姓名' as never);
     petEvent('跟唱开始：私有歌词与曲名' as never);
     expect(vi.mocked(trackEvent).mock.calls).toEqual(actions.map(动作=>['随行桌宠互动',{动作}]));
+    vi.mocked(trackEvent).mockClear();
+});
+
+it('全局 Roll 只记录随机造型的成功或失败，拒绝角色名、素材名和报错原文',()=>{
+    vi.mocked(trackEvent).mockClear();
+    recordStudioAction('random','角色名');
+    recordStudioAction('random-failed','私人文件.svg');
+    recordStudioAction('random:私人文件.svg');
+    recordStudioAction('random-failed:私人报错','svg');
+    expect(vi.mocked(trackEvent).mock.calls).toEqual([
+        ['随行桌宠互动',{动作:'随机造型'}],
+        ['随行桌宠互动',{动作:'随机造型失败'}],
+    ]);
+    vi.mocked(trackEvent).mockClear();
+});
+
+it('造型室组合仅统计套用范围，丢弃素材名、颜色、预设编号和未知消息',()=>{
+    vi.mocked(trackEvent).mockClear();
+    recordStudioAction('preset-hair','私人素材.svg');
+    recordStudioAction('preset-front','#ff7621');
+    recordStudioAction('preset-back','back2_03');
+    recordStudioAction('preset-face',{name:'私人角色'});
+    recordStudioAction('preset-face:私人素材','svg');
+    recordStudioAction('preset-hair-03','bitmap');
+    recordStudioAction(['preset-front']);
+    recordStudioAction('constructor');
+    expect(vi.mocked(trackEvent).mock.calls).toEqual([
+        ['随行桌宠互动',{动作:'套用整套发型'}],
+        ['随行桌宠互动',{动作:'套用前发组合'}],
+        ['随行桌宠互动',{动作:'套用后发组合'}],
+        ['随行桌宠互动',{动作:'套用整脸组合'}],
+    ]);
     vi.mocked(trackEvent).mockClear();
 });
 

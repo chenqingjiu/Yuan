@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core';
+import { isAndroidDevice } from '../../utils/iosStandalone';
 import { AppID } from '../../types';
 
 type PreloadConnection = {
@@ -11,10 +13,16 @@ type PreloadNavigator = {
   connection?: PreloadConnection;
 };
 
+// Android 浏览器和安装包都等点按确认。划过图标和桌面空闲时不要解析整批 App。
+export const waitForAppClick = (platform = Capacitor.getPlatform()): boolean =>
+  platform === 'android' || (platform === 'web' && (isAndroidDevice() || /HarmonyOS|OpenHarmony/i.test(globalThis.navigator?.userAgent ?? '')));
+
 /** Low-end / constrained devices keep all bandwidth and CPU for explicit user actions. */
 export const shouldUseIdleAppPreload = (
   nav: PreloadNavigator = navigator as Navigator & PreloadNavigator,
+  platform = Capacitor.getPlatform(),
 ): boolean => {
+  if (waitForAppClick(platform)) return false;
   const connection = nav.connection;
   if (connection?.saveData) return false;
   if (connection?.effectiveType === 'slow-2g' || connection?.effectiveType === '2g') return false;

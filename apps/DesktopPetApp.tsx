@@ -1,4 +1,7 @@
 import {usePetLooks} from '../utils/desktopPet/usePetLooks';
+import {hasActivePets,isPetReleased} from '../utils/desktopPet/petRecord';
+import {BUILTIN_SULLY_ID} from '../utils/sullyIdentity';
+import {isSelfPet,withSelfPet} from '../utils/desktopPet/self';
 import {rememberLetter} from '../utils/desktopPet/travelLetter';
 import {PetRaising, TideSnackSvg} from '../components/desktopPet/PetRaising';
 import {PetCompanionPicker} from '../components/desktopPet/PetCompanionPicker';
@@ -29,6 +32,7 @@ import {
     resolvePetTheme,
     PET_SIZE_PX,
     setPetScalePx,
+    setPetReleased,
     setStillPet,stagePet,
     snacks,
     togglePet,
@@ -65,6 +69,26 @@ const tabs = [
 ] as const;
 
 type Page = (typeof tabs)[number][0];
+
+const NO_CHARACTERS: CharacterProfile[] = [];
+
+// The default project is ready before its PNG. Keep the live slot stable
+// when the static portraits arrive so PetFigure won't rebuild the rig.
+function useAppPetLooks(people: CharacterProfile[], state: PetState | null, showRoster: boolean) {
+    const preset = React.useMemo(() => people.filter(c => c.id === BUILTIN_SULLY_ID), [people]);
+    const ids = state?.active;
+    const active = ids?.includes(BUILTIN_SULLY_ID);
+    // With no valid attendance, the stage shows the first character.
+    const fallback = React.useMemo(() => !!ids && people[0]?.id === BUILTIN_SULLY_ID &&
+        !ids.some(id => people.some(c => c.id === id)), [people, ids]);
+    const live = usePetLooks(active || fallback || showRoster ? preset : NO_CHARACTERS, {liveOnly: true});
+    const previews = usePetLooks((active || showRoster) && !live.loading ? preset : NO_CHARACTERS);
+    const performer = live.characters[0], preview = previews.characters[0];
+    const member = preview?.chibiStudio?.vectorPet?.img ? preview : performer;
+    const characters = React.useMemo(() => member && member !== preset[0]
+        ? people.map(c => c === preset[0] ? member : c) : people, [member, people, preset]);
+    return {characters, performer, loadingLook: live.loading && (active || fallback)};
+}
 
 const STAGE_TRICKS: ReadonlyArray<{id: Motion; label: string}> = [
     {id: 'wave', label: '打招呼'},
@@ -128,9 +152,12 @@ const THEMES: ReadonlyArray<{id: PetTheme; label: string}> = [
 
 export default function DesktopPetApp() {
     const os = useOS();
-    const {characters,loading:loadingLook}=usePetLooks(os.characters);
     const {state, error} = usePets();
     const [page, setPage] = useState<Page>('stage');
+    const [pickerOpen, setPickerOpen] = useState(false);
+    const browsing=page==='travel'||page==='journal';
+    const people=React.useMemo(()=>withSelfPet(os.characters,os.userProfile),[os.characters,os.userProfile]);
+    const {characters,performer,loadingLook} = useAppPetLooks(people, state, pickerOpen || browsing);
     const [openPacking, setOpenPacking] = useState(false);
     const outing = useRef<HTMLElement>(null);
     React.useLayoutEffect(() => {
@@ -168,8 +195,23 @@ export default function DesktopPetApp() {
     </Suspense>;
     const [busy, setBusy] = useState(false);
     const [switchingLook,setSwitchingLook]=useState(false);
-    const [pickerOpen, setPickerOpen] = useState(false);
-    const [pickerSlot, setPickerSlot] = useState<number | null>(null);
+    const [pickerTarget, setPickerTarget] = useState<{slot:number;id?:string} | null>(null);
+    const active = (state?.active || [])
+        .map(id => characters.find(c => c.id === id))
+        .filter((c): c is CharacterProfile => Boolean(c));
+    const latestRoster=useRef(active);
+    latestRoster.current=active;
+    const changedRoster='阵容已变化，请重新选择伙伴';
+    function removeMissingMembers(s:PetState){
+        s.active=s.active.filter(id=>characters.some(c=>c.id===id));
+    }
+    const staleTarget=!!pickerTarget && active[pickerTarget.slot]?.id!==pickerTarget.id;
+    useEffect(()=>{
+        if(pickerOpen && staleTarget){
+            setPickerOpen(false);
+            os.addToast(changedRoster,'info');
+        }
+    },[pickerOpen,staleTarget,os.addToast]);
     const [outfitOpen, setOutfitOpen] = useState(false);
     const [stageMenu, setStageMenu] = useState('');
     const [more,setMore]=useState<'menu'|'background'|'stickers'|null>(null);
@@ -214,7 +256,7 @@ export default function DesktopPetApp() {
 
     const {requestConfirm, confirmDialog} = useConfirmDialog({portal: true});
 
-    usePetSettlement(state?.enabled && state.active.length ? null : state);
+    usePetSettlement(state && hasActivePets(state) ? null : state);
 
     useAppShortcut(AppID.DesktopPet, intent => {
         closeMore();setStudio('');setWelcome('');setVisiting('');setAllNotes(false);
@@ -260,17 +302,37 @@ export default function DesktopPetApp() {
     const theme = resolvePetTheme(state);
     const scalePx = resolvePetScalePx(state);
 
-    const active = state.active
-        .map(id => characters.find(c => c.id === id))
-        .filter((c): c is CharacterProfile => Boolean(c));
     const primary=primaryPet(active.map(c=>c.id),state.primaryId);
     const cared=active.find(c=>c.id===primary);
     const pet=cared&&state.pets[cared.id];
-    const browsing=page==='travel'||page==='journal';
     const resting=browsing?characters.filter(c=>state.pets[c.id]&&!state.active.includes(c.id)):[];
     const reader=browsing && visiting && characters.find(c=>c.id===visiting&&state.pets[c.id]);
     const char=reader||cared||(browsing?resting[0]:characters[0]);
-    const showcaseList=(active.length?active:char?[char]:[]).map(c=>stagePet(c,state));
+    const released=!!char && isPetReleased(state,char.id);
+    async function toggleRelease(){
+        if(!char)return;
+        const id=char.id;
+        const stale=new Error(changedRoster);
+        let changed=false;
+        try{
+            await changePets(s=>{
+                removeMissingMembers(s);
+                if(!active.length && !s.active.length){
+                    togglePet(s,id);
+                    changed=true;
+                }
+                if(!s.active.includes(id))throw stale;
+                // Apply the action shown when pressed, even if another write just finished.
+                changed=setPetReleased(s,id,!released) || changed;
+            });
+            if(changed)petEvent(released?'收回桌宠':'启用');
+        }catch(error){
+            if(error!==stale)petEvent('阵容写入失败');
+            os.addToast(error===stale?changedRoster:'未能保存桌宠显示状态，请重试','error');
+        }
+    }
+    const onStage=(c:CharacterProfile)=>stagePet(performer?.chibiStudio?.vectorPet && performer.id===c.id ? performer : c,state);
+    const showcaseList=page==='stage'?(active.length?active:char?[char]:[]).map(onStage):[];
     const still=!!char && !!state.stillIds?.includes(char.id);
     async function switchLook(id:string,useStill:boolean){
         if(switchingLook || useStill===still)return;
@@ -338,9 +400,39 @@ export default function DesktopPetApp() {
 
     const openPickerForSlot = (slotIdx: number | null) => {
         closeMore();setStageMenu('');
-        setPickerSlot(slotIdx);
+        setPickerTarget(slotIdx===null?null:{slot:slotIdx,id:active[slotIdx]?.id});
         setPickerOpen(true);
     };
+    async function confirmReplacement(slot:number,member:CharacterProfile){
+        if(!await requestConfirm({
+            title:'替换这位桌宠？',
+            message:`为第 ${slot+1} 位的「${member.name}」挑选替换伙伴。原来的造型和记录都会保留。`,
+            confirmText:'挑选伙伴',variant:'info',
+        }))return;
+        if(latestRoster.current[slot]?.id!==member.id){
+            os.addToast(changedRoster,'info');
+            return;
+        }
+        openPickerForSlot(slot);
+        petEvent('头像换宠');
+    }
+    async function pickForSlot(slot:number,c:CharacterProfile){
+        const stale=new Error(changedRoster);
+        try{
+            await changePets(s=>{
+                removeMissingMembers(s);
+                // Another tab may have changed the occupant since confirmation.
+                if(pickerTarget?.slot!==slot || s.active[slot]!==pickerTarget.id || s.active.includes(c.id))throw stale;
+                replacePetSlot(s,slot,c.id);
+                if(pickerTarget.id || isSelfPet(c.id))s.primaryId=c.id;
+            });
+            if(pickerTarget?.id)clearStageMotion();
+            petEvent('出勤');
+        }catch(error){
+            if(error!==stale)petEvent('阵容写入失败');
+            os.addToast(error===stale?changedRoster:'未能保存出勤阵容，请重试','error');
+        }
+    }
 
     return (
         <>{workshop}<main className="pet-home" data-pet-theme={theme} data-tide={state.tide || 'day'} data-section={page}>
@@ -365,7 +457,7 @@ export default function DesktopPetApp() {
                             <TideArt photo={photo} lights={state.glints!==false}/>
                             {showcaseList.length ? (
                                 <div className="pet-tide-actors" data-count={showcaseList.length} style={{'--stage-size':scalePx} as React.CSSProperties}>
-                                    {showcaseList.map(member => {
+                                    {showcaseList.map((member,index) => {
                                         const focused = member.id === char?.id;
                                         const sailing=state.pets[member.id]?.outing?.kind==='travel';
                                         const m = stageMotion.id === member.id ? stageMotion.motion : 'idle';
@@ -373,6 +465,7 @@ export default function DesktopPetApp() {
                                             <button
                                                 type="button"
                                                 key={member.id}
+                                                data-index={index}
                                                 className={'pet-tide-actor' + (focused ? ' is-focused' : '')}
                                                 aria-label={member.name+'的舞台动作'}
                                                 aria-expanded={focused && stageMenu===member.id}
@@ -421,16 +514,16 @@ export default function DesktopPetApp() {
                                         );
                                     })}
                                 </div>
-                            ) : <p className="pet-tide-empty">在神经链接创建角色后，就能邀请伙伴了。</p>}
+                            ) : <p className="pet-tide-empty">点下方空位，邀请自己或伙伴出勤。</p>}
                             <TideWave/>
                         </section>
                         <section className="pet-tide-panel" aria-label="出勤阵容">
                             {char ? <>
-                                <TideName name={char.name} expanded={stageMenu===char.id}
+                                <TideName name={isSelfPet(char.id)&&char.name!=='自己'?char.name+' · 自己':char.name} expanded={stageMenu===char.id}
                                     click={()=>setStageMenu(stageMenu===char.id?'':char.id)}/>
                                 {stageMenu===char.id && <div className="pet-tide-tricks" role="group" aria-label="舞台动作试玩">
                                     {STAGE_TRICKS.map(trick=><button key={trick.id} type="button"
-                                        onClick={()=>triggerStageMotion(char.id,trick.id)}>{trick.label}</button>)}
+                                        onClick={()=>triggerStageMotion(char.id,trick.id)}>{isSelfPet(char.id)&&trick.id==='observe'?'张望':trick.label}</button>)}
                                 </div>}
                                 <div className="pet-tide-tools">
                                     <button type="button" onClick={()=>setOutfitOpen(true)}><TideIcon name="outfit"/>挑穿搭</button>
@@ -443,8 +536,10 @@ export default function DesktopPetApp() {
                             <div className="pet-tide-lineup">
                                 <div className="pet-tide-slots">
                                     {[0,1,2].map(i=>{
-                                        const member=active[i] && showcaseList[i];
+                                        const member=active[i] && stagePet(active[i],state);
                                         return <TideSlot key={i} slot={i} member={member} focused={!!member && member.id===char?.id}
+                                            recalled={!!member && state.recalledIds?.includes(member.id)}
+                                            onReplace={member?()=>void confirmReplacement(i,member):undefined}
                                             onSelect={()=>{
                                                 if(!member){openPickerForSlot(i);return;}
                                                 setStageMenu('');
@@ -452,16 +547,7 @@ export default function DesktopPetApp() {
                                             }}/>;
                                     })}
                                 </div>
-                                <TideRelease enabled={state.enabled} disabled={!char && !state.enabled} toggle={()=>{
-                                    const on=!state.enabled;
-                                    change(s=>{
-                                        s.enabled=on;
-                                        if(on && !active.length && char){
-                                            s.active=s.active.filter(id=>characters.some(c=>c.id===id));
-                                            if(!s.active.length)togglePet(s,char.id);
-                                        }
-                                    },()=>{if(on)petEvent('启用')});
-                                }}/>
+                                <TideRelease enabled={released} disabled={!char} toggle={toggleRelease}/>
                             </div>
                         </section>
                     </>
@@ -481,7 +567,7 @@ export default function DesktopPetApp() {
                                     </svg>
                                     {pet.outing?.kind==='travel'&&<PaperSkiff part="sail"/>}
                                     <PetFigure
-                                        char={stagePet(cared,state)}
+                                        char={onStage(cared)}
                                         animate
                                         showEffects
                                         motion={stageMotion.id === cared.id ? stageMotion.motion : 'idle'}
@@ -567,7 +653,7 @@ export default function DesktopPetApp() {
                     </Suspense>
                 ) : <TideBlank section="travel" canInvite={!!characters.length} onGo={()=>openPickerForSlot(0)}/>)}
                 {page === 'journal' && (
-                    <PetJournal entries={entries} owner={char} filter={journalFilter} readOnly={readOnly&&!allNotes}
+                    <PetJournal characters={characters} entries={entries} owner={char} filter={journalFilter} readOnly={readOnly&&!allNotes}
                         onFilter={setAllNotes} onRemove={remove} busy={busy} onTell={tellTask}
                         cards={state.cards||[]} onCare={()=>navigate('care')}/>
                 )}
@@ -613,7 +699,7 @@ export default function DesktopPetApp() {
                         <div className="pet-tide-row">桌宠形象<span><b>{char.name}</b></span></div>
                         <div className="pet-tide-segments" role="group" aria-label="桌宠形象">
                             <button type="button" data-on={still} aria-pressed={still} disabled={switchingLook}
-                                onClick={()=>void switchLook(char.id,true)}>{petImage(char)===char.avatar?'角色头像':'手办形象'}</button>
+                                onClick={()=>void switchLook(char.id,true)}>{isSelfPet(char.id)?'我的头像':petImage(char)===char.avatar?'角色头像':'手办形象'}</button>
                             <button type="button" data-on={!still} aria-pressed={!still} disabled={switchingLook}
                                 onClick={()=>void switchLook(char.id,false)}>动态造型</button>
                         </div>
@@ -654,30 +740,22 @@ export default function DesktopPetApp() {
                 onClose={() => setPickerOpen(false)}
                 characters={characters}
                 groups={os.characterGroups || []}
-                state={state}
-                targetSlot={pickerSlot}
+                state={active.length===state.active.length?state:{...state,active:active.map(c=>c.id)}}
+                targetSlot={pickerTarget?.slot??null}
                 onToggleChar={c =>
                     change(
                         s => {
-                            s.active = s.active.filter(id => characters.some(ch => ch.id === id));
+                            removeMissingMembers(s);
+                            if(pickerTarget && (c.id!==pickerTarget.id || s.active[pickerTarget.slot]!==c.id))throw Error(changedRoster);
                             togglePet(s, c.id);
+                            if (isSelfPet(c.id) && s.active.includes(c.id)) s.primaryId=c.id;
                         },
                         () => {
                             if (!state.active.includes(c.id)) petEvent('出勤');
                         },
                     )
                 }
-                onPickForSlot={(slotIdx, c) =>
-                    change(
-                        s => {
-                            s.active = s.active.filter(id => characters.some(ch => ch.id === id));
-                            replacePetSlot(s, slotIdx, c.id);
-                        },
-                        () => {
-                            petEvent('出勤');
-                        },
-                    )
-                }
+                onPickForSlot={pickForSlot}
             />
 
             <PetOutfitDrawer

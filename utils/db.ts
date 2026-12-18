@@ -2509,7 +2509,11 @@ export const DB = {
       const db = await openDB();
       return new Promise((resolve,reject)=>{
           const transaction=db.transaction(STORE_USER,'readwrite'),store=transaction.objectStore(STORE_USER),request=store.get('me');
-          request.onsuccess=()=>store.put({...profile,wardrobeOutfits:request.result?.wardrobeOutfits??profile.wardrobeOutfits,id:'me'});
+          request.onsuccess=()=>{
+              const vectorPet=request.result?.chibiStudio?.vectorPet;
+              store.put({...profile,wardrobeOutfits:request.result?.wardrobeOutfits??profile.wardrobeOutfits,
+                  ...(vectorPet && {chibiStudio:{...profile.chibiStudio,vectorPet}}),id:'me'});
+          };
           transaction.oncomplete=()=>resolve();transaction.onerror=transaction.onabort=()=>reject(transaction.error);
       });
   },

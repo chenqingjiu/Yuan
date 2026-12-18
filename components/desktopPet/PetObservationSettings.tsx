@@ -6,6 +6,8 @@ import {TideChoice} from './TideChoice';
 import {useOS} from '../../context/OSContext';
 import {autoApp,observerIds,parseObservation,observationModes,observationMinutes,type Observation} from '../../utils/desktopPet/observation';
 import {petImage,type PetState} from '../../utils/desktopPet/state';
+import {isSelfPet} from '../../utils/desktopPet/self';
+import {isPetReleased} from '../../utils/desktopPet/petRecord';
 
 function ObserverOption({char,on,select}:{char:CharacterProfile;on:boolean;select:()=>void}){
     const vector=char.chibiStudio?.vectorPet?.img;
@@ -26,16 +28,18 @@ export function PetObservationSettings({state,change,apps}:{state:PetState;chang
     const {characters}=useOS();
     const helpId=React.useId();
     const [showHelp,setShowHelp]=useState(false);
-const observation=state.observation;
+    const observation=state.observation;
+    const hasSelf=state.active.some(isSelfPet);
     const [mode,setMode]=useState<keyof typeof observationModes>(observation?.mode??'manual');
-    const [ids,setIds]=useState(()=>observation?observerIds(observation):[state.primaryId||state.active[0]].filter(Boolean));
+    const [ids,setIds]=useState(()=>observation?observerIds(observation):[state.primaryId||state.active[0]].filter(id=>id&&!isSelfPet(id)));
     const [minutes,setMinutes]=useState<Observation['minutes']>(observation?.minutes??3);
     const [scope,setScope]=useState<AppID[]>(observation?.apps??[AppID.Launcher]);
-    const active=state.active.map(id=>characters.find(c=>c.id===id)).filter((c):c is CharacterProfile=>!!c);
+    const active=state.active.filter(id=>!isSelfPet(id)).map(id=>characters.find(c=>c.id===id)).filter((c):c is CharacterProfile=>!!c);
+    const selfOnly=hasSelf&&!active.length;
     const allowed=apps.filter(a=>autoApp(a.id)&&!state.muted.includes(a.id));
     const selected=scope.filter(id=>allowed.some(a=>a.id===id));
     const participants=ids.filter(id=>active.some(char=>char.id===id));
-    const watching=observerIds(observation).map(id=>active.find(char=>char.id===id)?.name).filter(Boolean);
+    const watching=observerIds(observation).filter(id=>isPetReleased(state,id)).map(id=>active.find(char=>char.id===id)?.name).filter(Boolean);
     const next=mode!=='manual'&&participants.length ? parseObservation({
         mode,minutes,charId:participants[0],charIds:participants,apps:selected,
     }):undefined;
@@ -63,11 +67,13 @@ const observation=state.observation;
                 </svg>
                 借眼看屏幕
             </h2>
-            <button type="button" className="tide-vision-help" aria-label="借眼看屏幕说明"
+            {!selfOnly&&<button type="button" className="tide-vision-help" aria-label="借眼看屏幕说明"
                 aria-expanded={showHelp} aria-controls={helpId} onClick={()=>setShowHelp(open=>!open)}>
                 <span aria-hidden="true">?</span>
-            </button>
+            </button>}
         </div>
+        {hasSelf&&<p className="pet-hint">自己的桌宠不能借眼看屏幕。{selfOnly?'请先让一位角色出勤。':''}</p>}
+        {!selfOnly&&<>
         <div className="pet-hint tide-privacy tide-vision-notes" id={helpId} hidden={!showHelp}>
             <p>让伙伴看看你在 SullyOS 里打开的这一屏，说一句感想。看不到手机里的其他应用。</p>
             <p><strong>手动邀请</strong>　长按想邀请的桌宠，点「吐槽当前页」。选「只看文字」分享可见文字，选「看图」分享这一屏的截图。短评会记入手记，也会发到你们的私聊。</p>
@@ -75,12 +81,12 @@ const observation=state.observation;
             <p><strong>分享范围</strong>　页面内容和这位伙伴的私聊上下文会交给对话 API，可能产生费用。若启用了识图 API，截图会先交给它生成描述。回避列表里的应用、锁屏和密码页会暂停借看。</p>
         </div>
         <p className="pet-hint" role="status">{observation?
-            (!state.enabled?'放出桌宠后才会自动观察。':!watching.length?'等待指定伙伴出勤。':!observation.apps.some(id=>allowed.some(a=>a.id===id))?'可见范围已全部回避。':watching.join('、')+' · '+observationModes[observation.mode]+'观察中'):
+            (!state.enabled?'放出桌宠后才会自动观察。':!watching.length?'等待放出指定伙伴。':!observation.apps.some(id=>allowed.some(a=>a.id===id))?'可见范围已全部回避。':watching.join('、')+' · '+observationModes[observation.mode]+'观察中'):
             mode==='manual'?'长按桌宠，点「吐槽当前页」才会借看。':'确认开启前，伙伴只会在你邀请时看屏幕。'}</p>
         <div className="pet-pills" role="group" aria-label="借眼方式">{(['manual','interval','random'] as const).map(k=>
             <button key={k} type="button" aria-pressed={mode===k} onClick={()=>k==='manual'?manual():setMode(k)}>{observationModes[k]}</button>)}</div>
         {mode!=='manual'&&<>
-<div className="tide-observer-group" role="group" aria-label="谁来看看">
+            <div className="tide-observer-group" role="group" aria-label="谁来看看">
                 <div>谁来看看 <small>{active.length?'可多选 · 每次轮到一位':'请先在阵容里选择伙伴'}</small></div>
                 {!!active.length&&<div className="tide-observers">
                     {active.map(c=><ObserverOption key={c.id} char={c} on={participants.includes(c.id)}
@@ -107,6 +113,8 @@ const observation=state.observation;
                 {!participants.length?'请选择出勤伙伴':!selected.length?'请选择允许的 App':changed?(observation?'更新自动观察':'同意并开启自动观察'):'自动观察设置已保存'}
             </button>
         </>}
+        </>}
+        {selfOnly&&observation&&<p className="pet-hint" role="status">自动观察已暂停，等待指定角色出勤。</p>}
         {observation&&<button type="button" className="pet-vision-stop" onClick={manual}>关闭自动观察</button>}
     </div>;
 }

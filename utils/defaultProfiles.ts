@@ -3,11 +3,14 @@
  */
 import { generateAvatar } from './defaultAvatar';
 
+
 /** 新建角色的默认名字。 */
 export const DEFAULT_CHARACTER_NAME = '新角色';
 
 /** 新用户的默认名字。它会以「称呼：xxx」进提示词，所以用中文实际值而不是留空。 */
 export const DEFAULT_USER_NAME = '用户';
+
+export const defaultUserProfile = { name: DEFAULT_USER_NAME, avatar: generateAvatar(DEFAULT_USER_NAME), bio: '' };
 
 /** 旧版用户资料的默认名字。 */
 export const LEGACY_DEFAULT_USER_NAME = 'User';
