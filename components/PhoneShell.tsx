@@ -455,21 +455,24 @@ const AppEnterStage: React.FC<{
   onSettled: (appId: AppID) => void;
   children: React.ReactNode;
 }> = ({ appId, onSettled, children }) => {
-  useEffect(() => {
-    if (appId === AppID.Launcher) {
-      onSettled(AppID.Launcher);
-      return;
-    }
-    const timer = window.setTimeout(() => onSettled(appId), 260);
-    return () => window.clearTimeout(timer);
+  const [entered, setEntered] = useState(false);
+  const settle = React.useCallback(() => {
+    setEntered(true);
+    onSettled(appId);
   }, [appId, onSettled]);
+  useEffect(() => {
+    if (entered) return;
+    const timer = window.setTimeout(settle, 260);
+    return () => window.clearTimeout(timer);
+  }, [entered, settle]);
 
   return (
     <div
+      data-app-entered={entered ? appId : undefined}
       className="w-full h-full"
       style={{ animation: 'appEnterFade 200ms ease-out both' }}
       onAnimationEnd={(e) => {
-        if (e.target === e.currentTarget) onSettled(appId);
+        if (e.target === e.currentTarget && e.animationName === 'appEnterFade') settle();
       }}
     >
       <style>{`@keyframes appEnterFade{from{opacity:0}to{opacity:1}}`}</style>
