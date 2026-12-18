@@ -1473,6 +1473,23 @@ ${xhsEnabled ? `${[notionEnabled, feishuEnabled, notionNotesEnabled].filter(Bool
                     const fwTitle = (typeof fw.title === 'string' && fw.title.trim()) || (typeof m.content === 'string' ? m.content : '一篇番外');
                     content = `${timeStr}（${userProfile?.name || '用户'}把一篇以你为主角的小说《${fwTitle}》转给了你，你收下后已经读完了。下面是小说的全文——聊到时可以自然地引用里面的细节和句子，但别整段复述，也别把小说里的事当成你真实经历过的现实。）\n${trimmed}`;
                 }
+                else if ((m.type as string) === 'essay_card') {
+                    const es: any = m.metadata?.essayShare || {};
+                    const rawBody = typeof es.content === 'string' ? es.content : (typeof m.content === 'string' ? m.content : '');
+                    const plain = rawBody.trim();
+                    const trimmed = plain.length > 4000 ? `${plain.slice(0, 4000)}…` : plain;
+                    const esTitle = (typeof es.title === 'string' && es.title.trim()) || (typeof m.content === 'string' ? m.content : '一篇随笔');
+                    const esAuthor = (typeof es.authorName === 'string' && es.authorName.trim()) || userProfile?.name || '用户';
+                    content = `${timeStr}（${esAuthor}把一篇随笔《${esTitle}》转给了你，你收下后已经读完了。下面是随笔全文——聊到时可以自然地引用里面的细节和句子，但别整段复述，也别把随笔里的事当成你自己写的东西。）\n${trimmed}`;
+                }
+                else if ((m.type as string) === 'essay_note_card') {
+                    const en: any = m.metadata?.essayNoteShare || {};
+                    const noteText = String(en.content || '').trim().slice(0, 800);
+                    const excerpt = String(en.essayExcerpt || '').trim().slice(0, 500);
+                    const noteTitle = (typeof en.essayTitle === 'string' && en.essayTitle.trim()) || '一篇随笔';
+                    const noteAuthor = (typeof en.authorName === 'string' && en.authorName.trim()) || userProfile?.name || '用户';
+                    content = `${timeStr}（${userProfile?.name || '用户'}把一张便签转给了你。这张便签贴在随笔《${noteTitle}》下面，作者是${noteAuthor}：\n「${noteText}」\n随笔摘录：${excerpt || '（没有摘录）'}\n聊到时可以自然回应这张便签和它贴着的随笔。）`;
+                }
                 else if ((m.type as string) === 'theater_card') {
                     // theater_card：用户「窥视」了你某个时段的行为小剧场。那段演出就是你当时真实在做的事，
                     // 你自己当然记得。两态都只是「留痕」——不强制你立刻回应；区别只在 exposed：

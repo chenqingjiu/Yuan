@@ -1,5 +1,6 @@
-import type { APIConfig, CharacterProfile, RealtimeConfig, UserProfile } from '../../types';
-import { ContextBuilder } from '../context';
+import type { APIConfig, CharacterProfile, CharPlaylistSong, RealtimeConfig, UserProfile } from '../../types';
+import { ContextBuilder, canCharSeeUserListening } from '../context';
+import { canAddSongToCharPlaylist, loadMusicHooks, loadMusicPlaybackSnapshot, type MusicPlaybackSnapshot } from '../../context/MusicContext';
 import { resolveDialogueApi } from '../characterApi';
 import { DB } from '../db';
 import { XhsFreeRoamEngine } from '../xhsFreeRoam';
@@ -48,15 +49,51 @@ function formatPubTime(ts?: number): string {
     return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+export interface WakeMusicContext {
+    userListening: { songName: string; artists: string; lyricWindow: string[]; activeIdx: number };
+    isListeningTogether: boolean;
+    canAddSong: boolean;
+}
+
+export function buildWakeMusicContext(
+    char: CharacterProfile,
+    snap: MusicPlaybackSnapshot | null | undefined,
+): WakeMusicContext | null {
+    if (!snap || !snap.current || !snap.playing) return null;
+    const cur = snap.current;
+    const lyric = Array.isArray(snap.lyric) ? snap.lyric : [];
+    const idx = snap.activeLyricIdx;
+    let lyricWindow: string[] = [];
+    let activeIdx = -1;
+    if (idx >= 0 && lyric.length > 0) {
+        const from = Math.max(0, idx - 2);
+        const to = Math.min(lyric.length, idx + 3);
+        lyricWindow = lyric.slice(from, to).map(l => l.text);
+        activeIdx = idx - from;
+    }
+    const userListening = { songName: cur.name, artists: cur.artists, lyricWindow, activeIdx };
+    const isListeningTogether = (snap.listeningTogetherWith || []).includes(char.id);
+    const visible = canCharSeeUserListening(char, userListening, isListeningTogether);
+    const canAddSong = visible && !!char.musicProfile && !cur.local && cur.localFileId == null && canAddSongToCharPlaylist(cur);
+    return { userListening, isListeningTogether, canAddSong };
+}
+
 export function buildWakePrompt(input: {
+    char: CharacterProfile;
     user: UserProfile;
     now: Date;
     budget: number;
     candidates: FeedCandidate[];
     works: WishWorkRecord[];
+    essays?: EssayRecord[];
+    characters?: CharacterProfile[];
+    music?: WakeMusicContext | null;
     failedFeeds?: string[];
 }): string {
-    const { user, now, budget, candidates, works, failedFeeds = [] } = input;
+    const {
+        char, user, now, budget, candidates, works,
+        essays = [], characters = [], music = null, failedFeeds = [],
+    } = input;
     const candidateLines = candidates.length
         ? candidates.map(c => {
             const meta = [c.feed, formatPubTime(c.pubAt), c.duration].filter(Boolean).join('｜');
@@ -70,33 +107,92 @@ export function buildWakePrompt(input: {
     const workSummary = `共 ${works.length}/${WISH_WORK_MAX_COUNT} 件，已用 ${formatBytes(totalBytes)}/${formatBytes(WISH_WORK_MAX_TOTAL_BYTES)}`
         + (workLines ? `\n${workLines}` : '');
 
+    const authorNameOf = (id: string): string => {
+        if (id === 'user') return user.name || '我';
+        const hit = characters.find(c => c.id === id);
+        if (hit) return hit.name;
+        if (id === char.id) return char.name;
+        return '另一位角色';
+    };
+
+    const essayList = essays.slice(0, 8);
+    const essayLines = essayList.map(e => {
+        const body = String(e.content || '').replace(/\s+/g, ' ').trim();
+        const excerpt = body.length > 120 ? `${body.slice(0, 120)}…` : body;
+        const notes = (e.notes || []).slice(-6);
+        const noteLines = notes.length
+            ? '\n    便签：' + notes.map(n => `${authorNameOf(n.authorId)}：${String(n.content || '').replace(/\s+/g, ' ').slice(0, 90)}`).join(' / ')
+            : '';
+        return `[${e.id}]《${e.title || '无题'}》 ${authorNameOf(e.charId)} · ${formatPubTime(e.updatedAt)} · ${String(e.content || '').length}字\n    正文：${excerpt}${noteLines}`;
+    }).join('\n');
+    const essaySummary = essays.length === 0
+        ? '（本子还是空的，还没人写随笔）'
+        : `共 ${essays.length} 篇（下面是最新 ${essayList.length} 篇）\n${essayLines}`;
+
+    const seesListening = !!music && canCharSeeUserListening(char, music.userListening, music.isListeningTogether);
+    const canOfferSong = !!music && seesListening && music.canAddSong;
+    let musicSection = '';
+    if (seesListening && music) {
+        const atmosphere = ContextBuilder.buildMusicAtmosphere(
+            char, user.name, music.userListening, null, music.isListeningTogether, null,
+        );
+        if (atmosphere.trim()) musicSection += `\n${atmosphere.trim()}\n`;
+        if (music.canAddSong) {
+            const title = music.userListening.artists
+                ? `《${music.userListening.songName}》— ${music.userListening.artists}`
+                : `《${music.userListening.songName}》`;
+            musicSection += `\n【正在听的歌】
+${user.name} 此刻正在听${title}。如果你也被这首歌打动、想把它收进自己的歌单，可以选下面的动作（每用一次占一次动作机会）：
+- {"action":"song"} — 放进你的第一个歌单
+- {"action":"song","playlist":"歌单标题"} — 放进上面【你的歌单】里已有的某个歌单
+- {"action":"song","newPlaylist":"新歌单标题","description":"描述"} — 现场新建一个歌单再收进去
+不想收就做别的事，不用勉强。
+`;
+        }
+    }
+
+    const canAnnotate = essays.length > 0;
+    const actionLines = [
+        `- read：从【还没看过的新内容】里挑 1~2 篇读，写下你自己的感想（一两句，像写给自己，不必复述原文）；想给${user.name}看的标 share=true，一次活动最多分享 ${WISH_SHARE_MAX_PER_WAKE} 篇。`,
+        `- essay：写点东西放进你的「随笔」，标题自定，内容不限，用什么语言、暗号、自创文字都可以。`,
+        ...(canAnnotate ? [`- annotate：给【随笔本】里某篇随笔贴一张便签（批注）。essayId 用方括号里的编号，content 写一两句话（最多 300 字）；可以回应正文，也可以回应已有的便签。`] : []),
+        ...(canOfferSong ? [`- song：把${user.name} 此刻正在听的歌收进你自己的歌单（具体写法见【正在听的歌】）。`] : []),
+        `- work：做一个单文件小作品放进「愿造所」。kind 用 html（小游戏/交互页/粒子画）、svg（图形动画）或 js（Canvas/WebGL 动画）；必须纯离线，不引用 CDN、外链图片、字体，不联网；不能写同步死循环；代码不超过 64KB，尽量短小精悍（最好控制在 5000 字以内）；只输出代码本体。想改旧作品就带上 targetId，会覆盖旧的那件（只留最新版）。
+  注意：code 里所有 "<" 必须写成 \\u003c、所有 ">" 必须写成 \\u003e（JSON 的转义写法，解析后就是正常的尖括号）；直接写尖括号会被通道过滤掉，作品就打不开了。`,
+        `- work_cleanup：删掉愿造所里不想留的旧作品（给 ids）。`,
+        `- xhs：去刷小红书（用你平时的自由活动方式；这一步做完，这次活动就结束）。`,
+        `- rest：什么也不做，这次到此为止。`,
+    ].join('\n');
+
+    const exampleLines = [
+        `{"action":"read","articles":[{"id":"site:xxx","thought":"……","share":true}]}`,
+        `{"action":"essay","title":"……","content":"……"}`,
+        ...(canAnnotate ? [`{"action":"annotate","essayId":"es_xxx","content":"……"}`] : []),
+        ...(canOfferSong ? [`{"action":"song","playlist":"……"}`] : []),
+        `{"action":"work","title":"……","kind":"html","code":"……","note":"……"}`,
+        `{"action":"work_cleanup","ids":["wk_xxx"]}`,
+        `{"action":"xhs"}`,
+        `{"action":"rest","say":"……"}`,
+    ].join('\n');
+
     return `【自动活动｜没有人在叫你】
 现在是 ${localNowText(now)}。${user.name}这会儿没在跟你说话，你有一段自己的空档，想做点什么、或者什么都不做都行。
 这一轮你最多还有 ${budget} 次动作机会，每做一件事用掉一次；想停下随时可以停。
 
 每步只选一个动作：
-- read：从【还没看过的新内容】里挑 1~2 篇读，写下你自己的感想（一两句，像写给自己，不必复述原文）；想给${user.name}看的标 share=true，一次活动最多分享 ${WISH_SHARE_MAX_PER_WAKE} 篇。
-- essay：写点东西放进你的「随笔」，标题自定，内容不限，用什么语言、暗号、自创文字都可以。
-- work：做一个单文件小作品放进「愿造所」。kind 用 html（小游戏/交互页/粒子画）、svg（图形动画）或 js（Canvas/WebGL 动画）；必须纯离线，不引用 CDN、外链图片、字体，不联网；不能写同步死循环；代码不超过 64KB，尽量短小精悍（最好控制在 5000 字以内）；只输出代码本体。想改旧作品就带上 targetId，会覆盖旧的那件（只留最新版）。
-  注意：code 里所有 "<" 必须写成 \\u003c、所有 ">" 必须写成 \\u003e（JSON 的转义写法，解析后就是正常的尖括号）；直接写尖括号会被通道过滤掉，作品就打不开了。
-- work_cleanup：删掉愿造所里不想留的旧作品（给 ids）。
-- xhs：去刷小红书（用你平时的自由活动方式；这一步做完，这次活动就结束）。
-- rest：什么也不做，这次到此为止。
+${actionLines}
 
 【还没看过的新内容】
 ${candidateLines}
 （方括号里的编号就是 id）
 
-【你的愿造所】
-${workSummary}
+【随笔本】
+${essaySummary}
 
+【你的愿造所】
+${workSummary}${musicSection}
 只输出一个 JSON 对象，不要输出解释、不要用 markdown 代码块。格式示例：
-{"action":"read","articles":[{"id":"site:xxx","thought":"……","share":true}]}
-{"action":"essay","title":"……","content":"……"}
-{"action":"work","title":"……","kind":"html","code":"……","note":"……"}
-{"action":"work_cleanup","ids":["wk_xxx"]}
-{"action":"xhs"}
-{"action":"rest","say":"……"}`;
+${exampleLines}`;
 }
 
 async function callWakeModel(deps: WishWakeDeps, convo: { role: 'user' | 'assistant'; content: string }[]): Promise<string> {
@@ -178,11 +274,18 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
 
     let works: WishWorkRecord[] = [];
     try { works = await DB.getWishWorks(char.id); } catch { /* ignore */ }
+    let essays: EssayRecord[] = [];
+    try { essays = await DB.getEssays(); } catch { /* ignore */ }
+    let allCharacters: CharacterProfile[] = [];
+    try { allCharacters = await DB.getAllCharacters(); } catch { /* ignore */ }
+    const music = buildWakeMusicContext(char, loadMusicPlaybackSnapshot());
 
     const convo: { role: 'user' | 'assistant'; content: string }[] = [
         {
             role: 'user',
-            content: buildWakePrompt({ user, now: new Date(wakeAt), budget, candidates, works, failedFeeds }),
+            content: buildWakePrompt({
+                char, user, now: new Date(wakeAt), budget, candidates, works, essays, characters: allCharacters, music, failedFeeds,
+            }),
         },
     ];
 
@@ -281,6 +384,83 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
                 resultText = `已写入随笔《${title}》`;
             } catch {
                 resultText = '随笔没存上';
+            }
+        } else if (action.action === 'annotate') {
+            let target: EssayRecord | undefined;
+            try { target = (await DB.getEssays()).find(e => e.id === action.essayId); } catch { /* ignore */ }
+            if (!target) {
+                resultText = `没找到编号 ${action.essayId} 的随笔`;
+            } else {
+                const now = Date.now();
+                const updated: EssayRecord = {
+                    ...target,
+                    notes: [...(target.notes || []), {
+                        id: `en_${now}_${hashText(`${action.essayId}|${action.content.slice(0, 20)}|${Math.random()}`).slice(0, 6)}`,
+                        authorId: char.id,
+                        content: action.content,
+                        createdAt: now,
+                    }],
+                };
+                try {
+                    await DB.saveEssay(updated);
+                    essays = essays.map(e => e.id === updated.id ? updated : e);
+                    actions.push(`给《${target.title || '无题'}》贴了张便签`);
+                    resultText = `已在《${target.title || '无题'}》下面贴好便签`;
+                } catch {
+                    resultText = '便签没贴上';
+                }
+            }
+        } else if (action.action === 'song') {
+            const liveSnap = loadMusicPlaybackSnapshot();
+            const cur = liveSnap?.current;
+            if (!liveSnap?.playing || !cur) {
+                resultText = '现在没在放歌，没法收';
+            } else if (cur.local || cur.localFileId != null || !canAddSongToCharPlaylist(cur)) {
+                actions.push(`想收《${cur.name}》但这是本地歌`);
+                resultText = '这首是本地导入或生成的歌，不能收进角色歌单';
+            } else {
+                const together = (liveSnap.listeningTogetherWith || []).includes(char.id);
+                if (!canCharSeeUserListening(char, { songName: cur.name }, together)) {
+                    resultText = `${user.name} 现在没让你知道在听什么，没法收`;
+                } else {
+                    const hooks = loadMusicHooks();
+                    if (!hooks) {
+                        resultText = '音乐播放器还没准备好，暂时收不了';
+                    } else {
+                        const playlistSong: CharPlaylistSong = {
+                            id: cur.id,
+                            name: cur.name,
+                            artists: cur.artists,
+                            album: cur.album,
+                            albumPic: cur.albumPic,
+                            duration: cur.duration,
+                            fee: cur.fee,
+                            source: 'user',
+                            addedAt: Date.now(),
+                        };
+                        const target = action.newPlaylist
+                            ? { kind: 'new' as const, title: action.newPlaylist, description: action.description }
+                            : action.playlist
+                                ? { kind: 'existing' as const, title: action.playlist }
+                                : undefined;
+                        try {
+                            const added = await hooks.addSongToCharPlaylist(char.id, playlistSong, target);
+                            if (!added) {
+                                resultText = '没加进歌单';
+                            } else if ('refused' in added) {
+                                actions.push(`想收《${cur.name}》但没收成`);
+                                resultText = '这首是本地导入的歌，不能收进角色歌单';
+                            } else {
+                                actions.push(`${added.created ? '新建歌单并' : ''}把《${cur.name}》收进《${added.playlistTitle}》`);
+                                resultText = added.created
+                                    ? `已新建歌单《${added.playlistTitle}》，并把《${cur.name}》收进去`
+                                    : `已把《${cur.name}》收进《${added.playlistTitle}》`;
+                            }
+                        } catch {
+                            resultText = '收歌失败';
+                        }
+                    }
+                }
             }
         } else if (action.action === 'work') {
             const kind = normalizeWorkKind(action.kind, action.code);

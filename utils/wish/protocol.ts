@@ -9,6 +9,8 @@ export interface WakeReadItem {
 export type WakeAction =
     | { action: 'read'; articles: WakeReadItem[]; say?: string }
     | { action: 'essay'; title?: string; content: string; say?: string }
+    | { action: 'annotate'; essayId: string; content: string; say?: string }
+    | { action: 'song'; playlist?: string; newPlaylist?: string; description?: string; say?: string }
     | { action: 'work'; title?: string; kind?: WishWorkKind; code: string; note?: string; targetId?: string; say?: string }
     | { action: 'work_cleanup'; ids: string[]; say?: string }
     | { action: 'xhs'; say?: string }
@@ -85,6 +87,26 @@ export function parseWakeAction(raw: string): WakeAction | null {
             action: 'essay',
             title: String(data.title || '').trim().slice(0, 80) || undefined,
             content: content.slice(0, 20000),
+            say,
+        };
+    }
+
+    if (['annotate', 'annotate_essay', 'essay_note', 'add_note', 'sticky', 'comment'].includes(kind)) {
+        const essayRef = data.essay && typeof data.essay === 'object' ? data.essay.id : data.essay;
+        const essayId = String(data.essayId || data.essay_id || data.targetId || essayRef || '').trim();
+        const content = String(data.content || data.text || data.note || data.thought || data.comment || '').trim();
+        if (!essayId || !content) return null;
+        return { action: 'annotate', essayId, content: content.slice(0, 400), say };
+    }
+
+    if (['song', 'add_song', 'add_music', 'music', 'collect_song', 'take_song'].includes(kind)) {
+        const newPlaylist = String(data.newPlaylist || data.new_playlist || data.createPlaylist || data.newTitle || '').trim().slice(0, 40);
+        const playlist = String(data.playlist || data.playlistTitle || data.target || data.title || '').trim().slice(0, 40);
+        return {
+            action: 'song',
+            playlist: playlist || undefined,
+            newPlaylist: newPlaylist || undefined,
+            description: String(data.description || data.desc || '').trim().slice(0, 120) || undefined,
             say,
         };
     }

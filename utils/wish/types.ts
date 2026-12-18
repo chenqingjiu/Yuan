@@ -49,11 +49,19 @@ export interface RssSeenRecord {
     at: number;
 }
 
+export interface EssayNote {
+    id: string;
+    authorId: string;
+    content: string;
+    createdAt: number;
+}
+
 export interface EssayRecord {
     id: string;
     charId: string;
     title: string;
     content: string;
+    notes?: EssayNote[];
     createdAt: number;
     updatedAt: number;
 }

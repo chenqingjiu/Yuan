@@ -2576,6 +2576,54 @@ const MessageItem = React.memo(({
         );
     }
 
+    if (m.type === 'essay_card' && m.metadata?.essayShare) {
+        const es = m.metadata.essayShare;
+        const title = es.title || m.content || '无题';
+        const body = String(es.content || '');
+        const excerpt = body.replace(/\s+/g, ' ').trim();
+        return commonLayout(
+            <div className="w-60 max-w-[82vw] rounded-lg overflow-hidden border border-[#c9ad86]/70 bg-[#fbf3e2] shadow-[0_3px_12px_rgba(80,55,25,0.16)]" style={{ fontFamily: "'Noto Serif SC',serif" }}>
+                <div className="flex items-center justify-between px-3 py-1.5 border-b border-[#b99a6f]/30 bg-[#f3e5cb]">
+                    <span className="text-[9px] tracking-[0.18em] font-bold text-[#7c5a36]">随笔 · 分享</span>
+                    <span className="text-[9px] text-[#9a7e5c] truncate max-w-[50%]">{es.authorName || ''}</span>
+                </div>
+                <div className="px-3 pt-2.5 pb-2">
+                    <div className="text-[13.5px] font-bold leading-snug text-[#3d2c1a]">{title}</div>
+                    <p className="mt-1.5 text-[10.5px] leading-[1.75] text-[#6b543a] line-clamp-4 whitespace-pre-wrap break-words">
+                        {excerpt.slice(0, 160)}
+                    </p>
+                </div>
+                <div className="px-3 py-1.5 border-t border-dashed border-[#b99a6f]/35 flex items-center justify-between text-[9px] text-[#9a7e5c]">
+                    <span>{body.length} 字</span>
+                    <span>手记 · 已读</span>
+                </div>
+            </div>
+        );
+    }
+
+    if (m.type === 'essay_note_card' && m.metadata?.essayNoteShare) {
+        const n = m.metadata.essayNoteShare;
+        return commonLayout(
+            <div className="w-60 max-w-[82vw]">
+                <div className="relative rounded-sm border border-[#d9c68a] bg-[#fff6cf] p-3 shadow-[0_4px_12px_rgba(90,65,20,0.18)]" style={{ fontFamily: "'Noto Serif SC',serif" }}>
+                    <div className="absolute -top-2 left-1/2 h-3.5 w-10 -translate-x-1/2 -rotate-2 bg-[#cdb184]/80 shadow-sm" />
+                    <div className="flex items-center justify-between gap-2 text-[9px] text-[#7d6544]">
+                        <span className="font-bold tracking-[0.1em] truncate">便签 · 《{n.essayTitle || '无题'}》</span>
+                        <span className="truncate max-w-[38%]">{n.authorName || ''}</span>
+                    </div>
+                    <p className="mt-2 text-[12px] leading-[1.7] text-[#44321f] whitespace-pre-wrap break-words line-clamp-4">
+                        {n.content}
+                    </p>
+                    {n.essayExcerpt ? (
+                        <p className="mt-2 pt-1.5 border-t border-dashed border-[#b99a6f]/45 text-[9.5px] leading-[1.6] text-[#8a7355] line-clamp-2">
+                            贴在《{n.essayTitle || '无题'}》：{n.essayExcerpt}
+                        </p>
+                    ) : null}
+                </div>
+            </div>
+        );
+    }
+
     if (m.type === 'vr_card') {
         const md: any = m.metadata || {};
         const roomNameMap: Record<string, string> = {

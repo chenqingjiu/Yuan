@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseFeedXml, pickFreshCandidates, fetchFeedCandidates } from './rssClient';
 import { parseWakeAction, normalizeWorkKind, utf8Bytes } from './protocol';
+import { buildWakePrompt, buildWakeMusicContext } from './engine';
 import { buildWorkExport, buildWorkSrcDoc } from './workRender';
 import { findWishWindow, pruneOldSlots, wishSlotKey, clampWishBudget } from './config';
 import { rssArticleExpired, rssSeenExpired, startOfLocalDay } from './types';
@@ -91,6 +92,105 @@ describe('wish action protocol', () => {
         expect(normalizeWorkKind(undefined, '<svg viewBox="0 0 10 10"></svg>')).toBe('svg');
         expect(normalizeWorkKind(undefined, 'const c=document.querySelector("canvas")')).toBe('js');
         expect(normalizeWorkKind('javascript', 'x')).toBe('js');
+    });
+
+    it('parses annotate and song actions', () => {
+        const ann = parseWakeAction('{"action":"annotate","essayId":"es_1","content":"这句写得真好"}');
+        expect(ann?.action).toBe('annotate');
+        if (ann?.action === 'annotate') {
+            expect(ann.essayId).toBe('es_1');
+            expect(ann.content).toBe('这句写得真好');
+        }
+        const add = parseWakeAction('{"action":"song","playlist":"深夜循环"}');
+        expect(add?.action).toBe('song');
+        if (add?.action === 'song') {
+            expect(add.playlist).toBe('深夜循环');
+            expect(add.newPlaylist).toBeUndefined();
+        }
+        const created = parseWakeAction('{"action":"add_song","newPlaylist":"雨天","description":"适合窗边"}');
+        expect(created?.action).toBe('song');
+        if (created?.action === 'song') {
+            expect(created.newPlaylist).toBe('雨天');
+            expect(created.description).toBe('适合窗边');
+        }
+    });
+});
+
+describe('wish wake prompt context', () => {
+    const char: any = {
+        id: 'c1', name: '王愿',
+        musicProfile: {
+            canReadUserMusic: true,
+            playlists: [{ id: 'p1', title: '夜里听', songs: [] }],
+        },
+    };
+    const user: any = { name: '糯米' };
+
+    it('includes recent essays, notes and wake music section', () => {
+        const prompt = buildWakePrompt({
+            char, user, now: new Date(2026, 11, 18, 10, 0), budget: 4,
+            candidates: [], works: [],
+            essays: [{
+                id: 'es_1', charId: 'user', title: '雪夜', content: '窗外的雪落了一整夜。',
+                notes: [{ id: 'en_1', authorId: 'c1', content: '喜欢这句', createdAt: 1 }],
+                createdAt: 1, updatedAt: 2,
+            }],
+            characters: [char],
+            music: {
+                userListening: { songName: '晴天', artists: '周杰伦', lyricWindow: ['故事的小黄花'], activeIdx: 0 },
+                isListeningTogether: false,
+                canAddSong: true,
+            },
+        });
+        expect(prompt).toContain('【随笔本】');
+        expect(prompt).toContain('[es_1]《雪夜》');
+        expect(prompt).toContain('便签：王愿：喜欢这句');
+        expect(prompt).toContain('"action":"annotate"');
+        expect(prompt).toContain('【正在听的歌】');
+        expect(prompt).toContain('《晴天》— 周杰伦');
+        expect(prompt).toContain('"action":"song"');
+    });
+
+    it('hides listening info when visibility is off', () => {
+        const hiddenChar: any = {
+            id: 'c1', name: '王愿',
+            musicProfile: { canReadUserMusic: false, playlists: [] },
+        };
+        const prompt = buildWakePrompt({
+            char: hiddenChar, user, now: new Date(2026, 11, 18, 10, 0), budget: 4,
+            candidates: [], works: [],
+            music: {
+                userListening: { songName: '晴天', artists: '周杰伦', lyricWindow: [], activeIdx: -1 },
+                isListeningTogether: false,
+                canAddSong: false,
+            },
+        });
+        expect(prompt).not.toContain('晴天');
+        expect(prompt).not.toContain('"action":"song"');
+    });
+
+    it('derives music context from playback snapshot', () => {
+        const baseSong: any = {
+            id: 186016, name: '晴天', artists: '周杰伦', album: '', albumPic: '', duration: 269, fee: 0,
+        };
+        const paused = buildWakeMusicContext(char, {
+            current: baseSong, playing: false, lyric: [], activeLyricIdx: -1,
+            listeningTogetherWith: [], cfg: {} as any,
+        });
+        expect(paused).toBeNull();
+        const snap: any = {
+            current: baseSong, playing: true,
+            lyric: [{ t: 0, text: 'A' }, { t: 1, text: 'B' }, { t: 2, text: 'C' }, { t: 3, text: 'D' }, { t: 4, text: 'E' }],
+            activeLyricIdx: 2,
+            listeningTogetherWith: [], cfg: {} as any,
+        };
+        const ctx = buildWakeMusicContext(char, snap);
+        expect(ctx?.userListening.songName).toBe('晴天');
+        expect(ctx?.userListening.lyricWindow).toEqual(['A', 'B', 'C', 'D', 'E']);
+        expect(ctx?.userListening.activeIdx).toBe(2);
+        expect(ctx?.canAddSong).toBe(true);
+        const localCtx = buildWakeMusicContext(char, { ...snap, current: { ...baseSong, localFileId: 9 } });
+        expect(localCtx?.canAddSong).toBe(false);
     });
 });
 

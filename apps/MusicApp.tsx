@@ -1,10 +1,10 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOS } from '../context/OSContext';
-import { useMusic, musicApi, normalizeCookie, toHttps, Song } from '../context/MusicContext';
+import { useMusic, musicApi, normalizeCookie, toHttps, Song, loadMusicHooks, canAddSongToCharPlaylist } from '../context/MusicContext';
 import { DB } from '../utils/db';
 import { trackEvent } from '../utils/analytics';
-import { Gear, User as UserIcon, Crosshair, Play as PlayIcon, Pause as PauseIcon } from '@phosphor-icons/react';
+import { Gear, User as UserIcon, Crosshair, Play as PlayIcon, Pause as PauseIcon, PaperPlaneTilt, X } from '@phosphor-icons/react';
 import {
   C, Sparkle, CrossStar, MizuHeader, SearchBar, SongRow, MiniPlayer,
   VinylDisc, GlassProgress, PlayControls, BokehBg,
@@ -124,6 +124,12 @@ const MusicApp: React.FC = () => {
   const [showLyricSync, setShowLyricSync] = useState(false);
   const [syncDraft, setSyncDraft] = useState<number[]>([]);
   const [visitCharId, setVisitCharId] = useState<string | null>(null);
+  const [collectOpen, setCollectOpen] = useState(false);
+  const [collectCharId, setCollectCharId] = useState<string | null>(null);
+  const [collectNewTitle, setCollectNewTitle] = useState('');
+  const [collectBusy, setCollectBusy] = useState(false);
+  const collectChar = useMemo(() => characters.find(c => c.id === collectCharId) || null, [characters, collectCharId]);
+  const collectable = neteaseOn && !!current && !current.local && current.localFileId == null && characters.length > 0 && canAddSongToCharPlaylist(current);
   useAppShortcut(ShortcutAppID.Music, intent => {
     if (!neteaseOn) { setView('local'); return; }
     setVisitCharId(intent.characterId || null);
@@ -282,6 +288,82 @@ const MusicApp: React.FC = () => {
     </div>
   );
 
+  const openCollect = () => {
+    setCollectNewTitle('');
+    setCollectCharId(characters.length === 1 ? characters[0].id : null);
+    setCollectOpen(true);
+  };
+
+  const closeCollect = () => {
+    setCollectOpen(false);
+    setCollectCharId(null);
+    setCollectNewTitle('');
+  };
+
+  const addCurrentToCharPlaylist = async (charId: string, target?: { kind: 'existing'; title: string } | { kind: 'new'; title: string }) => {
+    if (!current || collectBusy) return;
+    if (!canAddSongToCharPlaylist(current) || current.local) {
+      addToast('这首歌不能收进角色歌单', 'info');
+      return;
+    }
+    const char = characters.find(c => c.id === charId);
+    if (!char) {
+      addToast('找不到这个角色', 'error');
+      return;
+    }
+    if (!char.musicProfile) {
+      addToast(`${char.name}还没有音乐档案，先去 ta 的音乐主页建一个吧`, 'info');
+      return;
+    }
+    if (target?.kind === 'existing') {
+      const pl = char.musicProfile?.playlists.find(p => p.title === target.title);
+      if (pl?.songs.some(s => s.id === current.id)) {
+        addToast(`${char.name}的《${pl.title}》里已经有这首歌了`, 'info');
+        closeCollect();
+        return;
+      }
+    }
+    const hooks = loadMusicHooks();
+    if (!hooks) {
+      addToast('音乐播放器还没准备好', 'error');
+      return;
+    }
+    setCollectBusy(true);
+    try {
+      const song = {
+        id: current.id,
+        name: current.name,
+        artists: current.artists,
+        album: current.album,
+        albumPic: current.albumPic,
+        duration: current.duration,
+        fee: current.fee,
+        source: 'user' as const,
+        addedAt: Date.now(),
+      };
+      const res = await hooks.addSongToCharPlaylist(charId, song, target);
+      if (!res) {
+        addToast('没加进去，再试一次', 'error');
+        return;
+      }
+      if ('refused' in res) {
+        addToast('这首歌不能收进角色歌单', 'info');
+        return;
+      }
+      addToast(
+        res.created
+          ? `给${char.name}新建了《${res.playlistTitle}》，收进了《${current.name}》`
+          : `已把《${current.name}》收进${char.name}的《${res.playlistTitle}》`,
+        'success',
+      );
+      closeCollect();
+    } catch {
+      addToast('收歌失败，再试一次', 'error');
+    } finally {
+      setCollectBusy(false);
+    }
+  };
+
   // ════════════════ 播放页 ════════════════
   const bitrateMap: Record<string, string> = {
     standard: '128 kbps',
@@ -351,6 +433,18 @@ const MusicApp: React.FC = () => {
               {current.artists}
             </p>
           </section>
+
+          {collectable && (
+            <button
+              type="button"
+              onClick={openCollect}
+              className="mt-2 shrink-0 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[10px] tracking-wider transition-all active:scale-95"
+              style={{ background: `linear-gradient(135deg, ${C.primary}, ${C.accent})`, color: '#fff', boxShadow: `0 3px 14px ${C.glow}70` }}
+            >
+              <PaperPlaneTilt size={12} weight="fill" />
+              收进{characters.length === 1 ? `${characters[0].name}的歌单` : '他的歌单'}
+            </button>
+          )}
 
           <div
             ref={lyricBoxRef}
@@ -829,6 +923,129 @@ const MusicApp: React.FC = () => {
           </div>
         );
       })()}
+
+      {collectOpen && current && (
+        <div
+          className="absolute inset-0 z-[60] flex items-end justify-center"
+          style={{ background: 'rgba(45,40,60,0.32)', backdropFilter: 'blur(3px)', WebkitBackdropFilter: 'blur(3px)' }}
+          onClick={closeCollect}
+        >
+          <div
+            className="w-full max-w-md rounded-t-3xl overflow-hidden flex flex-col"
+            style={{ background: '#fbfaff', borderTop: `1px solid ${C.glow}90`, maxHeight: '76vh', boxShadow: '0 -8px 30px rgba(60,50,90,0.25)' }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="px-5 pt-4 pb-3 flex items-start justify-between gap-3 shrink-0" style={{ borderBottom: `1px solid ${C.glow}50` }}>
+              <div className="min-w-0">
+                <div className="text-[14px] font-bold" style={{ color: C.text, fontFamily: "'Noto Serif','Georgia',serif" }}>
+                  {collectChar ? `收进${collectChar.name}的哪张歌单？` : '收进谁的歌单？'}
+                </div>
+                <p className="text-[10px] mt-1 truncate" style={{ color: C.muted }}>《{current.name}》— {current.artists}</p>
+              </div>
+              <button
+                type="button"
+                onClick={closeCollect}
+                className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                style={{ background: C.glass, color: C.muted }}
+                aria-label="关闭"
+              >
+                <X size={14} weight="bold" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-3 py-3 shizuku-scrollbar">
+              {!collectChar ? (
+                <div className="space-y-2">
+                  {characters.map(c => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setCollectCharId(c.id)}
+                      className="w-full flex items-center gap-3 rounded-2xl px-3 py-3 text-left active:scale-[0.99] transition-transform"
+                      style={{ background: 'rgba(255,255,255,0.6)', border: `1px solid ${C.soft}` }}
+                    >
+                      <img src={c.avatar} alt="" className="w-10 h-10 rounded-full object-cover shrink-0" style={{ border: `2px solid ${C.glow}` }} />
+                      <span className="flex-1 min-w-0">
+                        <strong className="block text-[13px]" style={{ color: C.text }}>{c.name}</strong>
+                        <em className="block text-[10px] not-italic truncate mt-0.5" style={{ color: C.muted }}>{c.description || '一个你熟悉的角色'}</em>
+                      </span>
+                      <PaperPlaneTilt size={15} weight="bold" style={{ color: C.accent }} />
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <>
+                  {characters.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => { setCollectCharId(null); setCollectNewTitle(''); }}
+                      className="mb-2 text-[10px] underline"
+                      style={{ color: C.muted }}
+                    >
+                      换一个角色
+                    </button>
+                  )}
+                  <div className="space-y-2">
+                    {(collectChar.musicProfile?.playlists || []).map(pl => {
+                      const already = pl.songs.some(s => s.id === current.id);
+                      return (
+                        <button
+                          key={pl.id}
+                          type="button"
+                          disabled={collectBusy}
+                          onClick={() => void addCurrentToCharPlaylist(collectChar.id, { kind: 'existing', title: pl.title })}
+                          className="w-full flex items-center gap-2 rounded-2xl px-3.5 py-3 text-left active:scale-[0.99] transition-transform disabled:opacity-50"
+                          style={{ background: 'rgba(255,255,255,0.68)', border: `1px solid ${already ? C.glow : C.soft}` }}
+                        >
+                          <span className="flex-1 min-w-0">
+                            <strong className="block text-[12.5px] truncate" style={{ color: C.text }}>{pl.title}</strong>
+                            <em className="block text-[9.5px] not-italic mt-0.5" style={{ color: C.muted }}>
+                              {pl.songs.length} 首{already ? ' · 已在这张歌单里' : ''}
+                            </em>
+                          </span>
+                          <span className="text-[10px] font-bold shrink-0" style={{ color: already ? C.muted : C.primary }}>
+                            {already ? '已收' : '收进'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {(collectChar.musicProfile?.playlists || []).length === 0 && (
+                      <button
+                        type="button"
+                        disabled={collectBusy}
+                        onClick={() => void addCurrentToCharPlaylist(collectChar.id)}
+                        className="w-full rounded-2xl px-3.5 py-3 text-left active:scale-[0.99] disabled:opacity-50"
+                        style={{ background: 'rgba(255,255,255,0.68)', border: `1px solid ${C.soft}` }}
+                      >
+                        <strong className="block text-[12.5px]" style={{ color: C.text }}>放进默认歌单（我喜欢的音乐）</strong>
+                        <em className="block text-[9.5px] not-italic mt-0.5" style={{ color: C.muted }}>会自动新建一张默认歌单</em>
+                      </button>
+                    )}
+                    <div className="flex gap-2 pt-1">
+                      <input
+                        value={collectNewTitle}
+                        onChange={e => setCollectNewTitle(e.target.value)}
+                        maxLength={24}
+                        placeholder="新建歌单标题…"
+                        className="flex-1 min-w-0 rounded-xl px-3 py-2 text-[11px] outline-none"
+                        style={{ background: 'rgba(255,255,255,0.78)', border: `1px solid ${C.soft}`, color: C.text }}
+                      />
+                      <button
+                        type="button"
+                        disabled={collectBusy || !collectNewTitle.trim()}
+                        onClick={() => void addCurrentToCharPlaylist(collectChar.id, { kind: 'new', title: collectNewTitle.trim() })}
+                        className="shrink-0 rounded-xl px-3.5 py-2 text-[11px] font-bold text-white disabled:opacity-45"
+                        style={{ background: `linear-gradient(135deg, ${C.primary}, ${C.accent})` }}
+                      >
+                        新建并收进
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {neteaseOn && view === 'visit_char' && visitCharId && (
         <CharVisitPage
