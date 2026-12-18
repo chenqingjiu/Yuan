@@ -11,12 +11,14 @@ import { writeBackupPage } from './backupPageWriter';
 import { approxRecordBytes, PAGE_BYTE_BUDGET } from './backupPageReader';
 import { BUILTIN_SULLY_ID } from './sullyIdentity';
 import { prepareScheduleWrite, readScheduleCover } from './scheduleCover';
+import { restorePetMedia } from './desktopPet/media';
+import { restoreUserProfileMedia } from './userProfileMedia';
 import { legacyStickerGroupOwner, stickerGroupFor } from './desktopPet/stickerCard';
 import { patchEmojiOriginal } from './emojiBackup';
 import { withSharedAssetLock, canCoordinateAssetDeletion } from './sharedAssetLock';
 import { readLocalCursor } from './localRead';
 import { getLocalDateKey, isRecordableLifeDate } from './localDate';
-import { isActivityTextAsset } from './activityBackup';
+import { isActivityTextAsset, withoutPetObservation } from './activityBackup';
 import { isFontLibraryAsset } from './fontLibrary';
 import { HELP_HISTORY_KEY, helpTextHistory, restoreHelpMedia } from './sullyHelpBackup';
 import { reportDatabaseFailure } from './databaseHealth';
@@ -4049,7 +4051,7 @@ export const DB = {
       const dollhouseRecord = bankData.find((d: any) => d.id === 'dollhouse_state');
 
       return {
-          characters, characterGroups, messages, customThemes: themes, savedEmojis: emojis, emojiCategories, assets, galleryImages, userProfile, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, savedJournalStickers: journalStickers, socialPosts, games, worldbooks,
+          characters, characterGroups, messages, customThemes: themes, savedEmojis: emojis, emojiCategories, assets: assets.map(withoutPetObservation), galleryImages, userProfile, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, savedJournalStickers: journalStickers, socialPosts, games, worldbooks,
           bankState: mainState ? { ...mainState, id: undefined } : undefined,
           bankDollhouse: dollhouseRecord?.data || undefined,
           bankTransactions: bankTx,
@@ -4226,7 +4228,7 @@ export const DB = {
           (data as any).mcdLocal !== undefined,
           data.pixelHomeAssets !== undefined,
           data.pixelHomeLayouts !== undefined,
-          data.userProfile !== undefined,
+          data.userProfile !== undefined || (mediaOnly && data.userProfileMedia !== undefined),
           data.bankState !== undefined || data.bankDollhouse !== undefined,
       ];
       const sectionTotal = Math.max(1, plannedSections.filter(Boolean).length);
@@ -4381,6 +4383,7 @@ export const DB = {
       const applyMediaToChar = (c: CharacterProfile, media: NonNullable<FullBackupData['mediaAssets']>[number]): CharacterProfile => {
           return {
               ...c,
+              ...(c.chibiStudio?.vectorPet && {chibiStudio:{...c.chibiStudio,vectorPet:restorePetMedia(c.chibiStudio.vectorPet,media.vectorPet)}}),
               avatar: media.avatar || c.avatar,
               companionAvatar: media.companionAvatar || c.companionAvatar,
               companionTouchSettings: media.companionTouchSettings || c.companionTouchSettings,
@@ -4500,7 +4503,7 @@ export const DB = {
                   };
               });
               await mergeStore(STORE_ASSETS, (data.assets || []).filter(a => a.id !== HELP_HISTORY_KEY && !isActivityTextAsset(a.id)), '系统资源', true);
-          } else await clearAndAdd(STORE_ASSETS, data.assets || [], '系统资源', true);
+          } else await clearAndAdd(STORE_ASSETS, (data.assets || []).map(withoutPetObservation), '系统资源', true);
           data.assets = undefined as any;
       }, data.assets?.length || 0);
       await runSection('客服咨询记录', data.helpDeskHistory !== undefined && !mediaOnly, async () => {
@@ -4519,7 +4522,7 @@ export const DB = {
               const keys = store.getAllKeys();
               keys.onsuccess = () => {
                   for (const key of keys.result) if (typeof key === 'string' && isActivityTextAsset(key)) store.delete(key);
-                  for (const item of records) store.put(item);
+                  for (const item of records) store.put(withoutPetObservation(item));
               };
           });
           data.activityTextAssets = undefined;
@@ -4807,17 +4810,27 @@ export const DB = {
           data.pixelHomeLayouts = undefined as any;
       }, data.pixelHomeLayouts?.length || 0);
 
-      await runSection('用户资料', data.userProfile !== undefined, async () => {
+      const profile = mediaOnly ? data.userProfileMedia ?? data.userProfile : data.userProfile;
+      await runSection('用户资料', profile !== undefined, async () => {
           if (!hasStore(STORE_USER)) return;
-          await beforeWrite(data.userProfile, '用户资料', true);
+          await beforeWrite(profile, '用户资料', true);
           await withStore(STORE_USER, store => {
+              if (mediaOnly) {
+                  if (!profile) return;
+                  const request = store.get('me');
+                  request.onsuccess = () => {
+                      if (request.result) store.put(restoreUserProfileMedia(request.result, profile));
+                  };
+                  return;
+              }
               store.clear();
               if (data.userProfile) {
                   store.put({ ...data.userProfile, id: 'me' });
               }
           });
           data.userProfile = undefined as any;
-      }, data.userProfile ? 1 : 0);
+          data.userProfileMedia = undefined;
+      }, profile ? 1 : 0);
 
       await runSection('银行状态', data.bankState !== undefined || data.bankDollhouse !== undefined, async () => {
           if (!hasStore(STORE_BANK_DATA)) return;

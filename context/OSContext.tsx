@@ -10,7 +10,9 @@ import {isHomeAssetDisposal} from '../utils/homeAssetCancellation';
 import { processHomeMemoryAfterSave } from '../utils/homeMemoryPostHook';
 import { homeSharedRecipients } from '../utils/homeSharedEvents';
 import { homeRecords } from '../utils/homeRecords';
-import { exportActivityTextAsset, isActivityTextAsset } from '../utils/activityBackup';
+import { exportActivityTextAsset, isActivityTextAsset, withoutPetObservation } from '../utils/activityBackup';
+import { stickerCard, stickerCardMedia } from '../utils/desktopPet/stickerCard';
+import { userProfileMedia } from '../utils/userProfileMedia';
 import { isSavedFontId, savedFontDataUrl, savedFontObjectUrl, toSavedFontRef } from '../utils/fontLibrary';
 import { HELP_HISTORY_KEY, helpMediaHistory, helpTextHistory } from '../utils/sullyHelpBackup';
 import { legacyStickerLinks, portableEmojiRow } from '../utils/emojiBackup';
@@ -4872,6 +4874,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                           if (storeName === 'assets') {
                               const id = item?.id;
                               if (mode === 'text_only') return exportActivityTextAsset(item);
+                              if (mode !== 'media_only' && id === 'desktop_pet_v1') return withoutPetObservation(item);
                               if (mode === 'media_only' && id === HELP_HISTORY_KEY) return { id, data: helpMediaHistory(item.data) };
                               if (mode === 'media_only' && typeof id === 'string' && isActivityTextAsset(id)) return undefined;
                               if (typeof id === 'string' && (
@@ -4883,6 +4886,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                                   zip.fileBlob(path, blob, { compression: 'STORE' });
                               });
                           }
+                          if (mode === 'media_only' && storeName === 'messages' && stickerCard(item)) {
+                              const { id, charId, role, type, timestamp } = item;
+                              return { id, charId, role, type, timestamp, content: '', metadata: stickerCardMedia(item.metadata.scoreCard) };
+                          }
                           if (mode === 'media_only' && storeName === 'messages'
                               && !(item.type === 'image' || item.type === 'emoji'
                                   || item.metadata?.cameraSnapshotRef || item.metadata?.cameraSnapshotExpired === true)) {
@@ -4892,6 +4899,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                               const c = item as CharacterProfile;
                               const extracted = {
                                   charId: c.id,
+                                  vectorPet: c.chibiStudio?.vectorPet,
                                   decoration: exportDecorationMedia(c),
                                   avatar: c.avatar,
                                   companionAvatar: c.companionAvatar,
@@ -4933,6 +4941,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
               // Singleton stores keep their original restore semantics.
               const rawData = await DB.getRawStoreData(storeName);
+              if (storeName === 'user_profile' && mode === 'media_only') {
+                  if (rawData[0]) backupData.userProfileMedia = processObject(userProfileMedia(rawData[0]), storeName);
+                  continue;
+              }
               const processedData = mode === 'text_only'
                   ? stripTextOnlyMedia(rawData) : processObject(rawData, storeName);
               switch (storeName) {

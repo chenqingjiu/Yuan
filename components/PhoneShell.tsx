@@ -957,6 +957,12 @@ const PhoneShell: React.FC = () => {
            )}
         </div>}
 
+        <div key="shell-content" data-pet-lock-layer="" aria-hidden="true" {...{inert:''}}
+             className="absolute inset-x-0 top-0 pointer-events-none overflow-hidden"
+             style={{bottom:'var(--standalone-safe-area-bottom, 0px)'}}>
+          {petLayer}
+        </div>
+
         {!companionLockFrame && unreadCount > 0 && (
             <div className="absolute top-[40%] left-4 right-4 animate-slide-up">
                 <div className={`rounded-2xl p-4 shadow-lg border flex items-center gap-4 ${reducedBlur ? 'bg-slate-900/70 border-white/20' : 'bg-white/20 backdrop-blur-md border-white/10'}`}>
