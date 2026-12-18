@@ -1485,10 +1485,11 @@ ${xhsEnabled ? `${[notionEnabled, feishuEnabled, notionNotesEnabled].filter(Bool
                 else if ((m.type as string) === 'essay_note_card') {
                     const en: any = m.metadata?.essayNoteShare || {};
                     const noteText = String(en.content || '').trim().slice(0, 800);
-                    const excerpt = String(en.essayExcerpt || '').trim().slice(0, 500);
+                    const rawEssay = String(en.essayContent ?? en.essayExcerpt ?? '').trim();
+                    const essayBody = rawEssay.length > 4000 ? `${rawEssay.slice(0, 4000)}…` : rawEssay;
                     const noteTitle = (typeof en.essayTitle === 'string' && en.essayTitle.trim()) || '一篇随笔';
                     const noteAuthor = (typeof en.authorName === 'string' && en.authorName.trim()) || userProfile?.name || '用户';
-                    content = `${timeStr}（${userProfile?.name || '用户'}把一张便签转给了你。这张便签贴在随笔《${noteTitle}》下面，作者是${noteAuthor}：\n「${noteText}」\n随笔摘录：${excerpt || '（没有摘录）'}\n聊到时可以自然回应这张便签和它贴着的随笔。）`;
+                    content = `${timeStr}（${userProfile?.name || '用户'}把一张便签转给了你。这张便签贴在随笔《${noteTitle}》下面，作者是${noteAuthor}：\n「${noteText}」\n下面是随笔《${noteTitle}》的全文——聊到时可以自然地引用里面的细节和句子，但别整段复述，也别把随笔里的事当成你自己写的东西。\n${essayBody || '（没有正文）'}\n聊到时可以自然回应这张便签和它贴着的随笔。）`;
                 }
                 else if ((m.type as string) === 'theater_card') {
                     // theater_card：用户「窥视」了你某个时段的行为小剧场。那段演出就是你当时真实在做的事，

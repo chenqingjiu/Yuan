@@ -295,6 +295,7 @@ const EssayApp: React.FC = () => {
                         essayNoteShare: {
                             essayId: editing.id,
                             essayTitle: title,
+                            essayContent: body,
                             essayExcerpt: flatBody.slice(0, 500),
                             noteId: note.id,
                             content: note.content,
@@ -502,7 +503,7 @@ const EssayApp: React.FC = () => {
                             <div className="ew-forward-head">
                                 <div>
                                     <h3>{forwardCtx.kind === 'essay' ? '把这篇随笔转发给谁？' : '把这张便签转发给谁？'}</h3>
-                                    <p>{forwardCtx.kind === 'essay' ? '转发的角色会读到随笔全文，并记进自己的记忆' : '会带上便签内容和它贴着的随笔摘录'}</p>
+                                    <p>{forwardCtx.kind === 'essay' ? '转发的角色会读到随笔全文，并记进自己的记忆' : '会带上便签内容和它贴着的随笔全文'}</p>
                                 </div>
                                 <button type="button" className="ew-forward-close" onClick={() => setForwardCtx(null)} aria-label="关闭">
                                     <X size={16} weight="bold" />
