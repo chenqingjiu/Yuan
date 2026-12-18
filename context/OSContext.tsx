@@ -1,4 +1,5 @@
 import { isPlainBackupMessage } from '../utils/backupMessageRows';
+import { isSelfPet } from '../utils/desktopPet/self';
 import { formatUnknownError, requestErrorAdvice, textErrorAdvice, type ErrorAdvice } from '../utils/errorSelfCheck';
 import { shortenOutputLimitText } from '../utils/outputLimit';
 import { migrateFreeWeatherPreference } from '../utils/weatherSources';
@@ -3021,6 +3022,19 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       document.addEventListener('visibilitychange', run);
       return () => document.removeEventListener('visibilitychange', run);
   }, [isDataLoaded]);
+
+  useEffect(() => {
+      const syncCostume = (event: Event) => {
+          const {id,slot} = (event as CustomEvent<{id:string;slot:import('../types').VectorPetStudioSlot}>).detail;
+          if (isSelfPet(id)) {
+              setUserProfile(current => ({...current,chibiStudio:{...current.chibiStudio,vectorPet:slot}}));
+              return;
+          }
+          setCharacters(current => current.map(c => c.id === id ? {...c,chibiStudio:{...c.chibiStudio,vectorPet:slot}} : c));
+      };
+      window.addEventListener('desktop-pet-costume',syncCostume);
+      return () => window.removeEventListener('desktop-pet-costume',syncCostume);
+  }, []);
 
   const updateTheme = async (updates: Partial<OSTheme>) => {
     const savingShortcut = 'homeShortcuts' in updates && Object.keys(updates).length === 1;
