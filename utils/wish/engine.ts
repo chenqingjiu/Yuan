@@ -1,4 +1,5 @@
-import type { APIConfig, CharacterProfile, CharPlaylistSong, RealtimeConfig, UserProfile } from '../../types';
+import type { APIConfig, CharacterProfile, CharPlaylistSong, MemoryFragment, RealtimeConfig, UserProfile } from '../../types';
+import { getLocalDateKey } from '../localDate';
 import { ContextBuilder, canCharSeeUserListening } from '../context';
 import { canAddSongToCharPlaylist, loadMusicHooks, loadMusicPlaybackSnapshot, type MusicPlaybackSnapshot } from '../../context/MusicContext';
 import { resolveDialogueApi } from '../characterApi';
@@ -34,6 +35,7 @@ export interface WishWakeResult {
     summary: string;
     error?: string;
     actions: string[];
+    memories?: MemoryFragment[];
 }
 
 function localNowText(d: Date): string {
@@ -103,7 +105,7 @@ export function buildWakePrompt(input: {
         : `这次没抓到新的内容${failedFeeds.length ? `（${failedFeeds.slice(0, 4).join('、')} 没连上）` : ''}。`;
 
     const totalBytes = works.reduce((sum, w) => sum + utf8Bytes(w.code), 0);
-    const workLines = works.slice(0, 8).map(w => `[${w.id}]《${w.title || '无题'}》${w.kind} ${formatBytes(utf8Bytes(w.code))}`).join('\n');
+    const workLines = works.slice(0, 8).map(w => `[${w.id}]《${w.title || '无题'}》${w.kind} ${formatBytes(utf8Bytes(w.code))}${w.note ? `｜${String(w.note).replace(/\s+/g, ' ').slice(0, 80)}` : ''}`).join('\n');
     const workSummary = `共 ${works.length}/${WISH_WORK_MAX_COUNT} 件，已用 ${formatBytes(totalBytes)}/${formatBytes(WISH_WORK_MAX_TOTAL_BYTES)}`
         + (workLines ? `\n${workLines}` : '');
 
@@ -117,13 +119,12 @@ export function buildWakePrompt(input: {
 
     const essayList = essays.slice(0, 8);
     const essayLines = essayList.map(e => {
-        const body = String(e.content || '').replace(/\s+/g, ' ').trim();
-        const excerpt = body.length > 300 ? `${body.slice(0, 300)}…` : body;
+        const body = String(e.content || '').trim();
         const notes = (e.notes || []).slice(-6);
         const noteLines = notes.length
             ? '\n    便签：' + notes.map(n => `${authorNameOf(n.authorId)}：${String(n.content || '').replace(/\s+/g, ' ').slice(0, 90)}`).join(' / ')
             : '';
-        return `[${e.id}]《${e.title || '无题'}》 ${authorNameOf(e.charId)} · ${formatPubTime(e.updatedAt)} · ${String(e.content || '').length}字\n    正文：${excerpt}${noteLines}`;
+        return `[${e.id}]《${e.title || '无题'}》 ${authorNameOf(e.charId)} · ${formatPubTime(e.updatedAt)} · ${body.length}字\n    正文：${body}${noteLines}`;
     }).join('\n');
     const essaySummary = essays.length === 0
         ? '（本子还是空的，还没人写随笔）'
@@ -253,6 +254,19 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
     const wakeAt = Date.now();
     const status = (s: string) => { try { deps.onStatus?.(s); } catch { /* ignore */ } };
     const actions: string[] = [];
+    const memories: MemoryFragment[] = [];
+    const remember = (summary: string) => {
+        memories.push({
+            id: `mem-wish-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            date: getLocalDateKey(),
+            summary,
+            mood: 'creative',
+        });
+    };
+    const memExcerpt = (text: string, max = 120): string => {
+        const s = String(text || '').replace(/\s+/g, ' ').trim();
+        return s.length > max ? `${s.slice(0, max)}…` : s;
+    };
     let calls = 0;
 
     try {
@@ -381,6 +395,7 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
             try {
                 await DB.saveEssay(rec);
                 actions.push(`写了随笔《${title}》`);
+                remember(`我在自动活动里写了篇随笔《${title}》：${memExcerpt(action.content)}`);
                 resultText = `已写入随笔《${title}》`;
             } catch {
                 resultText = '随笔没存上';
@@ -405,6 +420,7 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
                     await DB.saveEssay(updated);
                     essays = essays.map(e => e.id === updated.id ? updated : e);
                     actions.push(`给《${target.title || '无题'}》贴了张便签`);
+                    remember(`我在随笔《${target.title || '无题'}》下贴了张便签：${memExcerpt(action.content)}`);
                     resultText = `已在《${target.title || '无题'}》下面贴好便签`;
                 } catch {
                     resultText = '便签没贴上';
@@ -494,6 +510,7 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
                         await DB.saveWishWork(rec);
                         works = [rec, ...others];
                         actions.push(`${target ? '改了' : '做了'}作品《${title}》`);
+                        remember(`我在愿造所${target ? '改了' : '做了'}件小作品《${title}》（${kind}）${action.note ? `：${memExcerpt(action.note, 100)}` : ''}`);
                         resultText = `${target ? '已更新' : '已保存'}《${title}》（${kind}，${formatBytes(bytes)}）`;
                     } catch {
                         resultText = '作品没存上';
@@ -539,5 +556,5 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
 
     const summary = actions.length ? actions.join('；') : '转了一圈，什么也没做';
     void parseFailures;
-    return { ok: true, calls, summary, actions };
+    return { ok: true, calls, summary, actions, memories };
 }

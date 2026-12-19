@@ -45,6 +45,7 @@ import { voiceLanguagePromptLabel } from './voiceLanguage';
 import { normalizeVoiceTags } from './sanitize';
 import { buildAppLockStatus } from './appLockPrompt';
 import { getAppLockPromptContext } from './appLockPromptContext';
+import { loadWishBookContext } from './wish/bookContext';
 
 // 语音格式指导按当前 TTS 服务商二选一：用 MiniMax 才注入 MiniMax 那套（含 <#秒#> 停顿标记），
 // 用鱼声则注入鱼声版（去掉 MiniMax 专属标记，改用标点 / 省略号控制停顿）。
@@ -672,7 +673,14 @@ ${groupLogStr}\n`;
                 return '';
             });
 
-        const [realtimeText, schedule, groupContextText, notionDiaryText, feishuDiaryText, notionNotesText, lifeRecordText, userLocationText] =
+        const wishBookPromise: Promise<string> = (!forFirePack && promptOptions?.scene !== 'offline.outing')
+            ? loadWishBookContext(userProfile.name).catch(e => {
+                console.error('Failed to inject wish book context:', e);
+                return '';
+            })
+            : Promise.resolve('');
+
+        const [realtimeText, schedule, groupContextText, notionDiaryText, feishuDiaryText, notionNotesText, lifeRecordText, userLocationText, wishBookText] =
             await Promise.all([
                 timed('realtime', realtimePromise),
                 timed('schedule', schedulePromise),
@@ -682,6 +690,7 @@ ${groupLogStr}\n`;
                 timed('notionNotes', notionNotesPromise),
                 timed('lifeRecord', lifeRecordPromise),
                 timed('userLocation', userLocationPromise),
+                timed('wishBook', wishBookPromise),
             ]);
 
         // ── 拼接：易变的进 volatileState，稳定的进 baseSystemPrompt ──
@@ -742,6 +751,8 @@ ${groupLogStr}\n`;
         } catch (e) {
             console.error('Failed to inject music atmosphere:', e);
         }
+
+        if (wishBookText) volatileState += `\n${wishBookText}\n`;
 
         // 应用内锁：只给私聊。群聊、家园、彼方、见面这些场景的回复没人解析锁标签，教了就是空头支票；
         // 主动消息模板不烤，锁的剩余时长由 Worker 到点渲染（docs/app-lock.md「角色看到什么」）。

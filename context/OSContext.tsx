@@ -2826,6 +2826,20 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   budget: cfg.budget,
               });
               result = { ok: res.ok, error: res.error, summary: res.summary };
+              if (res.memories?.length) {
+                  const entries = res.memories;
+                  setCharacters(prev => prev.map(c => {
+                      if (c.id !== char.id) return c;
+                      const next = normalizeCharacterImpression({
+                          ...c,
+                          memories: [...(c.memories || []), ...entries],
+                      });
+                      DB.saveCharacter(next).then(() => {
+                          markAmsgStateDirty({ char: next, userProfile: userProfileRef.current, groups: groupsRef.current, realtimeConfig: realtimeConfigRef.current });
+                      }).catch(error => console.warn('[Wish] 记忆同步保存失败', error));
+                      return next;
+                  }));
+              }
           } catch (e: any) {
               result = { ok: false, error: e?.message ? String(e.message) : '自动活动出错' };
           }
