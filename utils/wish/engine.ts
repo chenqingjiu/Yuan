@@ -27,6 +27,7 @@ export interface WishWakeDeps {
     realtimeConfig: RealtimeConfig;
     budget?: number;
     onStatus?: (status: string) => void;
+    onMemory?: (memory: MemoryFragment) => void | Promise<void>;
 }
 
 export interface WishWakeResult {
@@ -188,9 +189,11 @@ ${candidateLines}
 （方括号里的编号就是 id）
 
 【随笔本】
+（来自手机里的「随笔」App）
 ${essaySummary}
 
 【你的愿造所】
+（来自手机里的「愿造所」App）
 ${workSummary}${musicSection}
 只输出一个 JSON 对象，不要输出解释、不要用 markdown 代码块。格式示例：
 ${exampleLines}`;
@@ -255,13 +258,15 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
     const status = (s: string) => { try { deps.onStatus?.(s); } catch { /* ignore */ } };
     const actions: string[] = [];
     const memories: MemoryFragment[] = [];
-    const remember = (summary: string) => {
-        memories.push({
+    const remember = async (summary: string) => {
+        const memory: MemoryFragment = {
             id: `mem-wish-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
             date: getLocalDateKey(),
             summary,
             mood: 'creative',
-        });
+        };
+        memories.push(memory);
+        try { await deps.onMemory?.(memory); } catch (e) { console.warn('[Wish] 记忆即时保存失败', e); }
     };
     const memExcerpt = (text: string, max = 120): string => {
         const s = String(text || '').replace(/\s+/g, ' ').trim();
@@ -313,14 +318,14 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
         try {
             raw = await callWakeModel(deps, convo);
         } catch (e: any) {
-            return { ok: false, calls, summary: '', actions, error: e?.message ? String(e.message) : '模型没回上来' };
+            return { ok: false, calls, summary: '', actions, memories, error: e?.message ? String(e.message) : '模型没回上来' };
         }
         const action = parseWakeAction(raw);
         convo.push({ role: 'assistant', content: raw.slice(0, 20000) });
         if (!action) {
             parseFailures++;
             if (actions.length === 0) {
-                return { ok: false, calls, summary: '', actions, error: '模型没有按约定的格式回应' };
+                return { ok: false, calls, summary: '', actions, memories, error: '模型没有按约定的格式回应' };
             }
             break;
         }
@@ -395,7 +400,7 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
             try {
                 await DB.saveEssay(rec);
                 actions.push(`写了随笔《${title}》`);
-                remember(`我在自动活动里写了篇随笔《${title}》：${memExcerpt(action.content)}`);
+                await remember(`我在自动活动里写了篇随笔《${title}》：${memExcerpt(action.content)}`);
                 resultText = `已写入随笔《${title}》`;
             } catch {
                 resultText = '随笔没存上';
@@ -420,7 +425,7 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
                     await DB.saveEssay(updated);
                     essays = essays.map(e => e.id === updated.id ? updated : e);
                     actions.push(`给《${target.title || '无题'}》贴了张便签`);
-                    remember(`我在随笔《${target.title || '无题'}》下贴了张便签：${memExcerpt(action.content)}`);
+                    await remember(`我在随笔《${target.title || '无题'}》下贴了张便签：${memExcerpt(action.content)}`);
                     resultText = `已在《${target.title || '无题'}》下面贴好便签`;
                 } catch {
                     resultText = '便签没贴上';
@@ -510,7 +515,7 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
                         await DB.saveWishWork(rec);
                         works = [rec, ...others];
                         actions.push(`${target ? '改了' : '做了'}作品《${title}》`);
-                        remember(`我在愿造所${target ? '改了' : '做了'}件小作品《${title}》（${kind}）${action.note ? `：${memExcerpt(action.note, 100)}` : ''}`);
+                        await remember(`我在愿造所${target ? '改了' : '做了'}件小作品《${title}》（${kind}）${action.note ? `：${memExcerpt(action.note, 100)}` : ''}`);
                         resultText = `${target ? '已更新' : '已保存'}《${title}》（${kind}，${formatBytes(bytes)}）`;
                     } catch {
                         resultText = '作品没存上';

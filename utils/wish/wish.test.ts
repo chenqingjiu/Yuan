@@ -143,6 +143,8 @@ describe('wish wake prompt context', () => {
             },
         });
         expect(prompt).toContain('【随笔本】');
+        expect(prompt).toContain('手机里的「随笔」App');
+        expect(prompt).toContain('手机里的「愿造所」App');
         expect(prompt).toContain('[es_1]《雪夜》');
         expect(prompt).toContain('便签：王愿：喜欢这句');
         expect(prompt).toContain('"action":"annotate"');

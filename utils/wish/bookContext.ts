@@ -1,4 +1,5 @@
 import { DB } from '../db';
+import { getLocalDateKey } from '../localDate';
 import type { EssayRecord, WishWorkRecord } from './types';
 
 const ESSAY_CONTEXT_MAX_CHARS = 16000;
@@ -47,8 +48,14 @@ export function buildWishBookContextText(input: {
     works: WishWorkRecord[];
     characters: { id: string; name: string }[];
     userName: string;
+    todayKey?: string;
 }): string {
-    const { essays, works, characters, userName } = input;
+    const { essays, works, characters, userName, todayKey = getLocalDateKey() } = input;
+    const isToday = (ts: number): boolean => {
+        if (!Number.isFinite(ts) || ts <= 0) return false;
+        return getLocalDateKey(new Date(ts)) === todayKey;
+    };
+    const todayEssays = essays.filter(e => isToday(e.createdAt) || isToday(e.updatedAt));
     const names = new Map(characters.map(c => [c.id, c.name]));
     const authorName = (id: string): string => {
         if (!id || id === 'user') return userName || '我';
@@ -57,8 +64,8 @@ export function buildWishBookContextText(input: {
 
     const sections: string[] = [];
 
-    if (essays.length > 0) {
-        const sorted = [...essays].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    if (todayEssays.length > 0) {
+        const sorted = [...todayEssays].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
         const blocks: string[] = [];
         const omitted: EssayRecord[] = [];
         let used = 0;
@@ -76,9 +83,9 @@ export function buildWishBookContextText(input: {
             blocks.push(block);
             used += block.length;
         }
-        let text = `### 随笔本（完整内容）\n这是你和${userName || '用户'}、其他角色共同的随笔本，按最近更新排序；正文都完整放在这里，聊到时可自然引用，别整段背诵，也别把别人写的当成自己写的。\n${blocks.join('\n')}`;
+        let text = `### 手机 App「随笔」· 今日随笔（完整正文）\n以下内容来自手机里的「随笔」App：只列出今天写下或今天更新过的随笔，正文都完整放在这里（更早的随笔不在此处）。这是你和${userName || '用户'}、其他角色共同的随笔本，按今天最近更新排序；聊到时可自然引用，别整段背诵，也别把别人写的当成自己写的。\n${blocks.join('\n')}`;
         if (omitted.length > 0) {
-            text += `\n（更早的 ${omitted.length} 篇这次没展开：${omitted.map(e => `《${e.title || '无题'}》`).join('、')}）`;
+            text += `\n（今天还有 ${omitted.length} 篇因篇幅没展开：${omitted.map(e => `《${e.title || '无题'}》`).join('、')}）`;
         }
         sections.push(text);
     }
@@ -97,7 +104,7 @@ export function buildWishBookContextText(input: {
             lines.push(line);
             used += line.length;
         }
-        let text = `### 愿造所（作品主题与内容）\n大家放进愿造所的小作品，这里只列主题和说明、不放代码；想看效果可以在愿造所点开。\n${lines.join('\n')}`;
+        let text = `### 手机 App「愿造所」· 作品主题与内容\n以下内容来自手机里的「愿造所」App：大家放进愿造所的小作品，这里只列主题和说明、不放代码；想看效果可以在愿造所 App 里点开。\n${lines.join('\n')}`;
         if (omitted.length > 0) {
             text += `\n（更早的 ${omitted.length} 件没列出：${omitted.map(w => `《${w.title || '无题'}》`).join('、')}）`;
         }

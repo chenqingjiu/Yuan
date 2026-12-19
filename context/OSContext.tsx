@@ -39,7 +39,7 @@ import { DEFAULT_CHARACTER_NAME, DEFAULT_USER_NAME, avatarAfterRename, upgradeLe
 import { buildRescueImportAnalytics, isAmsgRescueExport, rescueExportToBackup } from '../utils/amsgRescueImport';
 import type { VRSARActivity } from '../types';
 import { VR_BOOKMARKS_UPDATED, type VRBookmarkSyncItem } from '../utils/vrWorld/libraryAnnotations';
-import { APIConfig, AppID, OSTheme, VirtualTime, CharacterProfile, CharacterGroup, ChatTheme, Toast, FullBackupData, UserProfile, ApiPreset, GroupProfile, SystemLog, Worldbook, SongSheet, Message, RealtimeConfig, AppearancePreset, CloudBackupConfig, CloudBackupFile, MemoryPalaceFeatureFlags, FanwaiStory, LetterRecord } from '../types';
+import { APIConfig, AppID, OSTheme, VirtualTime, CharacterProfile, CharacterGroup, ChatTheme, Toast, FullBackupData, UserProfile, ApiPreset, GroupProfile, SystemLog, Worldbook, SongSheet, Message, RealtimeConfig, AppearancePreset, CloudBackupConfig, CloudBackupFile, MemoryPalaceFeatureFlags, FanwaiStory, LetterRecord, MemoryFragment } from '../types';
 import { setLetterContextSource } from '../utils/letter/letterMemory';
 import { DB, openDB } from '../utils/db';
 import { memoryGraphStores, openBackupReadSnapshot } from '../utils/backupReadSnapshot';
@@ -2810,6 +2810,23 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               .map(c => ({ charId: c.id, intervalMinutes: c.vrState?.intervalMinutes || VR_DEFAULT_INTERVAL_MIN }))
       );
 
+      const persistWishMemory = async (charId: string, entry: MemoryFragment) => {
+          const current = charactersRef.current.find(c => c.id === charId);
+          if (!current || (current.memories || []).some(m => m.id === entry.id)) return;
+          const next = normalizeCharacterImpression({
+              ...current,
+              memories: [...(current.memories || []), entry],
+          });
+          await DB.saveCharacter(next);
+          charactersRef.current = charactersRef.current.map(c => (c.id === charId ? next : c));
+          setCharacters(prev => prev.map(c => {
+              if (c.id !== charId) return c;
+              if ((c.memories || []).some(m => m.id === entry.id)) return c;
+              return normalizeCharacterImpression({ ...c, memories: [...(c.memories || []), entry] });
+          }));
+          markAmsgStateDirty({ char: next, userProfile: userProfileRef.current, groups: groupsRef.current, realtimeConfig: realtimeConfigRef.current });
+      };
+
       const runWish = async (manual: boolean) => {
           const cfg = loadWishConfig();
           const fallbackId = activeCharacterId || charactersRef.current[0]?.id || '';
@@ -2824,21 +2841,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   apiConfig: apiConfigRef.current,
                   realtimeConfig: realtimeConfigRef.current,
                   budget: cfg.budget,
+                  onMemory: (memory) => persistWishMemory(char.id, memory),
               });
               result = { ok: res.ok, error: res.error, summary: res.summary };
               if (res.memories?.length) {
-                  const entries = res.memories;
-                  setCharacters(prev => prev.map(c => {
-                      if (c.id !== char.id) return c;
-                      const next = normalizeCharacterImpression({
-                          ...c,
-                          memories: [...(c.memories || []), ...entries],
-                      });
-                      DB.saveCharacter(next).then(() => {
-                          markAmsgStateDirty({ char: next, userProfile: userProfileRef.current, groups: groupsRef.current, realtimeConfig: realtimeConfigRef.current });
-                      }).catch(error => console.warn('[Wish] 记忆同步保存失败', error));
-                      return next;
-                  }));
+                  for (const memory of res.memories) {
+                      try { await persistWishMemory(char.id, memory); } catch (error) { console.warn('[Wish] 记忆同步保存失败', error); }
+                  }
               }
           } catch (e: any) {
               result = { ok: false, error: e?.message ? String(e.message) : '自动活动出错' };
