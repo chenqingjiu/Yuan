@@ -208,6 +208,42 @@ describe('iOS 全屏 PWA 键盘态', () => {
         expect(document.documentElement.style.getPropertyValue('--visual-viewport-height')).toBe(`${SCREEN_H}px`);
     });
 
+    it('env() 安全区异常过大时按 0 处理，不把整页压扁', async () => {
+        const real = window.getComputedStyle.bind(window);
+        vi.mocked(window.getComputedStyle).mockImplementation(((el: Element, pseudo?: string | null) => {
+            const style = (el as HTMLElement).style;
+            if (style?.position === 'fixed' && style?.visibility === 'hidden') {
+                return { paddingTop: '24px', paddingBottom: '159px' } as CSSStyleDeclaration;
+            }
+            return real(el as Element, pseudo as string | undefined);
+        }) as typeof window.getComputedStyle);
+        await install();
+        expect(document.documentElement.style.getPropertyValue('--standalone-safe-area-bottom')).toBe('0px');
+        expect(document.documentElement.style.getPropertyValue('--env-safe-bottom')).toBe('0px');
+        expect(appHeight()).toBe(`${SCREEN_H}px`);
+        expect(visibleAppHeight()).toBe(`${SCREEN_H}px`);
+    });
+
+    it('可视区长期比 innerHeight 矮一截（非键盘态）时不跟着压扁，仍按 innerHeight 铺满', async () => {
+        visualViewport.height = SCREEN_H - 150;
+        await install();
+        expect(inKeyboardMode()).toBe(false);
+        expect(appHeight()).toBe(`${SCREEN_H + SAFE_BOTTOM}px`);
+        expect(visibleAppHeight()).toBe(`${SCREEN_H}px`);
+    });
+
+    it('Android 桌面版 UA 伪装成 Mac 时不被当作 iPadOS', async () => {
+        Object.defineProperty(navigator, 'userAgent', {
+            value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
+            configurable: true,
+        });
+        Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true });
+        Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true });
+        vi.resetModules();
+        const mod = await import('./iosStandalone');
+        expect(mod.isIOSDevice()).toBe(false);
+    });
+
     it.each(['Android Chrome', 'iPhone Safari'])('浏览器平移不抵消键盘高度：%s', async userAgent => {
         Object.defineProperty(navigator, 'userAgent', { value: userAgent, configurable: true });
         const originalMatchMedia = window.matchMedia;

@@ -10,6 +10,11 @@ let keyboardFixesEnabled = false;
 // 避免「一边真值、一边瞬时 0」被整体锁死（否则 home 条避让会失效，直到旋转/尺寸变化才恢复）。
 let cachedTopInset: number | null = null;
 let cachedBottomInset: number | null = null;
+// 探针读到的 env() 超出合理安全区范围（如某些套壳/桌面模式浏览器把底部工具栏或键盘高度报进 safe-area）：
+// 记为异常，按 0 处理并同步屏蔽 CSS 侧 --safe-* 的原始 env()，避免整页被压扁、底部空出一大块。
+const MAX_SAFE_INSET_TOP = 128;
+const MAX_SAFE_INSET_BOTTOM = 64;
+let envSafeAreaOutOfRange = { top: false, bottom: false };
 
 // 用一个隐藏探针同时读取上下安全区：单次插入 + 单次 getComputedStyle（一次 reflow）。
 // env() 在本项目 iOS 全屏 PWA 下偶发返回 0，故需 JS 探测兜底。
@@ -35,18 +40,27 @@ export const readSafeAreaInsets = (): { top: number; bottom: number } => {
     document.body.appendChild(probe);
 
     const computed = window.getComputedStyle(probe);
-    const top = Math.round(parseFloat(computed.paddingTop) || 0);
-    const bottom = Math.round(parseFloat(computed.paddingBottom) || 0);
+    const rawTop = Math.max(0, Math.round(parseFloat(computed.paddingTop) || 0));
+    const rawBottom = Math.max(0, Math.round(parseFloat(computed.paddingBottom) || 0));
 
     document.body.removeChild(probe);
+
+    // 真机上、下安全区都只有几十像素；读到一百多像素一定是环境把别的区域（工具栏/键盘等）报进来了。
+    const top = rawTop > MAX_SAFE_INSET_TOP ? 0 : rawTop;
+    const bottom = rawBottom > MAX_SAFE_INSET_BOTTOM ? 0 : rawBottom;
+    envSafeAreaOutOfRange = { top: rawTop > MAX_SAFE_INSET_TOP, bottom: rawBottom > MAX_SAFE_INSET_BOTTOM };
 
     // 各边只在读到非 0 时锁定；仍为 0 的边保持未缓存，下次事件继续探测，读到真值再锁。
     if (containedStatusBar) {
         cachedTopInset = top;
         cachedBottomInset = bottom;
-    } else {
+    } else if (isIOSStandaloneWebApp()) {
         if (cachedTopInset === null && top > 0) cachedTopInset = top;
         if (cachedBottomInset === null && bottom > 0) cachedBottomInset = bottom;
+    } else {
+        // 非 iOS 全屏 PWA 环境里 env() 没有启动瞬态 0 的问题，直接记下这次读数，别每次聚焦都重排。
+        cachedTopInset = top;
+        cachedBottomInset = bottom;
     }
 
     return { top: cachedTopInset ?? top, bottom: cachedBottomInset ?? bottom };
@@ -55,7 +69,15 @@ export const readSafeAreaInsets = (): { top: number; bottom: number } => {
 export const isIOSDevice = (): boolean => {
     if (typeof navigator === 'undefined') return false;
     const ua = navigator.userAgent || '';
-    return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (/Android/i.test(ua)) return false;
+    if (/iPad|iPhone|iPod/.test(ua)) return true;
+    // 桌面版 UA（桌面版网站 / 某些安卓套壳）会把标识改成 Macintosh，真正的 iPadOS 桌面模式
+    // 同时还满足 platform=MacIntel + 多指触控 + 支持触摸事件；安卓伪装成 Mac 时不能错认成 iOS。
+    const uaPlatform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform;
+    if (typeof uaPlatform === 'string' && /android/i.test(uaPlatform)) return false;
+    return navigator.platform === 'MacIntel' &&
+        navigator.maxTouchPoints > 1 &&
+        typeof window !== 'undefined' && 'ontouchend' in window;
 };
 
 export const isStandaloneDisplayMode = (): boolean => {
@@ -120,7 +142,10 @@ const setViewportVars = () => {
         cachedBottomInset = null;
     }
     // 单次探针读取上下安全区。顶部 env 偶发返回 0，探测不到时退回 44px（约状态栏/刘海高度），避免顶栏内容怼进刘海。
-    const safeInsets = shouldStabilizeHeight ? readSafeAreaInsets() : { top: 0, bottom: 0 };
+    // 非 iOS 全屏环境也探一次：某些套壳/桌面模式浏览器会把工具栏等区域报成超大 safe-area，
+    // 需要通过 --env-safe-* 把 CSS 里的原始 env() 兜掉。
+    const probedInsets = readSafeAreaInsets();
+    const safeInsets = shouldStabilizeHeight ? probedInsets : { top: 0, bottom: 0 };
     const bottomSafeInset = safeInsets.bottom;
     const topSafeInset = shouldStabilizeHeight ? (safeInsets.top > 0 ? safeInsets.top : containedStatusBar ? 0 : 44) : 0;
 
@@ -141,7 +166,14 @@ const setViewportVars = () => {
         // 键盘动画期 visualViewport 偶尔报错值，此时退化成「无键盘态」，宁可不避让也不要把布局撑崩成满屏白。
         keyboardOpen = viewportHeight > 150 && viewportHeight < stableStandaloneHeight - 100;
         // 键盘态：app 高度收到当前可视区（home 条已被键盘盖，不再叠加 safe）；无键盘态：基线 + safe（底部给 home 条留位）。
-        fullAppHeight = keyboardOpen ? viewportHeight : stableStandaloneHeight + bottomSafeInset;
+        // 正常 iOS 全屏 PWA 在非键盘态 innerHeight 就等于可视高度；若某些环境被错认进 iOS 分支
+        // （桌面版 UA 的安卓浏览器、套壳 WebView），visualViewport 常年比 innerHeight 矮一截，
+        // 不能把基线锁在这个矮值上——否则外壳被整体压扁、底部空出一大块。
+        // contain 模式下的收窄是真实的（innerHeight 不变、可视区按状态栏缩小），保持原基线规则。
+        const restingHeight = containedStatusBar
+            ? stableStandaloneHeight
+            : Math.max(stableStandaloneHeight, innerHeight);
+        fullAppHeight = keyboardOpen ? viewportHeight : restingHeight + bottomSafeInset;
         // standalone 下键盘避让改由「app 高度跟随可视区」统一处理，keyboard-inset 置 0，避免 CallApp 等再叠一层 padding。
         keyboardInset = 0;
         // iOS 26 键盘弹出会把整页顶上去（visualViewport.offsetTop > 0），拉回顶部对齐可视区；
@@ -195,6 +227,12 @@ const setViewportVars = () => {
     document.documentElement.style.setProperty('--keyboard-inset', `${keyboardInset}px`);
     document.documentElement.style.setProperty('--standalone-safe-area-bottom', `${bottomSafeInset}px`);
     document.documentElement.style.setProperty('--standalone-safe-area-top', `${topSafeInset}px`);
+    // 探针读到异常大的 env() 安全区时，把这个尺寸从 CSS 的 --safe-* 里屏蔽掉；正常环境不写自定义值，
+    // 保证 --safe-* 仍用原生 env()（探针读到 0 不影响原生值）。
+    if (envSafeAreaOutOfRange.top) document.documentElement.style.setProperty('--env-safe-top', '0px');
+    else document.documentElement.style.removeProperty('--env-safe-top');
+    if (envSafeAreaOutOfRange.bottom) document.documentElement.style.setProperty('--env-safe-bottom', '0px');
+    else document.documentElement.style.removeProperty('--env-safe-bottom');
 };
 
 export const installIOSStandaloneWorkaround = () => {
@@ -270,6 +308,11 @@ export const installIOSStandaloneWorkaround = () => {
 
     window.addEventListener('resize', handleSafeAreaChange);
     window.addEventListener('orientationchange', handleSafeAreaChange);
+    // 浏览器切回前台 / 页面从“最近任务”恢复时，视口和安全区可能已经变了但没补发 resize，重算一次防止卡在旧高度。
+    window.addEventListener('pageshow', handleSafeAreaChange);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) handleSafeAreaChange();
+    });
     window.visualViewport?.addEventListener('resize', handleViewportChange);
     window.visualViewport?.addEventListener('scroll', handleViewportChange);
     if (useKeyboardFixes) {
