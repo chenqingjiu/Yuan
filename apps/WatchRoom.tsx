@@ -17,6 +17,7 @@ import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
 import { ContextBuilder } from '../utils/context';
 import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
+import { renderSmartContextGuidance } from '../utils/memoryPalace/smartContext';
 import { resolveDialogueApi } from '../utils/characterApi';
 import { resolveVisionApiEndpoint } from '../utils/visionApi';
 import {
@@ -712,7 +713,21 @@ const WatchRoomApp: React.FC = () => {
             }
             lines.push('聊天要自然，像坐在旁边小声说话；不要主动复述剧情简介，也不要把画面描述原样念出来，'
                 + '但对方问起刚才说了什么，就照字幕转述。');
-            const scene = lines.join('\n');
+            const recallChar = { ...(char as any), memoryPalaceInjection: '', roomPlatesInjection: '' };
+            let recallGuidance = '';
+            try {
+                const recallTrace = await injectMemoryPalace(
+                    recallChar,
+                    [...msgs.slice(-30), userMsg],
+                    `正在观影室一起看《${title || '一部影片'}》`,
+                    userProfile.name,
+                    { entryPoint: 'watch_room' },
+                );
+                recallGuidance = renderSmartContextGuidance(recallTrace, false, char?.name);
+            } catch (e) {
+                console.warn('[WatchRoom] 记忆宫殿召回失败', e);
+            }
+            const scene = [lines.join('\n'), recallGuidance].filter(Boolean).join('\n\n');
 
             const history = [...msgs.slice(-12), userMsg]
                 .filter(m => m.type === 'text' && m.content)
@@ -724,19 +739,6 @@ const WatchRoomApp: React.FC = () => {
             const withScene = history.map((m, i) =>
                 i === history.length - 1 ? { ...m, content: `${scene}\n\n${m.content}` } : m
             );
-
-            const recallChar = { ...(char as any), memoryPalaceInjection: '', roomPlatesInjection: '' };
-            try {
-                await injectMemoryPalace(
-                    recallChar,
-                    [...msgs.slice(-30), userMsg],
-                    `正在观影室一起看《${title || '一部影片'}》`,
-                    userProfile.name,
-                    { entryPoint: 'direct' },
-                );
-            } catch (e) {
-                console.warn('[WatchRoom] 记忆宫殿召回失败', e);
-            }
             const built = await ContextBuilder.buildCharacterRequest(
                 { char: recallChar, user: userProfile, includeDetailedMemories: true, scene: 'apps.watchroom' } as any,
                 withScene as any,

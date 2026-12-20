@@ -32,6 +32,7 @@ export type RecallEntryPoint =
     /** 群聊成员发言前的召回：交互式分析照做，但不写私聊的召回回执、不推进私聊的谈话状态。 */
     | 'group_chat'
     | 'chat_payload'
+    | 'watch_room'
     | 'direct';
 
 /** Direct conversation surfaces share recall and conversational guidance. */
