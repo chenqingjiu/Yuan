@@ -16,6 +16,7 @@ import { createPortal } from 'react-dom';
 import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
 import { ContextBuilder } from '../utils/context';
+import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
 import { resolveDialogueApi } from '../utils/characterApi';
 import { resolveVisionApiEndpoint } from '../utils/visionApi';
 import {
@@ -724,8 +725,20 @@ const WatchRoomApp: React.FC = () => {
                 i === history.length - 1 ? { ...m, content: `${scene}\n\n${m.content}` } : m
             );
 
+            const recallChar = { ...(char as any), memoryPalaceInjection: '', roomPlatesInjection: '' };
+            try {
+                await injectMemoryPalace(
+                    recallChar,
+                    [...msgs.slice(-30), userMsg],
+                    `正在观影室一起看《${title || '一部影片'}》`,
+                    userProfile.name,
+                    { entryPoint: 'direct' },
+                );
+            } catch (e) {
+                console.warn('[WatchRoom] 记忆宫殿召回失败', e);
+            }
             const built = await ContextBuilder.buildCharacterRequest(
-                { char: char as any, user: userProfile, includeDetailedMemories: true, scene: 'apps.watchroom' } as any,
+                { char: recallChar, user: userProfile, includeDetailedMemories: true, scene: 'apps.watchroom' } as any,
                 withScene as any,
             );
 
