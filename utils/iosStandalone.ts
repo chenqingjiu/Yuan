@@ -189,7 +189,9 @@ const setViewportVars = () => {
         // offsetTop is browser panning, not usable height. Subtracting it can
         // hide the entire keyboard delta when the browser pans to the input.
         const obscuredHeight = Math.max(0, innerHeight - viewportHeight);
-        keyboardOpen = obscuredHeight > 120;
+        // 双指缩放也会让 visualViewport 变矮，不能当键盘把整个外壳压短。
+        const viewportScale = window.visualViewport?.scale ?? 1;
+        keyboardOpen = obscuredHeight > 120 && viewportScale <= 1.05;
         // 键盘避让统一用「app 高度跟随可视区」，不再靠 keyboard-inset 让各 App 自己叠 padding。
         keyboardInset = 0;
         if (keyboardOpen) {

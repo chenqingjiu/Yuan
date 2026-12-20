@@ -232,6 +232,21 @@ describe('iOS 全屏 PWA 键盘态', () => {
         expect(visibleAppHeight()).toBe(`${SCREEN_H}px`);
     });
 
+    it('安卓双指缩放让可视区变矮时不误判成键盘把外壳压短', async () => {
+        Object.defineProperty(navigator, 'userAgent', {
+            value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36',
+            configurable: true,
+        });
+        const originalMatchMedia = window.matchMedia;
+        window.matchMedia = query => ({ ...originalMatchMedia(query), matches: false });
+        Object.defineProperty(visualViewport, 'scale', { value: 1.22, configurable: true });
+        visualViewport.height = SCREEN_H - 150;
+        await install();
+        expect(inKeyboardMode()).toBe(false);
+        expect(appHeight()).toBe(`${SCREEN_H}px`);
+        expect(visibleAppHeight()).toBe(`${SCREEN_H}px`);
+    });
+
     it('Android 桌面版 UA 伪装成 Mac 时不被当作 iPadOS', async () => {
         Object.defineProperty(navigator, 'userAgent', {
             value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
