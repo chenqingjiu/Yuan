@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOS } from '../context/OSContext';
 import BackButton from '../components/os/BackButton';
 import { DB } from '../utils/db';
-import { ArrowSquareOut, RssSimple, Lightning } from '@phosphor-icons/react';
+import { ArrowSquareOut, RssSimple, Lightning, PaperPlaneTilt, X } from '@phosphor-icons/react';
 import { WishScheduler } from '../utils/wish/scheduler';
 import { loadWishConfig, loadWishRuntime, localDateKey, saveWishConfig } from '../utils/wish/config';
 import { rssArticleExpired, type RssArticleRecord } from '../utils/wish/types';
+import { AppID, type CharacterProfile } from '../types';
 import WishWakePanel from '../components/wish/WishWakePanel';
 
 function fmtClock(ts: number): string {
@@ -23,12 +24,13 @@ function dayLabel(dateKey: string): string {
 }
 
 const WishNewsApp: React.FC = () => {
-    const { closeApp, activeCharacterId, characters, addToast } = useOS();
+    const { closeApp, activeCharacterId, characters, addToast, setActiveCharacterId, openApp } = useOS();
     const [articles, setArticles] = useState<RssArticleRecord[]>([]);
     const [loaded, setLoaded] = useState(false);
     const [busy, setBusy] = useState(() => WishScheduler.isRunning());
     const [showSettings, setShowSettings] = useState(false);
     const [rt, setRt] = useState(() => loadWishRuntime());
+    const [shareArticle, setShareArticle] = useState<RssArticleRecord | null>(null);
 
     const load = useCallback(async () => {
         const cfg = loadWishConfig();
@@ -72,6 +74,36 @@ const WishNewsApp: React.FC = () => {
         };
     }, [load]);
 
+
+    const shareTo = async (role: CharacterProfile, article: RssArticleRecord) => {
+        try {
+            await DB.saveMessage({
+                charId: role.id,
+                role: 'user',
+                type: 'rss_share',
+                content: `分享了《${article.title}》`,
+                metadata: {
+                    rssShare: {
+                        title: article.title,
+                        feed: article.feed,
+                        category: article.category,
+                        kind: article.kind,
+                        link: article.link,
+                        summary: article.summary,
+                        thought: article.thought || '',
+                        sharedByUser: true,
+                    },
+                },
+            });
+            setShareArticle(null);
+            setActiveCharacterId(role.id);
+            openApp(AppID.Chat);
+            addToast(`已分享给 ${role.name}，让 ta 给你讲讲`, 'success');
+        } catch {
+            addToast('分享失败，再试一次', 'error');
+        }
+    };
+
     const triggerNow = () => {
         const res = WishScheduler.triggerNow();
         if (!res.ok) {
@@ -102,7 +134,7 @@ const WishNewsApp: React.FC = () => {
     const sharedCount = articles.filter(a => a.shared).length;
 
     return (
-        <div className="h-full w-full bg-[#f7f4ee] flex flex-col text-stone-800">
+        <div className="relative h-full w-full bg-[#f7f4ee] flex flex-col text-stone-800">
             <div className="shrink-0 border-b border-stone-300/70 bg-[#f7f4ee]" style={{ paddingTop: 'var(--chrome-top)' }}>
                 <div className="flex items-center gap-2 px-4 py-3">
                     <BackButton onClick={closeApp} className="text-stone-700" />
@@ -193,7 +225,14 @@ const WishNewsApp: React.FC = () => {
                                         >
                                             查看原文 <ArrowSquareOut size={13} weight="bold" />
                                         </a>
-                                        <span className="text-[10px] text-stone-300">来源 · {a.feed}</span>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShareArticle(a)}
+                                            className="inline-flex items-center gap-1 text-[11px] font-bold text-stone-600 active:opacity-70"
+                                        >
+                                            <PaperPlaneTilt size={13} weight="bold" /> 分享给他
+                                        </button>
+                                        <span className="ml-auto text-[10px] text-stone-300">来源 · {a.feed}</span>
                                     </div>
                                 </article>
                             ))}
@@ -201,6 +240,42 @@ const WishNewsApp: React.FC = () => {
                     </div>
                 ))}
             </div>
+
+            {shareArticle && (
+                <div className="absolute inset-0 z-50 bg-black/30 flex items-end" onClick={() => setShareArticle(null)}>
+                    <div className="w-full max-h-[80%] overflow-y-auto rounded-t-3xl bg-[#fbfaf6] border-t border-stone-200 px-4 pt-4" style={{ paddingBottom: 'calc(1.5rem + var(--safe-bottom, 0px))' }} onClick={e => e.stopPropagation()}>
+                        <div className="flex items-start gap-3 mb-3">
+                            <div className="min-w-0 flex-1">
+                                <h3 className="text-sm font-bold text-stone-800" style={{ fontFamily: "'Noto Serif SC',serif" }}>分享给谁，让 ta 给你讲解？</h3>
+                                <p className="mt-1 text-[10px] text-stone-500 truncate">《{shareArticle.title}》</p>
+                            </div>
+                            <button type="button" onClick={() => setShareArticle(null)} className="shrink-0 p-1.5 rounded-full bg-stone-200/70 text-stone-500 active:scale-95 transition-transform" aria-label="关闭">
+                                <X size={14} weight="bold" />
+                            </button>
+                        </div>
+                        <div className="space-y-2">
+                            {characters.length === 0 && <div className="py-6 text-center text-xs text-stone-400">还没有角色</div>}
+                            {characters.map(role => (
+                                <button
+                                    key={role.id}
+                                    type="button"
+                                    onClick={() => void shareTo(role, shareArticle)}
+                                    className="w-full flex items-center gap-3 rounded-2xl bg-white border border-stone-200/80 px-3 py-2.5 text-left active:scale-[0.99] transition-transform"
+                                >
+                                    {role.avatar
+                                        ? <img src={role.avatar} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" />
+                                        : <div className="w-9 h-9 rounded-full bg-stone-200 flex items-center justify-center text-xs font-bold text-stone-500 shrink-0">{(role.name || '?').slice(0, 1)}</div>}
+                                    <span className="min-w-0 flex-1">
+                                        <strong className="block text-xs font-bold text-stone-800 truncate">{role.name}</strong>
+                                        <em className="block not-italic text-[10px] text-stone-400 truncate mt-0.5">{role.description || '一个你熟悉的角色'}</em>
+                                    </span>
+                                    <PaperPlaneTilt size={15} weight="bold" className="text-emerald-600 shrink-0" />
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

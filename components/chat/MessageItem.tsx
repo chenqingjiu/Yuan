@@ -2561,7 +2561,7 @@ const MessageItem = React.memo(({
             <div className="w-64 max-w-[82vw] rounded-2xl overflow-hidden border border-emerald-200/70 bg-[#fbfaf6] shadow-[0_2px_10px_rgba(0,0,0,0.05)]">
                 <div className="px-3 py-2 flex items-center gap-2 border-b border-emerald-900/10">
                     <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    <span className="text-[9px] tracking-[0.18em] font-bold text-emerald-800/70">愿闻 · 分享</span>
+                    <span className="text-[9px] tracking-[0.18em] font-bold text-emerald-800/70">愿闻 · {m.role === 'user' ? '分享给 TA' : '分享'}</span>
                     <span className="ml-auto text-[9px] text-stone-400 truncate">{rs.feed || ''}</span>
                 </div>
                 <button type="button" onClick={openLink} className="block w-full text-left px-3 py-2.5 active:opacity-80 transition-opacity">
