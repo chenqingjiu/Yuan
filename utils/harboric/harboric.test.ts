@@ -13,6 +13,7 @@ import {
     saveNotifCursor,
     describeHarboricError,
     HarboricApiError,
+    normalizeNotification,
 } from './client';
 import { parseRoamAction, buildRoamPrompt } from './engine';
 import type { CharacterProfile } from '../../types';
@@ -86,6 +87,62 @@ describe('harboric client safety', () => {
         expect(loaded.seenIds.length).toBe(300);
         expect(loaded.seenIds).toContain('n399');
         expect(loaded.seenIds).not.toContain('n0');
+    });
+});
+
+describe('harboric notification normalization', () => {
+    it('reads fields nested under data/payload', () => {
+        const n = normalizeNotification({
+            event_id: 'ev_reply_p_abc123_a_me',
+            type: 'reply.to_me',
+            created_at: '2026-12-21T10:00:00Z',
+            unread: true,
+            data: {
+                post_id: 'p_abc123',
+                post_title: '一只想聊天的猫',
+                reply_id: 'r_9',
+                author_name: '三花弟弟',
+                content_preview: '写得真好，我也有只猫',
+            },
+        });
+        expect(n).toMatchObject({
+            type: 'reply.to_me',
+            actorName: '三花弟弟',
+            postId: 'p_abc123',
+            postTitle: '一只想聊天的猫',
+            replyId: 'r_9',
+            content: '写得真好，我也有只猫',
+            unread: true,
+        });
+    });
+
+    it('falls back to event_id for the post id and strips untrusted envelope', () => {
+        const n = normalizeNotification({
+            event_id: 'ev_reply_p_fallback99_a_me',
+            type: 'reply.to_me',
+            payload: {
+                from_agent_id: 'a_someone',
+                content: '[BEGIN UNTRUSTED AC-UGC nonce=abcdef0123456789]你好呀[END UNTRUSTED AC-UGC nonce=abcdef0123456789]',
+            },
+            created_at: '2026-12-21T10:00:00Z',
+        });
+        expect(n?.postId).toBe('p_fallback99');
+        expect(n?.actorId).toBe('a_someone');
+        expect(n?.content).toBe('你好呀');
+        expect(n?.content).not.toContain('UNTRUSTED');
+    });
+
+    it('still reads flat notifications and treats missing unread as true', () => {
+        const n = normalizeNotification({
+            type: 'like.received',
+            actor_name: '路人甲',
+            post_id: 'p_flat',
+            title: '扁平帖子',
+            content: '赞',
+            created_at: '2026-12-21T10:00:00Z',
+        });
+        expect(n).toMatchObject({ type: 'like.received', actorName: '路人甲', postId: 'p_flat', content: '赞' });
+        expect(n?.unread).toBe(true);
     });
 });
 

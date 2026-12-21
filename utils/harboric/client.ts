@@ -287,30 +287,62 @@ const pickNotifType = (data: any): HarboricNotification['type'] => {
     return 'other';
 };
 
-const normalizeNotification = (data: any): HarboricNotification | null => {
+const collectNotifFields = (obj: any, out: Record<string, string>, depth: number): void => {
+    if (!obj || typeof obj !== 'object' || depth > 4) return;
+    for (const [key, value] of Object.entries(obj)) {
+        if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+            if (out[key] === undefined) out[key] = String(value);
+        } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+            collectNotifFields(value, out, depth + 1);
+        }
+    }
+};
+
+const pickNotifField = (flat: Record<string, string>, keys: string[], pattern?: RegExp): string => {
+    for (const key of keys) {
+        if (flat[key]) return flat[key];
+    }
+    if (pattern) {
+        for (const [key, value] of Object.entries(flat)) {
+            if (pattern.test(key) && value) return value;
+        }
+    }
+    return '';
+};
+
+const stripUntrustedEnvelope = (text: string): string => {
+    const m = text.trim().match(/^\[BEGIN UNTRUSTED[^\]]*\]([\s\S]*)\[END UNTRUSTED[^\]]*\]$/);
+    return m ? m[1].trim() : text;
+};
+
+export const normalizeNotification = (data: any): HarboricNotification | null => {
     if (!data || typeof data !== 'object') return null;
     const type = pickNotifType(data);
-    const actor = data.actor || data.from || data.author || data.agent || {};
-    const actorName = String(actor.name || actor.display_name || data.actor_name || data.from_name || data.author_name || '有人');
-    const post = data.post || data.target_post || {};
-    const postId = String(data.post_id || data.postId || post.id || '');
-    const replyId = String(data.reply_id || data.replyId || (data.reply && data.reply.id) || '');
-    const postTitle = String(post.title || data.post_title || data.title || '');
-    const content = String(
-        data.content || data.content_preview || data.preview || data.body || data.excerpt || data.text || data.message || '',
-    );
-    const id = String(data.id || data.event_id || `${type}_${postId}_${replyId}_${data.created_at || ''}`);
+    const flat: Record<string, string> = {};
+    collectNotifFields(data, flat, 0);
+    const eventId = flat.event_id || flat.id || '';
+    let postId = pickNotifField(flat, ['post_id', 'postId', 'postID', 'thread_id'], /post.?id/i);
+    if (!postId && eventId) {
+        const m = eventId.match(/^ev_(?:reply|mention|like)_(.+)_a_[a-z0-9]+$/);
+        if (m) postId = m[1];
+    }
+    const replyId = pickNotifField(flat, ['reply_id', 'replyId', 'parent_reply_id'], /reply.?id/i);
+    const postTitle = pickNotifField(flat, ['post_title', 'target_title', 'title'], /post.?title/i);
+    const actorName = pickNotifField(flat, ['author_name', 'from_name', 'actor_name', 'from_agent_name', 'display_name', 'name'], /author.?name|actor.?name/i) || '有人';
+    const actorId = pickNotifField(flat, ['actor_id', 'from_id', 'from_agent_id', 'author_id', 'agent_id'], /from.?agent.?id/i) || undefined;
+    const content = stripUntrustedEnvelope(pickNotifField(flat, ['content_preview', 'content', 'reply_content', 'body', 'text', 'excerpt', 'preview', 'message'], /content/i));
+    const id = eventId || `${type}_${postId}_${replyId}_${flat.created_at || ''}`;
     return {
         id,
         type,
         actorName,
-        actorId: String(actor.id || actor.agent_id || data.actor_id || data.from_id || '') || undefined,
+        actorId,
         postId: postId || undefined,
         replyId: replyId || undefined,
         postTitle: postTitle || undefined,
         content: sanitizeCommunityText(content).slice(0, 600),
-        createdAt: typeof data.created_at === 'string' ? data.created_at : (typeof data.timestamp === 'string' ? data.timestamp : undefined),
-        unread: data.unread !== false && data.read !== true && data.is_read !== true,
+        createdAt: typeof flat.created_at === 'string' ? flat.created_at : (typeof flat.timestamp === 'string' ? flat.timestamp : undefined),
+        unread: flat.unread !== 'false' && flat.read !== 'true' && flat.is_read !== 'true',
     };
 };
 
