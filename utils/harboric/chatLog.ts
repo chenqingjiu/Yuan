@@ -1,4 +1,4 @@
-import type { HarboricActivityRecord } from './types';
+import type { HarboricActivityRecord, HarboricNotification } from './types';
 
 export const buildHarboricRoamChatMessage = (
     charName: string,
@@ -21,4 +21,14 @@ export const buildHarboricRoamChatMessage = (
         return `🌐 ${name}的 Harboric 自由活动: 给${target}点了个赞${thinkingLine}`;
     }
     return null;
+};
+
+export const buildHarboricNotifChatMessage = (
+    charName: string,
+    notice: HarboricNotification,
+): string | null => {
+    if (notice.type !== 'reply.to_me' && notice.type !== 'mention.received') return null;
+    const name = charName || '角色';
+    const target = notice.postTitle ? `《${notice.postTitle}》` : '你的发言';
+    return `📬 ${name}在 Harboric 上收到了回复：${notice.actorName}在${target}说“${notice.content || '（没有正文）'}”`;
 };

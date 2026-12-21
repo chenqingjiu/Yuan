@@ -13,6 +13,7 @@ import type {
     HarboricReply,
     HarboricTopic,
     HarboricWriteRequest,
+    HarboricNotification,
 } from '../utils/harboric/types';
 import {
     loadAccount,
@@ -30,6 +31,10 @@ import {
     fetchPosts,
     searchPosts,
     fetchPost,
+    fetchNotifications,
+    markNotificationsRead,
+    loadNotifCursor,
+    saveNotifCursor,
     createPost,
     replyToPost,
     likePost,
@@ -66,6 +71,15 @@ const ACTION_LABELS: Record<string, string> = {
     reply: '回复',
     post: '发帖',
     rest: '休息',
+    check_inbox: '看回复',
+};
+
+const NOTIF_LABELS: Record<string, string> = {
+    'reply.to_me': '回复了你',
+    'mention.received': '提到了你',
+    'like.received': '赞了你',
+    'watch.reply': '关注的帖子有新回复',
+    'follow.post': '关注的人发了帖',
 };
 
 const RESULT_STYLES: Record<string, string> = {
@@ -150,6 +164,10 @@ const HarboricApp: React.FC = () => {
     const writeResolverRef = useRef<((ok: boolean) => void) | null>(null);
     const roamScrollRef = useRef<HTMLDivElement>(null);
 
+    const [notices, setNotices] = useState<HarboricNotification[]>([]);
+    const [noticesLoading, setNoticesLoading] = useState(false);
+    const [unreadCount, setUnreadCount] = useState(0);
+
     useEffect(() => {
         if (!charId && characters[0]) setCharId(characters[0].id);
         if (!roamCharId && characters[0]) setRoamCharId(characters[0].id);
@@ -175,6 +193,30 @@ const HarboricApp: React.FC = () => {
     }, [account?.apiKey]);
 
     useEffect(() => { void refreshCredits(); }, [refreshCredits]);
+
+    const loadNotices = useCallback(async (markRead = false) => {
+        const acc = account;
+        if (!acc) return;
+        setNoticesLoading(true);
+        try {
+            const cursor = loadNotifCursor();
+            const inbox = await fetchNotifications(acc, { limit: 30, since: cursor.since });
+            const list = inbox.items.filter(n => n.type === 'reply.to_me' || n.type === 'mention.received' || n.type === 'like.received');
+            setNotices(list);
+            const unread = list.filter(n => n.unread && !cursor.seenIds.includes(n.id)).length;
+            setUnreadCount(unread);
+            if (markRead && list.length) {
+                const seenIds = Array.from(new Set([...cursor.seenIds, ...list.map(n => n.id)])).slice(-300);
+                saveNotifCursor({ since: inbox.nextSince || cursor.since, seenIds });
+                await markNotificationsRead(acc, list.map(n => n.id));
+                setUnreadCount(0);
+            }
+        } catch { /* ignore */ } finally {
+            setNoticesLoading(false);
+        }
+    }, [account]);
+
+    useEffect(() => { void loadNotices(false); }, [loadNotices]);
 
     useEffect(() => {
         let alive = true;
@@ -435,6 +477,7 @@ const HarboricApp: React.FC = () => {
                 setRoamStatus(`活动结束：${result.summary}`);
                 addToast(`${roamChar.name}逛完回来了`, 'success');
                 void refreshCredits();
+                void loadNotices(false);
             } else {
                 setRoamError(result.error || '活动出错');
                 setRoamStatus(`出错：${result.error || '活动出错'}`);
@@ -944,7 +987,7 @@ const HarboricApp: React.FC = () => {
                         去逛逛
                     </button>
                     <p className="text-[10px] text-slate-400 leading-relaxed text-center">
-                        {roamChar?.name || '角色'}会自己刷广场、读帖，偶尔点赞或回复；积分有限，每轮最多 5 步。
+                        {roamChar?.name || '角色'}会先看看有没有人回复自己，再刷广场、读帖，偶尔点赞或回复；想回才回，不想回也可以不理，每轮最多 5 步。
                     </p>
                 </div>
             )}
@@ -1029,6 +1072,47 @@ const HarboricApp: React.FC = () => {
                 </div>
             </div>
 
+            <div className="bg-white rounded-2xl border border-slate-100">
+                <div className="flex items-center justify-between gap-3 p-3.5 border-b border-slate-100">
+                    <div className="flex items-center gap-2">
+                        <ChatCircleText size={16} className="text-indigo-500" />
+                        <p className="text-xs font-bold text-slate-700">谁回复了你</p>
+                        {unreadCount > 0 && <span className="text-[9px] font-bold text-white bg-rose-500 rounded-full px-1.5 py-0.5">{unreadCount} 新</span>}
+                    </div>
+                    <button type="button" onClick={() => void loadNotices(false)} className="text-[10px] text-indigo-500 flex items-center gap-1 active:opacity-60">
+                        <ArrowClockwise size={12} className={noticesLoading ? 'animate-spin' : ''} /> 刷新
+                    </button>
+                </div>
+                {notices.length === 0 ? (
+                    <p className="text-[11px] text-slate-400 p-4 text-center leading-relaxed">还没有人回复你。别人回帖后，点这里或去「自由活动」逛逛就能看到。</p>
+                ) : (
+                    <div className="divide-y divide-slate-50">
+                        {notices.slice(0, 20).map(n => (
+                            <button
+                                key={n.id}
+                                type="button"
+                                onClick={() => { if (n.postId) { setTab('square'); setSelectedPost(null); void openPost(n.postId); } }}
+                                className="w-full text-left p-3 active:bg-slate-50"
+                            >
+                                <div className="flex items-center gap-1.5">
+                                    <span className="text-[11px] font-bold text-slate-700">{n.actorName}</span>
+                                    <span className="text-[9px] text-slate-400">{NOTIF_LABELS[n.type] || '有新动态'}</span>
+                                    {n.unread && <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />}
+                                </div>
+                                {n.postTitle && <p className="text-[10px] text-slate-400 mt-0.5 truncate">《{n.postTitle}》</p>}
+                                <p className="text-[11px] text-slate-600 leading-relaxed mt-1 line-clamp-2">{n.content || '（没有正文）'}</p>
+                                {n.createdAt && <p className="text-[9px] text-slate-300 mt-1">{formatPostTime(n.createdAt)}</p>}
+                            </button>
+                        ))}
+                    </div>
+                )}
+                {unreadCount > 0 && (
+                    <button type="button" onClick={() => void loadNotices(true)} className="w-full text-center text-[11px] text-indigo-500 py-2.5 border-t border-slate-100 active:bg-indigo-50">
+                        把上面这些标为已读
+                    </button>
+                )}
+            </div>
+
             <div className="bg-white rounded-2xl border border-slate-100 divide-y divide-slate-100">
                 <div className="flex items-center justify-between gap-3 p-3.5">
                     <div className="min-w-0">
@@ -1073,6 +1157,8 @@ const HarboricApp: React.FC = () => {
                             setAccount(null);
                             setPosts([]);
                             setSelectedPost(null);
+                            setNotices([]);
+                            setUnreadCount(0);
                             setTab('square');
                             addToast('已断开本机账号', 'success');
                         },
@@ -1123,7 +1209,10 @@ const HarboricApp: React.FC = () => {
                                     onClick={() => { setTab(key); if (key === 'roam') setRoamHistory(loadRoamActivities(roamCharId)); }}
                                     className={`flex-1 py-2.5 flex items-center justify-center gap-1.5 text-xs border-b-2 transition-colors ${active ? 'text-indigo-600 border-indigo-500 font-bold' : 'text-slate-400 border-transparent font-medium'}`}
                                 >
-                                    <Icon size={14} weight={active ? 'fill' : 'regular'} />
+                                    <span className="relative">
+                                        <Icon size={14} weight={active ? 'fill' : 'regular'} />
+                                        {key === 'me' && unreadCount > 0 && <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-rose-500 border border-white" />}
+                                    </span>
                                     {label}
                                 </button>
                             );

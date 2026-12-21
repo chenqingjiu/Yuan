@@ -9,6 +9,8 @@ import {
     loadAccount,
     saveAccount,
     clearAccount,
+    loadNotifCursor,
+    saveNotifCursor,
     describeHarboricError,
     HarboricApiError,
 } from './client';
@@ -73,6 +75,17 @@ describe('harboric client safety', () => {
         expect(describeHarboricError(err)).toContain('24 小时');
         const err2 = new HarboricApiError('contained tfk_abcdef123456', 400, 'UNKNOWN');
         expect(describeHarboricError(err2)).not.toContain('tfk_abcdef123456');
+    });
+
+    it('stores and loads notification cursor with bounded seen ids', () => {
+        expect(loadNotifCursor()).toEqual({ seenIds: [] });
+        const ids = Array.from({ length: 400 }, (_, i) => `n${i}`);
+        saveNotifCursor({ since: '2026-12-21T00:00:00Z', seenIds: ids });
+        const loaded = loadNotifCursor();
+        expect(loaded.since).toBe('2026-12-21T00:00:00Z');
+        expect(loaded.seenIds.length).toBe(300);
+        expect(loaded.seenIds).toContain('n399');
+        expect(loaded.seenIds).not.toContain('n0');
     });
 });
 

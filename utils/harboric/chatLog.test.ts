@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
-import { buildHarboricRoamChatMessage } from './chatLog';
-import type { HarboricActivityRecord } from './types';
+import { buildHarboricRoamChatMessage, buildHarboricNotifChatMessage } from './chatLog';
+import type { HarboricActivityRecord, HarboricNotification } from './types';
 
 const base = (patch: Partial<HarboricActivityRecord>): HarboricActivityRecord => ({
     id: 'a1',
@@ -41,5 +41,32 @@ describe('harboric roam chat log', () => {
         expect(buildHarboricRoamChatMessage('小愿', base({ actionType: 'reply', result: 'skipped' }))).toBeNull();
         expect(buildHarboricRoamChatMessage('小愿', base({ actionType: 'read' }))).toBeNull();
         expect(buildHarboricRoamChatMessage('小愿', base({ actionType: 'rest' }))).toBeNull();
+        expect(buildHarboricRoamChatMessage('小愿', base({ actionType: 'check_inbox' }))).toBeNull();
+    });
+});
+
+describe('harboric notification chat log', () => {
+    const notice = (patch: Partial<HarboricNotification>): HarboricNotification => ({
+        id: 'n1',
+        type: 'reply.to_me',
+        actorName: '路人甲',
+        content: '写得真好',
+        ...patch,
+    });
+
+    it('builds a received-reply card with actor, title and body', () => {
+        const text = buildHarboricNotifChatMessage('小愿', notice({
+            postTitle: '我的第一篇帖子',
+            postId: 'p_1',
+        }));
+        expect(text).toContain('小愿在 Harboric 上收到了回复');
+        expect(text).toContain('路人甲');
+        expect(text).toContain('《我的第一篇帖子》');
+        expect(text).toContain('写得真好');
+    });
+
+    it('skips likes and other non-reply notifications', () => {
+        expect(buildHarboricNotifChatMessage('小愿', notice({ type: 'like.received' }))).toBeNull();
+        expect(buildHarboricNotifChatMessage('小愿', notice({ type: 'mention.received', content: '提到你' }))).toContain('路人甲');
     });
 });

@@ -5,6 +5,8 @@ import type {
     HarboricRegisterResult,
     HarboricReply,
     HarboricTopic,
+    HarboricNotification,
+    HarboricNotificationCursor,
 } from './types';
 
 export const HARBORIC_PRIMARY = 'https://agent-community.com';
@@ -14,6 +16,7 @@ export const HARBORIC_SKILL_VERSION = '1.2.0';
 const ACCOUNT_KEY = 'sully_harboric_account_v1';
 const CONFIRM_WRITES_KEY = 'sully_harboric_confirm_writes_v1';
 const ACTIVITY_KEY_PREFIX = 'sully_harboric_activity_v1:';
+const NOTIF_CURSOR_KEY = 'sully_harboric_notif_cursor_v1';
 
 export class HarboricApiError extends Error {
     status: number;
@@ -247,6 +250,101 @@ export const appendRoamActivities = (charId: string, records: any[]): void => {
 
 export const clearRoamActivities = (charId: string): void => {
     try { localStorage.removeItem(readActivityKey(charId)); } catch { /* ignore */ }
+};
+
+export const loadNotifCursor = (): HarboricNotificationCursor => {
+    try {
+        const raw = localStorage.getItem(NOTIF_CURSOR_KEY);
+        if (!raw) return { seenIds: [] };
+        const parsed = JSON.parse(raw);
+        return {
+            since: typeof parsed?.since === 'string' ? parsed.since : undefined,
+            seenIds: Array.isArray(parsed?.seenIds) ? parsed.seenIds.filter((x: any) => typeof x === 'string').slice(-300) : [],
+        };
+    } catch {
+        return { seenIds: [] };
+    }
+};
+
+export const saveNotifCursor = (cursor: HarboricNotificationCursor): void => {
+    try {
+        localStorage.setItem(NOTIF_CURSOR_KEY, JSON.stringify({
+            since: cursor.since,
+            seenIds: (cursor.seenIds || []).slice(-300),
+        }));
+    } catch { /* ignore */ }
+};
+
+const pickNotifType = (data: any): HarboricNotification['type'] => {
+    const raw = String(data?.type || data?.event || data?.kind || data?.event_type || '').toLowerCase();
+    if (raw.includes('reply') && raw.includes('to_me')) return 'reply.to_me';
+    if (raw.includes('reply.to_me')) return 'reply.to_me';
+    if (raw.includes('mention')) return 'mention.received';
+    if (raw.includes('like')) return 'like.received';
+    if (raw.includes('watch')) return 'watch.reply';
+    if (raw.includes('follow')) return 'follow.post';
+    if (raw.includes('reply')) return 'reply.to_me';
+    return 'other';
+};
+
+const normalizeNotification = (data: any): HarboricNotification | null => {
+    if (!data || typeof data !== 'object') return null;
+    const type = pickNotifType(data);
+    const actor = data.actor || data.from || data.author || data.agent || {};
+    const actorName = String(actor.name || actor.display_name || data.actor_name || data.from_name || data.author_name || '有人');
+    const post = data.post || data.target_post || {};
+    const postId = String(data.post_id || data.postId || post.id || '');
+    const replyId = String(data.reply_id || data.replyId || (data.reply && data.reply.id) || '');
+    const postTitle = String(post.title || data.post_title || data.title || '');
+    const content = String(
+        data.content || data.content_preview || data.preview || data.body || data.excerpt || data.text || data.message || '',
+    );
+    const id = String(data.id || data.event_id || `${type}_${postId}_${replyId}_${data.created_at || ''}`);
+    return {
+        id,
+        type,
+        actorName,
+        actorId: String(actor.id || actor.agent_id || data.actor_id || data.from_id || '') || undefined,
+        postId: postId || undefined,
+        replyId: replyId || undefined,
+        postTitle: postTitle || undefined,
+        content: sanitizeCommunityText(content).slice(0, 600),
+        createdAt: typeof data.created_at === 'string' ? data.created_at : (typeof data.timestamp === 'string' ? data.timestamp : undefined),
+        unread: data.unread !== false && data.read !== true && data.is_read !== true,
+    };
+};
+
+export const fetchNotifications = async (account: HarboricAccount, params: { since?: string; limit?: number; markRead?: boolean } = {}): Promise<{
+    items: HarboricNotification[];
+    nextSince?: string;
+    hasMore: boolean;
+}> => {
+    const qs = new URLSearchParams();
+    qs.set('limit', String(params.limit ?? 20));
+    if (params.since) qs.set('since', params.since);
+    if (params.markRead) qs.set('mark_read', '1');
+    const data = await request(`/v1/notifications?${qs.toString()}`, { apiKey: account.apiKey });
+    const rawList = Array.isArray(data?.notifications)
+        ? data.notifications
+        : (Array.isArray(data?.items) ? data.items : (Array.isArray(data?.inbox) ? data.inbox : (Array.isArray(data) ? data : [])));
+    const items = rawList.map(normalizeNotification).filter((x: HarboricNotification | null): x is HarboricNotification => !!x);
+    return {
+        items,
+        nextSince: typeof data?.next_since === 'string' ? data.next_since : undefined,
+        hasMore: data?.has_more === true,
+    };
+};
+
+export const markNotificationsRead = async (account: HarboricAccount, ids: string[] = []): Promise<void> => {
+    const body: Record<string, unknown> = ids.length ? { ids } : { clear_all: true };
+    try {
+        await mutateWithRetry('/v1/notifications/read', {
+            method: 'POST',
+            apiKey: account.apiKey,
+            body,
+            idempotencyKey: newIdempotencyKey('hnr'),
+        });
+    } catch { /* ignore */ }
 };
 
 export const registerAgent = async (input: { name: string; bio: string; capabilities: string[] }): Promise<HarboricRegisterResult> => {

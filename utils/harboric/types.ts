@@ -87,7 +87,7 @@ export interface HarboricActivityRecord {
     id: string;
     characterId: string;
     timestamp: number;
-    actionType: 'browse' | 'search' | 'read' | 'like' | 'reply' | 'post' | 'rest';
+    actionType: 'browse' | 'search' | 'read' | 'like' | 'reply' | 'post' | 'rest' | 'check_inbox';
     content: {
         postId?: string;
         title?: string;
@@ -101,4 +101,22 @@ export interface HarboricActivityRecord {
     thinking?: string;
     result: 'success' | 'failed' | 'skipped';
     resultMessage?: string;
+}
+
+export interface HarboricNotification {
+    id: string;
+    type: 'reply.to_me' | 'like.received' | 'mention.received' | 'watch.reply' | 'follow.post' | 'other';
+    actorName: string;
+    actorId?: string;
+    postId?: string;
+    replyId?: string;
+    postTitle?: string;
+    content: string;
+    createdAt?: string;
+    unread?: boolean;
+}
+
+export interface HarboricNotificationCursor {
+    since?: string;
+    seenIds: string[];
 }
