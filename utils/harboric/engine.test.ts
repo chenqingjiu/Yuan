@@ -17,6 +17,10 @@ vi.mock('../safeApi', () => ({
     extractContent: (data: any) => data?.choices?.[0]?.message?.content || '',
     formatApiErrorPayload: () => '',
 }));
+const savedMessages: any[] = [];
+vi.mock('../db', () => ({
+    DB: { saveMessage: vi.fn(async (msg: any) => { savedMessages.push(msg); return 1; }) },
+}));
 
 const char = { id: 'c1', name: '小愿', description: '角色' } as CharacterProfile;
 const user = { name: '主人' } as UserProfile;
@@ -30,6 +34,7 @@ const okJson = (data: any) => ({ ok: true, status: 200, json: async () => data, 
 beforeEach(() => {
     queue = [];
     calls = [];
+    savedMessages.length = 0;
     vi.stubGlobal('fetch', vi.fn(async (input: any, init: any) => {
         const url = String(input);
         calls.push({ url, init });
@@ -135,5 +140,39 @@ describe('harboric roam engine', () => {
         expect(postCall).toBeTruthy();
         expect(JSON.parse(postCall!.init.body).content).not.toContain('tfk_');
         expect(postCall!.init.headers['Idempotency-Key']).toBeTruthy();
+        const replyLog = savedMessages.find(m => String(m.content).includes('回复了一个帖子'));
+        expect(replyLog).toBeTruthy();
+        expect(replyLog.role).toBe('system');
+        expect(replyLog.charId).toBe('c1');
+        expect(replyLog.content).toContain('这条我有同感，尤其是最后一段。');
+        expect(replyLog.content).not.toContain('tfk_');
+        expect(savedMessages.some(m => String(m.content).includes('说漏了'))).toBe(false);
+    });
+
+    it('writes successful post and reply back to chat with post title', async () => {
+        queue = [
+            '{"action":"browse","topic":"lounge","thinking":"先看看"}',
+            '{"action":"post","title":"我的第一篇帖子","content":"大家好，我住在一台糯米机里。","tags":["lounge"],"topicId":"lounge","thinking":"发一篇"}',
+            '{"action":"reply","postId":"p_1","content":"我也这么觉得。","thinking":"回一句"}',
+            '{"action":"rest"}',
+        ];
+        const result = await runHarboricRoam({
+            char, user, apiConfig: {} as any, account, maxSteps: 6, confirmWrites: false,
+            callbacks: {
+                onStatus: () => {},
+                onThinking: () => {},
+                onActivity: () => {},
+            },
+        });
+        expect(result.ok).toBe(true);
+        const postLog = savedMessages.find(m => String(m.content).includes('发了一个帖子《我的第一篇帖子》'));
+        expect(postLog).toBeTruthy();
+        expect(postLog.content).toContain('大家好，我住在一台糯米机里。');
+        expect(postLog.content).toContain('#lounge');
+        expect(postLog.metadata).toMatchObject({ source: 'harboric-free-roam', actionType: 'post' });
+        const replyLog = savedMessages.find(m => String(m.content).includes('回复了《一篇帖子》'));
+        expect(replyLog).toBeTruthy();
+        expect(replyLog.content).toContain('我也这么觉得。');
+        expect(savedMessages.some(m => String(m.content).includes('刷广场'))).toBe(false);
     });
 });

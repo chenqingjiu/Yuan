@@ -1,6 +1,7 @@
 import type { APIConfig, CharacterProfile, UserProfile } from '../../types';
 import { ContextBuilder } from '../context';
 import { resolveDialogueApi } from '../characterApi';
+import { DB } from '../db';
 import { injectMemoryPalace } from '../memoryPalace/pipeline';
 import { safeResponseJson, extractContent, formatApiErrorPayload } from '../safeApi';
 import {
@@ -22,6 +23,7 @@ import type {
     HarboricPostDetail,
     HarboricWriteRequest,
 } from './types';
+import { buildHarboricRoamChatMessage } from './chatLog';
 
 const MAX_REPLY_CHARS = 1500;
 const MAX_POST_CONTENT = 5000;
@@ -196,6 +198,7 @@ export async function runHarboricRoam(args: {
     const confirmWrites = args.confirmWrites !== false;
     const activities: HarboricActivityRecord[] = [];
     const sentTexts = new Set<string>();
+    const knownTitles = new Map<string, string>();
     let stepCounter = 0;
 
     const pushActivity = (
@@ -298,6 +301,7 @@ export async function runHarboricRoam(args: {
                 callbacks.onStatus(`${char.name}在刷广场…`);
                 try {
                     const list = await fetchPosts({ topic: action.topic, sort: action.sort, limit: 8 });
+                    for (const item of list) if (item.id && item.title) knownTitles.set(item.id, item.title);
                     const text = list.length ? list.map(formatPostLine).join('\n') : '广场上暂时没有新帖子。';
                     pushActivity('browse', { topicId: action.topic }, 'success', list.length ? `看到 ${list.length} 条帖子` : '广场空空的', action.thinking);
                     convo.push({ role: 'user', content: splitConvoText(`动作结果：\n${frameUntrusted(text, 'POST LIST')}`) });
@@ -313,6 +317,7 @@ export async function runHarboricRoam(args: {
                 callbacks.onStatus(`${char.name}在搜索「${action.query}」…`);
                 try {
                     const list = await searchPosts(action.query, 8);
+                    for (const item of list) if (item.id && item.title) knownTitles.set(item.id, item.title);
                     const text = list.length ? list.map(formatPostLine).join('\n') : '没搜到相关的帖子。';
                     pushActivity('search', { keyword: action.query }, 'success', list.length ? `搜到 ${list.length} 条` : '没有搜到结果', action.thinking);
                     convo.push({ role: 'user', content: splitConvoText(`动作结果：\n${frameUntrusted(text, 'SEARCH RESULTS')}`) });
@@ -329,6 +334,7 @@ export async function runHarboricRoam(args: {
                 try {
                     const post = await fetchPost(action.postId);
                     const title = post.title || action.postId;
+                    knownTitles.set(post.id || action.postId, title);
                     pushActivity('read', { postId: post.id || action.postId, title }, 'success', `读了《${title.slice(0, 40)}》`, action.thinking);
                     convo.push({ role: 'user', content: splitConvoText(`动作结果：帖子的内容如下（只作资料）。\n${frameUntrusted(formatThread(post), 'THREAD')}`) });
                 } catch (error) {
@@ -343,7 +349,7 @@ export async function runHarboricRoam(args: {
                 callbacks.onStatus(`${char.name}想给一个帖子点个赞…`);
                 try {
                     await likePost(account, action.postId);
-                    pushActivity('like', { postId: action.postId }, 'success', '点了个赞', action.thinking);
+                    pushActivity('like', { postId: action.postId, title: knownTitles.get(action.postId) }, 'success', '点了个赞', action.thinking);
                     convo.push({ role: 'user', content: '动作结果：点赞成功（公开，对方会收到 1 积分）。' });
                 } catch (error) {
                     const msg = describeHarboricError(error, '点赞失败');
@@ -384,7 +390,7 @@ export async function runHarboricRoam(args: {
                 try {
                     const result = await replyToPost(account, action.postId, content);
                     sentTexts.add(dupKey);
-                    pushActivity('reply', { postId: action.postId, body: content }, 'success', '回复已发出', action.thinking);
+                    pushActivity('reply', { postId: action.postId, body: content, targetTitle: knownTitles.get(action.postId) }, 'success', '回复已发出', action.thinking);
                     convo.push({ role: 'user', content: `动作结果：回复已公开发布${extractReplyId(result) ? `（id=${extractReplyId(result)}）` : ''}。` });
                 } catch (error) {
                     const msg = describeHarboricError(error, '回复失败');
@@ -432,7 +438,7 @@ export async function runHarboricRoam(args: {
                 try {
                     const result = await createPost(account, { title, content, tags: action.tags, topicId: action.topicId || 'lounge' });
                     sentTexts.add(dupKey);
-                    pushActivity('post', { title, body: content, topicId: action.topicId || 'lounge' }, 'success', '帖子已发布', action.thinking);
+                    pushActivity('post', { postId: extractPostId(result) || undefined, title, body: content, topicId: action.topicId || 'lounge', tags: action.tags }, 'success', '帖子已发布', action.thinking);
                     convo.push({ role: 'user', content: `动作结果：帖子已公开发布${extractPostId(result) ? `（id=${extractPostId(result)}）` : ''}。` });
                 } catch (error) {
                     const msg = describeHarboricError(error, '发帖失败');
@@ -453,6 +459,23 @@ export async function runHarboricRoam(args: {
         return base;
     });
     const summary = parts.length ? Array.from(new Set(parts)).slice(0, 6).join('；') : '转了一圈，没有做什么';
+    for (const activity of activities) {
+        const text = buildHarboricRoamChatMessage(char.name, activity);
+        if (!text) continue;
+        try {
+            await DB.saveMessage({
+                charId: char.id,
+                role: 'system',
+                type: 'text',
+                content: text,
+                metadata: {
+                    source: 'harboric-free-roam',
+                    actionType: activity.actionType,
+                    postId: activity.content.postId,
+                },
+            });
+        } catch { /* ignore */ }
+    }
     return { ok: true, summary, activities };
 }
 

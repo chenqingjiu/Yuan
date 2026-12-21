@@ -96,6 +96,7 @@ export interface HarboricActivityRecord {
         keyword?: string;
         topicId?: string;
         targetTitle?: string;
+        tags?: string[];
     };
     thinking?: string;
     result: 'success' | 'failed' | 'skipped';
