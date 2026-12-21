@@ -218,6 +218,95 @@ describe('handleSelfUpdate 上传时带的 metadata', () => {
   });
 });
 
+describe('handleSelfUpdate 撞 10079 时去掉 migrations 重传', () => {
+  const FAKE_BUNDLE = `// src_default as default\n${'x'.repeat(200 * 1024)}`;
+
+  const runWithUploadResponses = async (uploadResponses: unknown[]) => {
+    const uploads: any[] = [];
+    let index = 0;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any, init: any = {}) => {
+      const url = String(input);
+      if (url.includes('raw.githubusercontent.com')) return new Response(FAKE_BUNDLE);
+      const method = init.method ?? 'GET';
+      if (method === 'GET' && new URL(url).pathname.endsWith('/settings')) {
+        return Response.json({
+          success: true,
+          result: {
+            bindings: [
+              { type: 'secret_text', name: 'AMSG_MASTER_KEY' },
+              { type: 'd1', name: 'DB', id: 'db-uuid' },
+            ],
+            compatibility_date: '2026-01-01',
+          },
+        });
+      }
+      if (method === 'PUT') {
+        uploads.push(JSON.parse(await init.body.get('metadata').text()));
+        const next = uploadResponses[Math.min(index++, uploadResponses.length - 1)];
+        return Response.json(next);
+      }
+      return Response.json({ success: true, result: {} });
+    }) as typeof fetch;
+
+    try {
+      const result = await handleSelfUpdate(
+        new Request('https://amsg.test.workers.dev/self-update', {
+          method: 'POST',
+          headers: { 'X-Client-Token': 'shared' },
+        }),
+        {
+          AMSG_SERVER_TOKEN: 'shared',
+          CF_API_TOKEN: 'cf-token',
+          CF_SCRIPT_NAME: 'sullyos-amsg',
+          CF_ACCOUNT_ID: 'acc-1',
+          AMSG_MASTER_KEY: 'mk',
+        } as any,
+      );
+      return { result, uploads };
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  };
+
+  const CONFLICT = {
+    success: false,
+    errors: [
+      {
+        code: 10079,
+        message:
+          "Actor migration tag precondition failed, got tag '' when expected tag is 'amsg-instant-tick-v1'. Please make sure the tags match and try again.",
+      },
+    ],
+  };
+
+  it('10079 → 去掉 migrations 重传一次，binding 仍带上', async () => {
+    const { result, uploads } = await runWithUploadResponses([CONFLICT, { success: true, result: {} }]);
+    expect(result.ok).toBe(true);
+    expect(uploads).toHaveLength(2);
+    expect(uploads[0].migrations).toEqual({
+      new_tag: 'amsg-instant-tick-v1',
+      new_sqlite_classes: ['InstantTickDO'],
+    });
+    expect(uploads[1].migrations).toBeUndefined();
+    expect(uploads[1].bindings).toContainEqual({
+      type: 'durable_object_namespace',
+      name: 'INSTANT_TICK',
+      class_name: 'InstantTickDO',
+    });
+  });
+
+  it('其它错误照旧不重试', async () => {
+    const { result, uploads } = await runWithUploadResponses([
+      { success: false, errors: [{ code: 10000, message: 'boom' }] },
+      { success: true, result: {} },
+    ]);
+    expect(result.ok).toBe(false);
+    expect(result.code).toBe('UPLOAD_FAILED');
+    expect(uploads).toHaveLength(1);
+  });
+});
+
 describe('locateScript', () => {
   const failure = (code: number, message: string) => ({ success: false, errors: [{ code, message }] });
   const INVALID_TOKEN = failure(9109, 'Invalid access token');

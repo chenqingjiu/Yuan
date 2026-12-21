@@ -15506,7 +15506,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-11";
+var AMSG_BUNDLE_VERSION = "2026-12-21";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -17711,6 +17711,7 @@ var parseAmsgSelfUpdateState = (raw) => {
 
 // worker/amsg/src/selfUpdate.ts
 var CF_API = "https://api.cloudflare.com/client/v4";
+var MIGRATION_TAG_CONFLICT = 10079;
 var BUNDLE_URLS = {
   stable: "https://raw.githubusercontent.com/Tosd0/sullyos-workers/main/amsg/worker.bundle.js",
   canary: "https://raw.githubusercontent.com/Tosd0/sullyos-workers/canary/amsg/worker.bundle.js"
@@ -17755,8 +17756,10 @@ async function cf(token, path, init = {}) {
     return { ok: false, detail: `Cloudflare \u8FD4\u56DE\u4E86\u975E JSON\uFF08HTTP ${res.status}\uFF09` };
   }
   if (!res.ok || payload?.success === false) {
-    const detail = (payload?.errors ?? []).map((e) => `${e.code}: ${e.message}`).join("\uFF1B") || `HTTP ${res.status}`;
-    return { ok: false, detail };
+    const errors = Array.isArray(payload?.errors) ? payload.errors : [];
+    const detail = errors.map((e) => `${e.code}: ${e.message}`).join("\uFF1B") || `HTTP ${res.status}`;
+    const code = typeof errors[0]?.code === "number" ? errors[0].code : void 0;
+    return { ok: false, detail, code };
   }
   return { ok: true, result: payload.result };
 }
@@ -17929,18 +17932,26 @@ async function performSelfUpdate(env, token, scriptName, bundle) {
     // 已经建过就整个字段不带：它带乐观锁，重传会被顶回来。
     ...doPlan.migrations ? { migrations: doPlan.migrations } : {}
   };
-  const form = new FormData();
-  form.set("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
-  form.set(
-    MAIN_MODULE,
-    new Blob([bundle.code], { type: "application/javascript+module" }),
-    MAIN_MODULE
-  );
-  const uploaded = await cf(
-    token,
-    `/accounts/${account.id}/workers/scripts/${encodeURIComponent(scriptName)}`,
-    { method: "PUT", body: form }
-  );
+  const upload = (meta) => {
+    const form = new FormData();
+    form.set("metadata", new Blob([JSON.stringify(meta)], { type: "application/json" }));
+    form.set(
+      MAIN_MODULE,
+      new Blob([bundle.code], { type: "application/javascript+module" }),
+      MAIN_MODULE
+    );
+    return cf(
+      token,
+      `/accounts/${account.id}/workers/scripts/${encodeURIComponent(scriptName)}`,
+      { method: "PUT", body: form }
+    );
+  };
+  let uploaded = await upload(metadata);
+  if (!uploaded.ok && uploaded.code === MIGRATION_TAG_CONFLICT && doPlan.migrations) {
+    const withoutMigrations = { ...metadata };
+    delete withoutMigrations.migrations;
+    uploaded = await upload(withoutMigrations);
+  }
   if (!uploaded.ok) {
     return fail("UPLOAD_FAILED", `\u4E0A\u4F20\u5931\u8D25\uFF08${uploaded.detail}\uFF09\u3002\u5F53\u524D\u7248\u672C\u4E0D\u52A8\u3002`);
   }

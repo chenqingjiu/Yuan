@@ -29,6 +29,8 @@ import {
 } from '../../../utils/amsgSelfUpdateState';
 
 const CF_API = 'https://api.cloudflare.com/client/v4';
+/** Durable Object migration 乐观锁冲突：这个 Worker 已经应用过 migration，不能再当「首次」重传。 */
+const MIGRATION_TAG_CONFLICT = 10079;
 
 /**
  * 官方成品代码，按通道分两条线：正式版跟部署仓库 main 分支（跟代配脚本、手册附录指的是同一份），
@@ -117,7 +119,7 @@ export async function cf(
   token: string,
   path: string,
   init: { method?: string; body?: FormData | string; headers?: Record<string, string> } = {},
-): Promise<{ ok: true; result: any } | { ok: false; detail: string }> {
+): Promise<{ ok: true; result: any } | { ok: false; detail: string; code?: number }> {
   let res: Response;
   try {
     res = await fetch(`${CF_API}${path}`, {
@@ -137,10 +139,12 @@ export async function cf(
     return { ok: false, detail: `Cloudflare 返回了非 JSON（HTTP ${res.status}）` };
   }
   if (!res.ok || payload?.success === false) {
-    const detail =
-      (payload?.errors ?? []).map((e: any) => `${e.code}: ${e.message}`).join('；') ||
-      `HTTP ${res.status}`;
-    return { ok: false, detail };
+    const errors: Array<{ code?: number; message?: string }> = Array.isArray(payload?.errors)
+      ? payload.errors
+      : [];
+    const detail = errors.map((e) => `${e.code}: ${e.message}`).join('；') || `HTTP ${res.status}`;
+    const code = typeof errors[0]?.code === 'number' ? errors[0].code : undefined;
+    return { ok: false, detail, code };
   }
   return { ok: true, result: payload.result };
 }
@@ -467,20 +471,31 @@ export async function performSelfUpdate(
     ...(doPlan.migrations ? { migrations: doPlan.migrations } : {}),
   };
 
-  const form = new FormData();
-  form.set('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
-  form.set(
-    MAIN_MODULE,
-    new Blob([bundle.code], { type: 'application/javascript+module' }),
-    MAIN_MODULE,
-  );
+  const upload = (meta: Record<string, unknown>) => {
+    const form = new FormData();
+    form.set('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+    form.set(
+      MAIN_MODULE,
+      new Blob([bundle.code], { type: 'application/javascript+module' }),
+      MAIN_MODULE,
+    );
+    // ④ 覆盖自己。这一刻之后的请求就走新代码了，本次响应仍由旧代码发出。
+    return cf(
+      token,
+      `/accounts/${account.id}/workers/scripts/${encodeURIComponent(scriptName)}`,
+      { method: 'PUT', body: form },
+    );
+  };
 
-  // ④ 覆盖自己。这一刻之后的请求就走新代码了，本次响应仍由旧代码发出。
-  const uploaded = await cf(
-    token,
-    `/accounts/${account.id}/workers/scripts/${encodeURIComponent(scriptName)}`,
-    { method: 'PUT', body: form },
-  );
+  let uploaded = await upload(metadata);
+  // migration tag 早就应用过、只是 settings 里读不到起跳器 binding 时（binding 被后来的
+  // 上传挤掉过），带 migrations 会被 Cloudflare 的乐观锁顶回 10079。和 cfProvision 的
+  // 覆盖部署同一套兜底：去掉 migrations 再传一次，靠现成的 namespace 认回 binding。
+  if (!uploaded.ok && uploaded.code === MIGRATION_TAG_CONFLICT && doPlan.migrations) {
+    const withoutMigrations = { ...metadata };
+    delete withoutMigrations.migrations;
+    uploaded = await upload(withoutMigrations);
+  }
   if (!uploaded.ok) {
     return fail('UPLOAD_FAILED', `上传失败（${uploaded.detail}）。当前版本不动。`);
   }
