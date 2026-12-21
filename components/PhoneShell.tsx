@@ -57,6 +57,7 @@ const FanwaiApp = lazyApp(() => import('../apps/FanwaiApp'));
 const BankApp = lazyApp(() => import('../apps/BankApp'));
 const XhsStockApp = lazyApp(() => import('../apps/XhsStockApp'));
 const XhsFreeRoamApp = lazyApp(() => import('../apps/XhsFreeRoamApp'));
+const HarboricApp = lazyApp(() => import('../apps/HarboricApp'));
 const SongwritingApp = lazyApp(() => import('../apps/SongwritingApp'));
 const MusicApp = lazyApp(() => import('../apps/MusicApp'));
 const CallApp = lazyApp(() => import('../apps/CallApp'));
@@ -100,7 +101,7 @@ const APP_BY_ID: Partial<Record<AppID, PreloadableLazy>> = {
   [AppID.Social]: SocialApp,
   [AppID.FAQ]: FAQApp, [AppID.Game]: GameApp, [AppID.GameHub]: GameHubApp, [AppID.Worldbook]: WorldbookApp,
   [AppID.Fanwai]: FanwaiApp, [AppID.Bank]: BankApp, [AppID.XhsStock]: XhsStockApp,
-  [AppID.XhsFreeRoam]: XhsFreeRoamApp, [AppID.Songwriting]: SongwritingApp,
+  [AppID.XhsFreeRoam]: XhsFreeRoamApp, [AppID.Harboric]: HarboricApp, [AppID.Songwriting]: SongwritingApp,
   [AppID.Music]: MusicApp, [AppID.Call]: CallApp, [AppID.VoiceDesigner]: VoiceDesignerApp,
   [AppID.MemoryPalace]: MemoryPalaceApp,
   [AppID.HotNews]: HotNewsApp,
@@ -1032,6 +1033,7 @@ const PhoneShell: React.FC = () => {
       case AppID.Bank: return <BankApp />;
       case AppID.XhsStock: return <XhsStockApp />;
       case AppID.XhsFreeRoam: return <XhsFreeRoamApp />;
+      case AppID.Harboric: return <HarboricApp />;
       case AppID.Songwriting: return <SongwritingApp />;
       case AppID.Music: return <MusicApp />;
       case AppID.Call: return <CallApp />;

@@ -55,6 +55,7 @@ const importers: Partial<Record<AppID, () => Promise<unknown>>> = {
   [AppID.Bank]: () => import('../../apps/BankApp'),
   [AppID.XhsStock]: () => import('../../apps/XhsStockApp'),
   [AppID.XhsFreeRoam]: () => import('../../apps/XhsFreeRoamApp'),
+  [AppID.Harboric]: () => import('../../apps/HarboricApp'),
   [AppID.Songwriting]: () => import('../../apps/SongwritingApp'),
   [AppID.Music]: () => import('../../apps/MusicApp'),
   [AppID.Call]: () => import('../../apps/CallApp'),

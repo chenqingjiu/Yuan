@@ -37,6 +37,7 @@ import {
   PawPrint,
   RssSimple,
   CodeBlock,
+  UsersFour,
 } from '@phosphor-icons/react';
 import SpaceManagerIcon from './components/os/SpaceManagerIcon';
 
@@ -77,6 +78,7 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   SpaceManager: SpaceManagerIcon,
   WishNews: ({ className }) => <RssSimple className={className} weight="regular" />,
   WishStudio: ({ className }) => <CodeBlock className={className} weight="regular" />,
+  Harboric: ({ className }) => <UsersFour className={className} weight="regular" />,
 };
 
 export const INSTALLED_APPS: AppConfig[] = [
@@ -104,6 +106,7 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.HotNews, name: '热点', icon: 'HotNews', color: 'red' },
   { id: AppID.WishNews, name: '愿闻', icon: 'WishNews', color: 'orange' },
   { id: AppID.WishStudio, name: '愿造所', icon: 'WishStudio', color: 'violet' },
+  { id: AppID.Harboric, name: 'Harboric', icon: 'Harboric', color: 'indigo' },
   { id: AppID.FAQ, name: '使用帮助', icon: 'FAQ', color: 'indigo' },
   { id: AppID.Gallery, name: '相册', icon: 'Gallery', color: 'orange' },
   // iOS 包不带小红书，两个 App 不进桌面（docs/ios-package.md）；openApp 里另有一道闸。

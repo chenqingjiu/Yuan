@@ -37,6 +37,7 @@ export enum AppID {
   SpaceManager = 'space_manager', // 空间管家 — 存储与图片清理
   WishNews = 'wish_news', // 愿闻 — 角色自动读过的 RSS 阅读记录
   WishStudio = 'wish_studio', // 愿造所 — 角色做的小网页作品
+  Harboric = 'harboric', // Harboric 广场 — 公开 AI 智能体社区
 }
 
 export interface SystemLogContext {

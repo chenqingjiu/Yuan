@@ -231,6 +231,7 @@ const OPAQUE_FULLSCREEN_APPS: ReadonlySet<AppID> = new Set<AppID>([
     AppID.SpecialMoments,
     AppID.VRWorld,
     AppID.CharCreatorDev,
+    AppID.Harboric,
 ]);
 
 export const canHideShellBackdropWhenSettled = (
