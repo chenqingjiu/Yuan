@@ -1642,6 +1642,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             return;
         }
 
+        const draftSnapshot = !customContent ? text : null;
         if (!customContent) { setInput(''); localStorage.removeItem(draftKey); }
         
         // 图片 / 表情消息存的是短令牌，图片二进制单独躺在 blob_assets 里，省掉 base64 那 ~33%
@@ -1678,7 +1679,17 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             setReplyTarget(null);
         }
 
-        const savedUserMsgId = await DB.saveMessage(msgPayload, recording ? { blob: recording, originalText: text } : undefined);
+        let savedUserMsgId: string;
+        try {
+            savedUserMsgId = await DB.saveMessage(msgPayload, recording ? { blob: recording, originalText: text } : undefined);
+        } catch (err) {
+            if (draftSnapshot !== null) {
+                setInput(draftSnapshot);
+                localStorage.setItem(draftKey, draftSnapshot);
+            }
+            addToast('消息没能存上，内容已还回输入框，请重试', 'error');
+            throw err;
+        }
 
         if (type === 'image') {
             // 相册是消息的附带记录：保留来源消息引用供收藏/去重使用，但相册写入失败
@@ -2349,7 +2360,13 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         setTimeout(() => autoGenerateImage(found.bubbleId, found.desc), 800);
     }, [messages, apiConfig.imageGenApiKey, apiConfig.imageGenBaseUrl, apiConfig.imageGenModel, isTyping]);
 
+    const lastTextSendAtRef = useRef(0);
     const handleSendText = async (customContent?: string, customType?: MessageType, metadata?: any, recording?: Blob) => {
+        if (customContent === undefined && customType === undefined) {
+            const sendAt = Date.now();
+            if (sendAt - lastTextSendAtRef.current < 200) return;
+            lastTextSendAtRef.current = sendAt;
+        }
         // 只在 iOS 安装包里生效。只看用户在输入框里亲手打的字；只在本机判断，结果不进记录、不发给模型、不埋点。
         if (IS_IOS_PACKAGE && customContent === undefined && customType === undefined && !isSelfHarmNoticeDismissed() && matchesSelfHarmIntent(input)) setShowSelfHarmNotice(true);
         const finish = autoReply.beginSend(char?.id || null);
