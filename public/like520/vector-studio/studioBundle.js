@@ -1,6 +1,6 @@
 import {isArtworkPng} from './customArtwork.js';
 import {isVector,readVector} from './vectorArtwork.js';
-import {readProject} from './geometry.js';
+import {loadRevisions,readStudioProject} from './legacyStyle.js';
 import {mergeCloset,validateClosetRecord,visitCloset} from './personalCloset.js';
 
 // A bounded, single-file transfer for the active work and this user's saved wardrobe.
@@ -52,25 +52,30 @@ export async function makeBundle(project,figures){
   }
   for(const draft of [project,...Object.values(project.bodySlots || {})])checkClothes(draft.figure);
   const work=pack(project);
-  await visitCloset((id,value)=>{
+  const categories=await visitCloset((id,value,category)=>{
     if(items.length>=maxItems)throw oversized();
     if(!uuid.test(id))throw invalid();
-    const record=validateClosetRecord(value,figures);
+    const record=validateClosetRecord(value,figures,{skipWithdrawn:true});
+    if(!record)return;
     checkClothes(record.figure);
-    items.push(pack({id,record}));
+    items.push(pack({id,record,category}));
   });
-  const blob=new Blob(['{"format":"'+format+'","version":1,"project":',work,',"closet":[',items.join(','),'],"images":',JSON.stringify([...ids.keys()]),'}'],{type:'application/json'});
+  const blob=new Blob(['{"format":"'+format+'","version":1,"project":',work,',"closet":[',items.join(','),'],"categories":',pack(categories),',"images":',JSON.stringify([...ids.keys()]),'}'],{type:'application/json'});
   // Include the JSON envelope in the same expansion budget as the reader.
   if(blob.size>maxSize || blob.size+repeatedPngBytes>maxExpanded)throw oversized();
   return blob;
 }
-export async function openWork(file,catalog,figures){
+export async function openWork(file,catalog,figures,revisions){
+  const read=async work=>readStudioProject(work,{catalog,figures},revisions || await loadRevisions(work));
   if(file.size>maxExpanded)throw oversized();
   let raw;
   try{raw=JSON.parse(await file.text());}catch{throw Error('请选择造型室保存的 JSON 作品或造型包');}
-  if(raw?.format!==format)return {project:readProject(raw,catalog)};
+  if(raw?.format!==format)return {project:await read(raw)};
   if(file.size>maxSize)throw oversized();
-  const {project,closet,images}=raw;
+  const {project,closet,images,categories=[]}=raw;
+  if(!Array.isArray(categories) || categories.some(name=>typeof name!=='string' || !name || name.length>24 || name.trim()!==name || /[\u0000-\u001f]/.test(name)))throw invalid();
+  const names=new Set(categories);
+  if(names.size!==categories.length)throw invalid();
   if(raw.version!==1 || !Array.isArray(closet) || !Array.isArray(images) || !project)throw invalid();
   if(closet.length>maxItems || images.length>4096)throw oversized();
   const seen=new Set(),used=new Set();
@@ -96,19 +101,21 @@ export async function openWork(file,catalog,figures){
   }
   unpack(project);unpack(closet);
   if(used.size!==images.length)throw invalid();
-  const restored=readProject(project,catalog);
+  const restored=await read(project);
   for(const draft of [restored,...Object.values(restored.bodySlots || {})])checkClothes(draft.figure);
-  const entries=closet.map(({id,record})=>{
+  const entries=closet.flatMap(({id,record,category})=>{
+    if(category!==undefined && !names.has(category))throw invalid();
     if(typeof id!=='string' || !uuid.test(id) || seen.has(id))throw invalid();
     seen.add(id);
-    const checked=validateClosetRecord(record,figures);
+    const checked=validateClosetRecord(record,figures,{skipWithdrawn:true});
+    if(!checked)return [];
     checkClothes(checked.figure);
-    return {id,record:checked};
+    return {id,record:checked,category};
   });
   for(const png of images){
     const image=new Image();image.src=png;
     try{await image.decode();}catch{throw invalid();}
     finally{image.removeAttribute('src');}
   }
-  return {project:restored,count:entries.length,merge:()=>mergeCloset(entries)};
+  return {project:restored,count:entries.length,categoryCount:categories.length,merge:()=>mergeCloset(entries,categories)};
 }

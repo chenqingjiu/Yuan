@@ -1,6 +1,7 @@
+import {artworkLayers} from './customArtwork.js';
 import {noseStyles} from './drawnFinishes.js';
 import {defaultInk,defaultNose,svg,drawPiece,repaintHairPiece,hairPieceColor,hairShape,isHair,isExtra,hairGroup,pose,imageLayer,hairLightStyles,hairLightPaint,styleHairLightImage} from './geometry.js';
-import {drawEyes,eyePart,eyelidColor,throughLid} from './eyes.js';
+import {drawEyes,eyePart,eyelidColor,throughEyeStyle} from './eyes.js';
 import {drawFigure,figureParts,headPose,hairFit,hairBaseLayer} from './figure.js';
 import {stickerMouths} from './stickerInk.js';
 import {mouthShapes} from './mouthShapes.js';
@@ -150,7 +151,7 @@ function showEyesThroughHair(content,previousHair){
     overlay.append(clear);
   }
   // v18 saved looks only showed eyes. Keep transient blush below the fringe.
-  const style='--eye-extras:none;--through-lid:'+throughLid+(previousHair?';--through-brow:none':'');
+  const style='--eye-extras:none;'+throughEyeStyle+(previousHair?';--through-brow:none':'');
   overlay.append(svg('use',{href:'#'+eyes.id,opacity:0.4,mask:'url(#'+mask.id+')',style}));
   (fringe || locks).after(overlay);
 }
@@ -172,10 +173,11 @@ export function createPetScene({project,catalog,figureData,category,eyeStep,piec
     const gradientStrength=project.hairGradientStrength ?? (project.version===18?35:undefined);
     const color=hairPieceColor(project,id,key);
     const {hairShineStyle,hairShineColor,hairShineOpacity}=project;
-    const edit={gradient:project.hairGradient,gradientStrength,legacyLook:figureData?.legacyLook,
+    const compatible=!figureData?.previousSlots || figureData.previousSlots.includes(cat);
+    const edit={gradient:project.hairGradient,gradientStrength,legacyLook:compatible && figureData?.legacyLook,
       rearHairLight:project.rearHairLight,hairShine:project.hairHighlights,hairShineStyle,hairShineColor,hairShineOpacity,...editsFor(id,key),color};
     if(mounted && repaintHairPiece(mounted,shape,edit))return mounted;
-    if(customBody() && !figureData?.previousHair && project.hairHighlights && !lights.has(cat)){
+    if(customBody() && !(compatible && figureData?.previousHair) && project.hairHighlights && !lights.has(cat)){
       const fit=hairFit(cat);
       lights.set(cat,fit && {fit:fit.toString(),inverse:fit.inverse().toString()});
     }
@@ -201,10 +203,10 @@ export function createPetScene({project,catalog,figureData,category,eyeStep,piec
     const [x,y,r,b]=art.bounds;
     return svg('image',{x,y,width:r-x,height:b-y,href:art.png,transform:new DOMMatrix(art.mount).toString()});
   }
-  function applyUploadedHairLight(layer,art,cat){
+  function applyUploadedHairLight(layer,images,cat){
     if(!project.hairHighlights)return;
     const id='uploaded-hair-mask-'+cat,mask=svg('mask',{id,maskUnits:'userSpaceOnUse',x:-472,y:-472,width:1416,height:1416,style:'mask-type:alpha'});
-    mask.append(artImage(art));
+    for(const image of images)mask.append(image.cloneNode(false));
     const style=project.hairShineStyle;
     const highlight=style==='custom'?svg('use',{href:'#studio-custom-hair-light'}):svg('path',{d:(hairLightStyles[style] || hairLightStyles.band).path,...hairLightPaint(project)});
     highlight.setAttribute('mask','url(#'+id+')');highlight.setAttribute('data-hair-shine','');layer.append(mask,highlight);
@@ -267,8 +269,13 @@ export function createPetScene({project,catalog,figureData,category,eyeStep,piec
       if(art){
         const layer=svg('g',{'data-artwork':cat,'data-category':cat});
         if(cat==='skin'){layer.dataset.figure='body';layer.dataset.piece='body';}
-        layer.append(artImage(art));
-        if(isHair(cat))applyUploadedHairLight(layer,art,cat);
+        const images=artworkLayers(project.artwork[cat]).map(item=>{
+          const image=artImage(item);
+          if(item===art)image.dataset.artTarget='';
+          return image;
+        });
+        layer.append(...images);
+        if(isHair(cat))applyUploadedHairLight(layer,images,cat);
         content.append(layer);continue;
       }
       if (cat === 'mouth') {
@@ -284,7 +291,9 @@ export function createPetScene({project,catalog,figureData,category,eyeStep,piec
           preparedParts ??= fit();
           const group=drawFigure(figureData,project.figure,scope==='piece' && (category==='clothes' || bodyTrims)?figureUI.selected():null,'clothes',cat==='clothesBack'?'back':cat==='clothesFront'?'front':'clothes',preparedParts,dressed);
           if(bodyTrims)for(const node of [...group.children])if(!node.dataset.trimHost?.startsWith(project.figure.body+':'))node.remove();
-          if(cat==='clothesBack' && scope==='all' && project.figure.clothes.back && group.children.length && !figureData.previousHair && !figureData.legacyLook){
+          const back=project.figure.clothes.back;
+          const previousBack=figureData.previousSlots?[back].flat().some(id=>project.figure.edits[id+':whole']?.previousStyle):figureData.previousHair || figureData.legacyLook;
+          if(cat==='clothesBack' && scope==='all' && back && group.children.length && !previousBack){
             // Split the already sorted back plane once. Drooping ears stay below
             // the hair, and moving an item across a wing keeps the user's order.
             const ids=new Set(preparedParts.filter(p=>(p.hostSlot || p.slot)==='back').map(p=>p.id));
@@ -304,7 +313,8 @@ export function createPetScene({project,catalog,figureData,category,eyeStep,piec
         preparedParts ??= fit();
         const body=drawFigure(figureData,project.figure,scope==='piece' && category==='skin'?figureUI.selected():null,'body',undefined,preparedParts,dressed);
         if(project.hairBase && !template && scope==='all'){
-          body.querySelector('[data-figure-part$=":head"]')?.append(hairBaseLayer(project.hairColor));
+          const face=body.querySelector('[data-figure-part$=":head"] > path');
+          if(face)face.parentNode.append(hairBaseLayer(project.hairColor,face.getAttribute('d'),'studio-hairline'));
         }
         content.append(body);
         continue;
@@ -359,7 +369,8 @@ export function createPetScene({project,catalog,figureData,category,eyeStep,piec
       defs.append(image);content.prepend(defs);
     }
     if(!template)outlinePlanes(content,project.groupOutlines,project.outlineStyles);
-    if(scope==='all' && !template && !figureData?.legacyLook && project.eyesOverHair!==false && !project.hideFace){
+    const legacyEyes=figureData?.legacyLook && (!figureData.previousSlots || figureData.previousSlots.includes('eyes'));
+    if(scope==='all' && !template && !legacyEyes && project.eyesOverHair!==false && !project.hideFace){
       if(!figureData?.previousHair || !project.hiddenFeatures?.eyes)showEyesThroughHair(content,figureData?.previousHair);
     }
     return content;

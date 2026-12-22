@@ -1,11 +1,14 @@
-import {arcIris,newProject,readSavedProject,isLegacyLook,usesPreviousFace,usesPreviousHair,svg,pose} from './geometry.js';
+import {arcIris,newProject,readSavedProject,isLegacyLook,svg,pose} from './geometry.js';
+import {loadRevisions,resolveStyle} from './legacyStyle.js';
 import {shareFigureImages} from './partImages.js';
+import {artworkLayers} from './customArtwork.js';
 import {defaultStudioHair} from './hairPresets.js';
 import {loadPetAssets,loadStudioAssets} from './vectorAssets.js';
-import {createPetScene} from './petScene.js';
-import {browColor,throughLid} from './eyes.js';
-import {wearGarments} from './personalCloset.js';
-import {figureParts,figureLayout,headPose,outfitFitsBody,wornStyles,newStudioFigure,switchProjectBody} from './figure.js';
+import {createPetScene,excludeFromOutline} from './petScene.js';
+import {browColor,closeStickerEye,throughEyeStyle} from './eyes.js';
+import {wearGarments,wearClosetRecord,validateClosetRecord,wardrobeThumbnail,saveClosetOutfit,
+  loadClosetIndex,readClosetEntry,filterClosetRows,updateClosetCategories} from './personalCloset.js';
+import {newStudioProject,readFigure,figureParts,figureLayout,garmentTemplate,headPose,outfitFitsBody,wornStyles,newStudioFigure,switchProjectBody,paintedBounds} from './figure.js';
 import {wearFeedback} from './wearFeedback.js';
 import {awaitHairTextures} from './hairTexture.js';
 
@@ -80,6 +83,43 @@ export async function listQuickVectorLooks(withPreviews=false,body='01'){
 
 export {createSullyProject} from './sullyLook.js';
 
+// The shortcut only opens the signed-in space. Keep saved work on its original
+// artwork version and load garment slices (including textures) only on demand.
+export function petCloset(space,raw){
+  const base=raw && {...raw,figure:readFigure({body:'original',...raw.figure},{saved:true})};
+  if(base && !base.figure)throw Error('无法读取当前素体');
+  const body=base?.figure.body || '01';
+  async function resolve(row){
+    const record=await readClosetEntry(row,space);
+    const raw={figure:record.figure};
+    const [assets,tools]=await Promise.all([loadPetAssets(raw),loadRevisions(raw)]);
+    const {figures}=resolveStyle(assets,raw,tools);
+    return {figures,item:validateClosetRecord(record,figures)};
+  }
+  return {
+    body,
+    list:()=>loadClosetIndex(space),
+    filter:filterClosetRows,
+    organize:change=>updateClosetCategories(change,space),
+    save:(name,category)=>{
+      if(!base)throw Error('先换上一套穿搭再收藏吧');
+      return saveClosetOutfit(base.figure,name,space,category);
+    },
+    async preview(row){
+      const {figures,item}=await resolve(row);
+      const fits=outfitFitsBody(figures,item.figure.clothes,body,item.figure);
+      const target=fits?body:body==='original'?'01':'original';
+      return {src:wardrobeThumbnail(figures,item.figure,target).src,fits};
+    },
+    async tryOn(row){
+      const {figures,item}=await resolve(row);
+      const project=base || newStudioProject(figures,body);
+      const {figure}=wearClosetRecord(figures,project.figure,item);
+      return {...project,figure};
+    },
+  };
+}
+
 export async function seedQuickVectorProject(lookName, baseProject=null, options={},previewList){
   const shelf=previewShelves.get(previewList) || await wardrobe();
   const looks=compatibleLooks(shelf,quickBody(baseProject,options));
@@ -102,6 +142,7 @@ function dressProject({catalog,figures},item,baseProject,options={}){
   project.figure=wearGarments(figure,{edits:{},trims:[],...outfit},'outfit').figure;
   if(preserveFace)return project;
   if(current?.bodySlots)project.bodySlots=current.bodySlots;
+  if(current?.legacyStyle)project.legacyStyle=current.legacyStyle;
   // The original body stores its tone, position and uploaded skin outside figure.
   if(current){
     project.eyesOverHair=current.eyesOverHair!==false;
@@ -149,15 +190,8 @@ export function isolatePetIds(root){
 }
 
 async function render(raw){
-  const [assets,previous,legacy,eyeRenderer]=await Promise.all([
-    loadPetAssets(raw),
-    usesPreviousHair(raw)?import('./previousParts.js'):null,
-    usesPreviousFace(raw)?import('./legacyParts.js'):null,
-    isLegacyLook(raw)?import('./legacyEyes.js'):null,
-  ]);
-  // Restore the v18 silhouettes before applying older parting and face changes.
-  const resolved=previous?previous.previousParts(assets):assets;
-  const {catalog,figures}=legacy?legacy.legacyParts(resolved,isLegacyLook(raw)):resolved;
+  const [assets,tools]=await Promise.all([loadPetAssets(raw),loadRevisions(raw)]);
+  const {catalog,figures,drawEyeLayer}=resolveStyle(assets,raw,tools);
   const project=readSavedProject(raw,catalog,false);
   const figureData={...figures,currentFigure:()=>project.figure,mainHairColor:()=>project.hairColor};
   const skin=project.selected.skin, skinShapes=catalog[skin] || [];
@@ -169,7 +203,7 @@ async function render(raw){
     return [m.a,m.b,m.c,m.d,m.e,m.f];
   };
   const root=svg('svg',{viewBox:'0 0 472 472',width:'100%',height:'100%','aria-hidden':'true'}),body=svg('g',{'data-preview-character':''});
-  const sceneApi=createPetScene({project,catalog,figureData,drawEyeLayer:eyeRenderer?.drawLegacyEyes});
+  const sceneApi=createPetScene({project,catalog,figureData,drawEyeLayer});
   body.append(sceneApi.scene());
   root.append(body);
   await awaitHairTextures(root);
@@ -251,16 +285,178 @@ export async function exportPetThumbnail(project,{optional=false}={}){
 async function thumbnailPng(root){
   const {preparePortrait}=await import('./portrait.js');
   await preparePortrait(root);
-  root.setAttribute('width','192');root.setAttribute('height','192');
+  const canvas=await portraitCanvas(root,192);
+  const png=canvas.toDataURL('image/png');
+  if(!png.startsWith('data:image/png;base64,'))throw Error('无法生成造型预览图');
+  return png;
+}
+
+async function portraitCanvas(root,size){
+  root.setAttribute('width',size);root.setAttribute('height',size);
   const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(root)],{type:'image/svg+xml'}));
   try{
     const image=new Image();image.src=url;await image.decode();
-    const canvas=document.createElement('canvas');canvas.width=canvas.height=192;
-    canvas.getContext('2d').drawImage(image,0,0,192,192);
-    const png=canvas.toDataURL('image/png');
-    if(!png.startsWith('data:image/png;base64,'))throw Error('无法生成造型预览图');
-    return png;
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=size;
+    canvas.getContext('2d').drawImage(image,0,0,size,size);
+    return canvas;
   }finally{URL.revokeObjectURL(url);}
+}
+
+// Match the stage's 472-unit artboard, with bleed for hair and sleeves.
+// Docked poses move the camera to the rail without changing magnification.
+export async function renderPetPoses(raw,{size=256,units=544,bottomCut=244,dense=false,encodeFrame,onLook}={}){
+  const [context,{preparePortrait}]=await Promise.all([render(raw),import('./portrait.js')]);
+  await preparePortrait(context.root);
+  const model=motionModel(context);
+  if(!model){
+    const origin=(472-units)/2;
+    context.root.setAttribute('viewBox',[origin,origin,units,units].join(' '));
+    return {idle:await portraitCanvas(context.root,size)};
+  }
+  // render() rebuilt this look through readSavedProject(..., false). Never
+  // hand the service the input document, alternate bodies or a character.
+  const sendLook=overlayFrame=>{
+    // Export what the scene paints, including every visible layer in a slot.
+    // The isolated player reads this through readArtwork, which requires a
+    // valid group id and label. One anonymous group per shelf is sufficient.
+    const {artwork,figure,...look}=context.project;
+    const selected={};
+    for(const [slot,shelf] of Object.entries(artwork || {})){
+      const layers=artworkLayers(shelf);
+      if(!layers.length)continue;
+      const grouped=layers.length>1;
+      const group=grouped?{setId:'00000000-0000-4000-8000-000000000000',setName:'_'}:{};
+      selected[slot]={
+        items:layers.map(({png,bounds,mount})=>({png,bounds,mount,...group})),
+        selected:layers.indexOf(shelf.items[shelf.selected]),
+        ...(grouped?{layered:true}:{}),
+      };
+    }
+    const worn=new Set(Object.values(figure.clothes).flatMap(wornStyles));
+    const edits=Object.fromEntries(Object.entries(figure.edits).filter(([key])=>
+      !key.startsWith('cloth-') || worn.has(key.split(':')[0])));
+    onLook(JSON.stringify({...look,overlayFrame,artwork:selected,figure:{...figure,edits}},
+      (key,value)=>{
+        if(key==='garmentArt' && value){
+          const {group,body,bounds,mount}=value;
+          return {group,body,bounds,mount};
+        }
+        return key==='name'?undefined:value;
+      }));
+  };
+  const [{mountPuppet},{poses,touch,resolve,tuckAtRail}]=await Promise.all([
+    import('./motions/rig.js'),import('./motions/poses.js')
+  ]);
+  const host=document.createElement('div');
+  host.style.cssText='position:fixed;top:0;left:0;width:472px;height:472px;visibility:hidden;pointer-events:none';
+  document.body.append(host);
+  try{
+    const shadow=host.attachShadow({mode:'closed'});
+    const rig=mountPuppet(shadow,model,false);
+    const still={plant:true,eyes:'open',mouth:model.project.mouthStyle,restMouth:true};
+    // Only a silhouette above the usual bleed needs a taller board. Use
+    // one camera for all poses and the live WebView, including its 48-unit jump.
+    let top=(472-units)/2,overlayFrame;
+    if(context.root.viewBox.baseVal.y<top){
+      rig.apply({...still,shadow:false});
+      const box=paintedBounds(rig.root);
+      if(box && box.top<top){
+        top=Math.floor(box.top-48-8);
+        units=Math.max(units,Math.ceil(box.bottom+12-top));
+        overlayFrame={top,units};
+      }
+    }
+    if(onLook)sendLook(overlayFrame);
+    const origin=(472-units)/2,view=[origin,top,units,units].join(' ');
+    rig.root.setAttribute('viewBox',view);
+    const sample=(id,t)=>poses.find(p=>p.id===id).at(t,rig.L);
+    const lift=t=>{
+      const frame=sample('lift',t);
+      delete frame.root; // The Android view owns the drag swing.
+      return frame;
+    };
+    const step=t=>{
+      const frame=sample('walkStride',t);
+      // Java advances the window. Keep each foot relative to the hip so
+      // swapping the leading leg never jumps the whole figure sideways.
+      for(const foot of Object.values(frame.footsteps))foot[0]-=frame.root.x;
+      frame.root.x=0;
+      return frame;
+    };
+    const jump=sample('jump',.46);
+    delete jump.root; // The view animates the arc outside the PNG.
+    const frames={};
+    // portraitCanvas snapshots the SVG synchronously before image.decode().
+    // Reuse the rig and overlap at most two decodes even with large textures.
+    const capture=async(entries,draw)=>{
+      for(let i=0;i<entries.length;i+=2){
+        await Promise.all(entries.slice(i,i+2).map(async ([name,pose])=>{
+          const canvas=await portraitCanvas(draw(name,pose),size);
+          if(!encodeFrame){frames[name]=canvas;return;}
+          // Encode in the same bounded pair, then release the backing pixels.
+          try{frames[name]=await encodeFrame(canvas);}
+          finally{canvas.width=canvas.height=0;}
+        }));
+      }
+    };
+    // Keep the original and Alt names at opposite points in each cycle
+    // for older shells. Intermediate poses come from the same joints as
+    // the live player, with no blending between whole-body bitmaps.
+    const cycles={};
+    function cycle(name,stride,at){
+      if(!dense)stride=1;
+      for(let i=0;i<8*stride;i++){
+        const index=i/stride;
+        const suffix=i%stride?'_'+i:index===0?'':index===4?'Alt':String(index);
+        cycles[name+suffix]=at(index);
+      }
+    }
+    cycle('lift',3,i=>lift(.12+1.4*i/8));
+    cycle('pat',3,i=>sample('pat',.46+1.38*i/8));
+    // The raised hand holds between .92s and .98s. Sample that hold only once.
+    cycle('wave',2,i=>sample('wave',i<=4?1.24-.065*i:.92-.06*(i-4)));
+    cycle('walk',2,i=>{
+      // Use the two complete strides between the startup and the halt.
+      // Phase zero starts at the top of the right foot's arc.
+      const phase=((i+6)%8)/4;
+      return step(2.9*(phase<1 ? .18+.17*phase : .35+.19*(phase-1)));
+    });
+    await capture(Object.entries({
+      idle:still,blink:{...still,eyes:'soft'},
+      touchIn:touch.at(.10,rig.L),happy:touch.at(.37,rig.L),touchOut:touch.at(.68,rig.L),
+      ...cycles,
+      land:sample('land',.30),landUp:sample('land',.52),
+      think:sample('think',.65),stretch:sample('stretch',1.90),jump,
+      point:sample('point',.20),dizzy:still,
+    }),(name,pose)=>{
+      const frame=resolve(pose,rig);
+      if(frame.root)frame.root.sy=1;
+      if(name==='touchIn' && frame.restMouth)frame.mouth=model.project.mouthStyle;
+      rig.apply({...frame,shadow:false});
+      if(name==='dizzy'){
+        for(const eye of rig.root.querySelectorAll('[data-eye]'))closeStickerEye(eye,'dizzy');
+      }
+      return rig.root;
+    });
+    // As in singlePlayer, the ledge rig clips the body and draws the hands on
+    // the near side. Keep the same clip plane for rest and reveal.
+    rig.root.remove();
+    const flat=mountPuppet(shadow,model,true);
+    const peek=poses.find(p=>p.id==='peek'),hide=poses.find(p=>p.id==='hideChat'),doze=poses.find(p=>p.id==='doze');
+    flat.root.setAttribute('viewBox',view);
+    await capture([['peek',0],['peekOut',1.68]],(_,t)=>{
+      flat.apply(peek.at(t,flat.L,1,origin));
+      return flat.root;
+    });
+    await capture([['hideChat',0],['hideOut',1.68],['hideTap',1.86],['doze',2.1]],(name,t)=>{
+      const frame=(name==='doze'?doze:hide).at(t,flat.L);
+      if(name==='hideChat')tuckAtRail(frame,flat.L);
+      flat.root.setAttribute('viewBox',[origin,frame.edge-units*bottomCut/size,units,units].join(' '));
+      flat.apply(frame);
+      return flat.root;
+    });
+    return frames;
+  }finally{host.remove();}
 }
 
 export async function postcardPose(host,raw,id,time){
@@ -290,9 +486,39 @@ export async function stickerLayers(raw) {
   await embedPortraitImages(body);
   const parts = new Map(figureParts(figureData,state).map(part => [part.id,part]));
   const layers = {};
+  let wearingSleepCap = false;
   const stage = new DOMMatrix().translate(6.04,13.58).scale(.8035,.8227)
     .multiply(headPose(figureData,state).inverse());
-  const defs = [...body.children].filter(node=>node.localName==='defs');
+  // Each sticker bitmap is decoded as a standalone SVG. Carry only definitions
+  // it actually uses, including the crown and head behind the fringe ink mask.
+  const definitions = new Map();
+  for(const node of body.querySelectorAll(':scope > defs > [id], [id^="studio-ink-source-"], #studio-ink-head')){
+    definitions.set(node.id,node);
+  }
+  function attachDefinitions(root,group){
+    if(!definitions.size)return;
+    const defs=svg('defs'),used=new Set();
+    function include(id){
+      const source=definitions.get(id);
+      if(!source || used.has(id) || group.contains(source))return;
+      used.add(id);
+      visit(source);
+      defs.append(source.cloneNode(true));
+    }
+    function visit(tree){
+      for(const el of [tree,...tree.querySelectorAll('[href^="#"],[mask],[filter]')]){
+        const href=el.getAttribute('href');
+        if(href?.startsWith('#'))include(href.slice(1));
+        for(const key of ['mask','filter']){
+          const value=el.getAttribute(key);
+          if(value?.startsWith('url(#'))include(value.slice(5,-1));
+        }
+      }
+    }
+    visit(group);
+    if(defs.childElementCount)root.prepend(defs);
+  }
+  const hairInk=new Map();
   const tone = body.querySelector('[data-figure-part$=":head"] > path')?.getAttribute('fill');
   function append(key,node) {
     if (!layers[key]) layers[key]=svg('g',{transform:stage.toString()});
@@ -301,11 +527,31 @@ export async function stickerLayers(raw) {
   for(const node of [...body.children]){
     if(node.localName==='defs')continue;
     if(!node.dataset.figure){
+      // The editor draws a separate ink pass across each plane. Keep each
+      // motion's locks together and move the ink with its source, once.
+      if(node.dataset.outlineGroup==='hair'){
+        for(const ref of node.children)hairInk.set(ref.getAttribute('href'),ref);
+        continue;
+      }
       const category=node.querySelector('[data-category]')?.dataset.category;
-      if(category)append(category==='nose'?'skin':category==='tuft'?'back1':category,node);
+      if(category){
+        const key=category==='nose'?'skin':category==='tuft'?'back1':category;
+        const ref=hairInk.get('#'+node.id);
+        if(ref){
+          let ink=layers[key]?.firstElementChild;
+          if(ink?.dataset.outlineGroup!=='hair'){
+            ink=ref.parentElement.cloneNode(false);
+            append(key,ink);
+          }
+          ink.append(ref.cloneNode(false));
+        }
+        append(key,node);
+      }
       else if(node.querySelector('#studio-eyes'))append('eyes',node);
       continue;
     }
+    const ink=node.getAttribute('filter') || node.querySelector(':scope > [data-partial-outline]')?.getAttribute('filter');
+    const panels=new Map();
     for(const piece of [...node.children]){
       const part=parts.get(piece.dataset.trimHost || piece.dataset.figurePart);
       if(!part)continue;
@@ -316,6 +562,8 @@ export async function stickerLayers(raw) {
       }else{
         if(part.skinPart && part.skinPart!=='torso')continue;
         if(['sleeve','bag','shoe','sock','bottom'].includes(part.slot) && !part.headAttach)continue;
+        // Check painted instances, including copies. Removed parts can still be listed in clothes.
+        if(part.slot==='headwear' && garmentTemplate(figureData,part.garment,state)?.sleepCap===true)wearingSleepCap=true;
         const onHead=part.headAttach || ['headwear','face'].includes(part.slot);
         const plane=node.dataset.figurePlane,back=plane==='clothesBack';
         // Headwear between the scalp and bangs follows the head, before any hair spring.
@@ -326,8 +574,18 @@ export async function stickerLayers(raw) {
         else if(onHead)key=plane==='clothes'?'skin':back?'hatBack':'hat';
         else key=back?'coatBack':'torso';
       }
-      append(key,piece);
+      if(!ink){append(key,piece);continue;}
+      // Combine same-plane garments before outlining. The source wrappers
+      // also contain discarded limbs, so rebuild exclusions after splitting.
+      if(!panels.has(key)){
+        const panel=node.cloneNode(false);
+        panel.setAttribute('filter',ink);
+        panels.set(key,panel);
+        append(key,panel);
+      }
+      panels.get(key).append(piece);
     }
+    for(const panel of panels.values())excludeFromOutline(panel);
   }
   // Keep the user-edited assembly transforms while decoupling eyebrows from blinks.
   for (const brow of layers.eyes?.querySelectorAll('[data-piece$="-brow"]') || []) {
@@ -344,11 +602,11 @@ export async function stickerLayers(raw) {
   const sources={};
   for(const [key,group] of Object.entries(layers)){
     const root=svg('svg',{width:520,height:520,viewBox:'-60 -60 520 520'});
-    for(const def of defs)root.append(def.cloneNode(true));
+    attachDefinitions(root,group);
     root.append(group);
     sources[key]=new XMLSerializer().serializeToString(root);
-    if(key==='eyes' && project.eyesOverHair && (layers.fronthair || (!figureData.previousHair && layers.earhair)) && sources[key].includes('var(--through-lid,')){
-      root.setAttribute('style','--through-lid:'+throughLid);
+    if(key==='eyes' && project.eyesOverHair && (layers.fronthair || (!figureData.previousHair && layers.earhair)) && sources[key].includes('var(--through-')){
+      root.setAttribute('style',throughEyeStyle);
       sources.throughEyes=new XMLSerializer().serializeToString(root);
     }
   }
@@ -356,9 +614,9 @@ export async function stickerLayers(raw) {
   const pieceColors = (layer, piece) => ['left','right'].map(side => {
     const key=side+'-'+piece;
     return project.edits?.[project.selected.eyes]?.[key]?.color ||
-      layer?.querySelector('[data-piece="'+key+'"] > path')?.getAttribute('fill') || (piece==='brow'?(isLegacyLook(project)?project.hairColor:browColor(project.hairColor)):'#554559');
+      layer?.querySelector('[data-piece="'+key+'"] > path')?.getAttribute('fill') || (piece==='brow'?(isLegacyLook(project,'eyes')?project.hairColor:browColor(project.hairColor)):'#554559');
   });
   const eyesOverHair=project.eyesOverHair===true;
-  return {sources,tone,eyesOverHair,browsOverHair:eyesOverHair && !figureData.previousHair,
+  return {sources,tone,wearingSleepCap,eyesOverHair,browsOverHair:eyesOverHair && !figureData.previousHair,
     eyeColors:pieceColors(layers.eyes,'iris'),browColors:pieceColors(layers.brows,'brow')};
 }

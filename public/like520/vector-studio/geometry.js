@@ -103,7 +103,7 @@ export function defaultHairColor(body,id,color,edit={}){
 export function hairPieceColor(project,id,key){
   const edit=project.edits[id]?.[key];
   if(project.hairPieceColors && edit?.color)return edit.color;
-  if(isLegacyLook(project))return project.hairColor;
+  if(isLegacyLook(project,id.split('_')[0]))return project.hairColor;
   return defaultHairColor(project.figure?.body,id,project.hairColor,edit);
 }
 
@@ -118,6 +118,8 @@ export function hairPath(shape,fill){
 const hairStops=[.13,.08,.04,.015,0];
 const hairStrength=(shape,edit)=>(edit.gradientStrength ?? (edit.legacyLook?25:shape.gradientStrength ?? defaultGradientStrength))/25;
 function hairTone(shape,color,edit){
+  // Layered locks share the normal tip gradient, with a small offset on the dye.
+  if(shape.dyeShade)color=blendHair(color,0,shape.dyeShade);
   // Older triangle pieces have no shade metadata. A highlight on a recessed
   // root fades towards the dye, never towards white like an exposed lock.
   if(edit.legacyLook && shape.shade)color=blendHair(color,0,shape.shade);
@@ -328,10 +330,13 @@ export function setHiddenFeatures(project,hidden){
 }
 
 // v18 revised the face. v19 changes hair proportions, bangs and capes.
-// Only the editor upgrades a working copy to the latest artwork.
+// Editing an old work pins the visible parts to their original revisions.
 const projectVersion=19;
+// Reserved IDs. Only these withdrawn slots may disappear on restore. Other
+// missing sources must still stop the import rather than lose a user's work.
+const withdrawnHair=new Set(['fronthair_18','back1_cap9']);
 export const usesPreviousHair=data=>data?.version<19;
-export const isLegacyLook=data=>data?.version<18;
+export const isLegacyLook=(data,slot)=>data?.version<18 || !!slot && data?.previousStyle?.version===17 && data.previousStyle.slots?.includes?.(slot);
 // Both the enabled and disabled states mark a work saved with the new
 // artwork. Absence is preserved across quick changes of clothes.
 export const usesPreviousFace=data=>isLegacyLook(data) || (data?.version===18 && typeof data.rearHairLight!=='boolean');
@@ -353,12 +358,12 @@ export function readSavedProject(data,catalog,includeBodies=true){
 }
 
 export function newProject() {
-  return { format:'sully-vector-studio', version:projectVersion, hideFace:false, eyesOverHair:true, rearHairLight:true, hairBase:true, figure:{body:'original',symmetry:true,clothes:{},edits:{}}, hairColor:'#aaaaaa',hairPieceColors:false,hairOutlines:{},groupOutlines:{}, outlineStyles:{}, hairHighlights:true, hairShineStyle:'band', mouthStyle:'mouth_01', mouth:{...defaultMouth}, nose:{...defaultNose}, hairGradient:defaultHairGradient, selected:{
+  return { format:'sully-vector-studio', version:projectVersion, hideFace:false, eyesOverHair:true, rearHairLight:true, hairBase:true, figure:{body:'original',symmetry:true,clothes:{},edits:{}}, hairColor:'#aaaaaa',hairPieceColors:false,hairOutlines:{},groupOutlines:{}, outlineStyles:{}, hairHighlights:false, hairShineStyle:'band', mouthStyle:'mouth_01', mouth:{...defaultMouth}, nose:{...defaultNose}, hairGradient:defaultHairGradient, selected:{
     fronthair:'fronthair_01', earhair:'earhair_01', back1:'back1_01', back2:null, eyes:'eyes_01', skin:'skin_01',
   }, edits:{} };
 }
 
-export function readProject(data, catalog, includeBodies=true, legacyLook=false) {
+export function readProject(data, catalog, includeBodies=true, legacyLook=false, includeImports=includeBodies) {
   // A text-only restore can leave the image fields awaiting a matching
   // media backup. Do not silently save over that version with empty art.
   const missingImage = Object.values(data?.artwork || {}).some(s=>s?.items?.some?.(item=>item?.png==='')) ||
@@ -367,6 +372,16 @@ export function readProject(data, catalog, includeBodies=true, legacyLook=false)
   if(missingImage)throw Object.assign(Error('缺少自制贴图，请先恢复对应的媒体备份。'),{code:'missing-artwork'});
   if (data?.format !== 'sully-vector-studio' || !Number.isInteger(data.version) || data.version<1 || data.version>projectVersion || !data.selected) throw Error('请选择造型室保存的作品');
   const project = newProject();
+  const previous=data.previousStyle;
+  if([17,18].includes(previous?.version) && Array.isArray(previous.slots)){
+    const slots=['fronthair','earhair','back1','back2','tuft','eyes','nose','mouth','skin'].filter(k=>previous.slots.includes(k));
+    if(slots.length)project.previousStyle={version:previous.version,previousFace:previous.version===17 || previous.previousFace===true,slots};
+  }
+  // The editable document owns one independent import, never a chain of
+  // snapshots. The lightweight pet/overlay reader only needs active parts.
+  if(includeImports && usesPreviousHair(data.legacyStyle)){
+    project.legacyStyle=readSavedProject(data.legacyStyle,catalog,false);
+  }
   project.eyesOverHair=(data.eyesOverHair ?? data.eyeOverlay)!==false;
   project.rearHairLight=data.rearHairLight!==false;
   project.hairBase=data.hairBase!==false;
@@ -408,7 +423,8 @@ export function readProject(data, catalog, includeBodies=true, legacyLook=false)
     if(!project.groupOutlines.hair && isHair(cat) && data.hairOutlines?.[cat]===true)project.hairOutlines[cat]=true;
     // Older saves have no tuft slot. Preserve the absence on a wardrobe-only save.
     if ((cat==='skin' || cat==='tuft') && data.selected[cat]===undefined) continue;
-    const id = data.selected[cat];
+    const saved = data.selected[cat];
+    const id = withdrawnHair.has(saved) && saved.startsWith(cat+'_') ? null : saved;
     if (id !== null && !(Object.hasOwn(catalog, id) && id.startsWith(cat+'_'))) throw Error('作品中的部件不存在');
     // Lash and pupil sources are individual layers, not whole eye frames.
     if(cat==='eyes' && /^eyes_(?:upper|lower|iris)/.test(id))throw Error('请选择完整的眼睛底稿');
@@ -422,6 +438,12 @@ export function readProject(data, catalog, includeBodies=true, legacyLook=false)
     for (const {key} of slots) {
       const saved = data.edits?.[id]?.[key];
       if (!saved) continue;
+      if(hair && withdrawnHair.has(saved.source)){
+        // An overlay has no base of its own. A replaced lock would otherwise
+        // silently turn back into the base lock with someone else's edits.
+        if(!isExtra(key))(project.edits[id] ??= {})[key]={visible:false};
+        continue;
+      }
       const edit = {};
       if(hair && key!==hairGroup && typeof saved.contourSymmetry==='boolean')edit.contourSymmetry=saved.contourSymmetry;
       const nodes=saved.contourNodes;
@@ -460,6 +482,7 @@ export function readProject(data, catalog, includeBodies=true, legacyLook=false)
       else if (typeof source === 'string' && source.split('_')[0] === id.split('_')[0] && Object.hasOwn(catalog, source) && catalog[source].some(p => p.key === key)) edit.source = source;
       if(hair && key!==hairGroup && validFrame(saved.mirrorFrame))edit.mirrorFrame=saved.mirrorFrame.slice();
       if(id.startsWith('eyes_') && /-(upper|lower)$/.test(key) && saved.followHair===true)edit.followHair=true;
+      if(id==='eyes_sully' && key.endsWith('-white') && saved.softThroughHair===true)edit.softThroughHair=true;
       if(typeof saved.flipX==='boolean')edit.flipX=saved.flipX;
       if (typeof saved.visible === 'boolean') edit.visible = saved.visible;
       if (id.startsWith('eyes_') && ['left','right'].includes(key) && /^eyes_(?:0[1-7]|sully)$/.test(saved.frame) && catalog[saved.frame]) edit.frame=saved.frame;
@@ -535,7 +558,7 @@ export function readProject(data, catalog, includeBodies=true, legacyLook=false)
       // after a resize. Keep it available explicitly, never apply it on resize.
       if(body===active && !data.bodySlots?.[body])continue;
       if(data.bodySlots?.[body]){
-        const draft=readProject(data.bodySlots[body],catalog,false);
+        const draft=readProject(data.bodySlots[body],catalog,false,isLegacyLook(data.bodySlots[body]),true);
         draft.figure={...(draft.figure || {symmetry:true,clothes:{},edits:{}}),body};
         slots[body]=data.bodySlots[body].wardrobeOnly===true
           ?{format:draft.format,version:draft.version,selected:draft.selected,edits:{},wardrobeOnly:true,figure:draft.figure}

@@ -3,7 +3,8 @@ import React, { useRef, useState } from 'react';
 import Modal, { MODAL_DANGER_BUTTON_CLASS, MODAL_PRIMARY_BUTTON_CLASS, MODAL_SECONDARY_BUTTON_CLASS } from '../os/Modal';
 import TokenImg from '../os/TokenImg';
 import EmojiImage from './EmojiImage';
-import { CharacterProfile, Message, EmojiCategory, DailySchedule, ScheduleSlot, ApiPreset, APIConfig } from '../../types';
+import { CharacterProfile, Message, EmojiCategory, DailySchedule, ScheduleSlot, ApiPreset, APIConfig, LetterToneId } from '../../types';
+import { LETTER_TONES } from '../../utils/letter/tonePresets';
 import ScheduleCard from '../schedule/ScheduleCard';
 import EmotionSettingsPanel from './EmotionSettingsPanel';
 import ChatInputSettings from './ChatInputSettings';
@@ -174,6 +175,12 @@ interface ChatModalsProps {
     onAddApiPreset?: (name: string, config: APIConfig) => void;
     onSaveEmotion?: (config: { enabled: boolean }) => void;
     onClearBuffs?: () => void;
+    letterEnabled?: boolean;
+    onToggleLetter?: () => void;
+    letterTone?: 'auto' | LetterToneId;
+    onSetLetterTone?: (tone: 'auto' | LetterToneId) => void;
+    onComposeLetter?: () => void;
+    letterComposing?: boolean;
 }
 
 interface TranslationLanguagePickerProps {
@@ -295,6 +302,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
     isMemoryPalaceEnabled, isVectorizing, vectorizePendingCount, vectorizeProgress,
     retainRecentForVectorize, setRetainRecentForVectorize, vectorizeResult, onForceVectorize,
     apiPresets, onAddApiPreset, onSaveEmotion, onClearBuffs,
+    letterEnabled, onToggleLetter, letterTone, onSetLetterTone, onComposeLetter, letterComposing,
 }) => {
     const [visibilitySelection, setVisibilitySelection] = useState<Set<string>>(new Set());
     const [subtitleSettingsOpen, setSubtitleSettingsOpen] = useState(false);
@@ -550,6 +558,55 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                                 </p>
                             </div>
                         )}
+                    </ChatSettingsSection>
+                    <ChatSettingsSection title="来信" summary="让 ta 在重要日子给你写一封信">
+                        <div className="pt-2 border-t border-slate-100">
+                            <SettingSwitchRow label="重要日子来信" checked={letterEnabled} onToggle={onToggleLetter} />
+                            <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">
+                                七夕、除夕、你的生日……到了这些日子，ta 会给你写一封信，信封会落在聊天里。
+                            </p>
+                            {letterEnabled && (
+                                <>
+                                    <div className="pt-3 mt-3 border-t border-slate-100">
+                                        <label className="text-xs font-bold text-slate-400 uppercase">调性</label>
+                                        <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">决定这封信的语气，也决定信纸的配色。</p>
+                                        <div className="flex flex-wrap gap-1.5 mt-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => onSetLetterTone?.('auto')}
+                                                className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all ${(!letterTone || letterTone === 'auto') ? 'bg-slate-700 text-white' : 'bg-slate-100 text-slate-500'}`}
+                                            >
+                                                跟随节日
+                                            </button>
+                                            {LETTER_TONES.map(t => (
+                                                <button
+                                                    type="button"
+                                                    key={t.id}
+                                                    title={t.hint}
+                                                    onClick={() => onSetLetterTone?.(t.id)}
+                                                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all ${letterTone === t.id ? 'bg-slate-700 text-white' : 'bg-slate-100 text-slate-500'}`}
+                                                >
+                                                    {t.name}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    <div className="pt-3 mt-3 border-t border-slate-100">
+                                        <button
+                                            type="button"
+                                            onClick={onComposeLetter}
+                                            disabled={letterComposing}
+                                            className="w-full py-2.5 bg-amber-50 text-xs text-amber-700 font-bold rounded-xl border border-amber-200 active:scale-95 transition-transform flex items-center justify-center gap-2 disabled:opacity-70"
+                                        >
+                                            {letterComposing ? '✍️ ta 正在写…' : '✉️ 让 ta 现在写一封'}
+                                        </button>
+                                        <p className="text-[10px] text-slate-400 mt-2 text-center leading-relaxed">
+                                            用副 API 生成，写完信封会弹在聊天里（用来先看看效果）。
+                                        </p>
+                                    </div>
+                                </>
+                            )}
+                        </div>
                     </ChatSettingsSection>
                     <ChatSettingsSection title="翻译与语音" summary="消息语言、语音与自动播放">
                         {/* Translation Settings */}
