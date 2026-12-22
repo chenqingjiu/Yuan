@@ -21,7 +21,6 @@ export default function HomePhone({editor,characterId,onOpenChange,onBusyChange,
  const [page,setPage]=useState<'closed'|'home'|'chat'|'photo'|'camera'>('closed'),[photo,setPhoto]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [unread,setUnread]=useState(false),[visible,setVisible]=useState(!document.hidden);
  useEffect(()=>()=>onPhotoChange?.(false),[onPhotoChange]);
- // 内嵌聊天不经过 PhoneShell 的拦截，在这里按同一套锁换成遮罩页；被锁的聊天不算「正在看」，未读照常亮。
  const appLocks=useAppLocks(),chatLock=findAppLock(appLocks,'chat',characterId,Date.now());
  const viewingChat=page==='chat'&&!chatLock;
  useEffect(()=>{if(viewingChat)return registerEmbeddedChatView(characterId);},[viewingChat,characterId]);

@@ -43,7 +43,7 @@ import { toMountedWorldbook, worldbookSwitchesDiffer } from './worldbook';
 import { persistCharacterWithHomeMessages } from './homeMessageBridge';
 import { calibratedDeliveryKey } from './chatDeliveryReceipts';
 import {deleteLinkedSecretNotes, announceSecretNotesChanged} from './secretNote';
-import { stripLeakedAttrs } from './vrWorld/prompts';
+import { stripLeakedAttrs } from './vrWorld/leakedAttrs';
 import {
     announceLibraryDeletionEffects,
     applyLibraryCardDeletionsInTx,

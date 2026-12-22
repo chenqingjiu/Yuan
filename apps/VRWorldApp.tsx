@@ -11,7 +11,7 @@ import { useOS } from '../context/OSContext';
 import {
     ArrowLeft, Plus, Trash, BookOpen, Planet, Clock, Play, CaretRight, X,
     UploadSimple, PencilSimple, FlipHorizontal, CaretLeft, Sparkle,
-    CircleNotch, Pause, MusicNotes, Queue, Question, Check, Gear, Package, Eye, EyeSlash,
+    CircleNotch, Pause, MusicNotes, Queue, Question, Check, Gear, Package, Eye, EyeSlash, Camera,
     SpeakerHigh, SpeakerSlash, MagnifyingGlass, ShieldCheck, MagicWand,
 } from '@phosphor-icons/react';
 import TheaterPanel from './theater/TheaterPanel';
@@ -22,6 +22,7 @@ import { SARModuleShopOverlay } from './vrWorld/SARModuleShop';
 import { FishingMarketOverlay } from './vrWorld/FishingMarketOverlay';
 import { SARHubPanels, type SARHubPanel } from './vrWorld/SARHubPanels';
 const DinosaurGarden = React.lazy(() => import('./vrWorld/dinosaur/DinosaurGarden').then(m=>({default:m.DinosaurGarden})));
+const ChristmasPhotoStudio = React.lazy(() => import('./vrWorld/ChristmasPhotoStudio'));
 import BackButton from '../components/os/BackButton';
 import { CreatorIframe, sullyPresets, type ChibiResult } from '../components/Like520Event';
 import { useMusic, type Song } from '../context/MusicContext';
@@ -40,11 +41,11 @@ import { useResilientAssetUrl, attachAudioMirrorFallback } from '../utils/assetU
 import { VRScheduler, VR_FAIL_LIMIT } from '../utils/vrWorld/scheduler';
 import { allowsAutomaticVR, joinVRState, isSARActivityOccupant } from '../utils/vrWorld/participation';
 import { collectVRDiagnostics } from '../utils/vrWorld/diagnostics';
-import { VR_ROOMS, getRoom, vrRoomInPackage, VR_DEFAULT_INTERVAL_MIN, SIGNAL_EPIGRAPH, signalActFor, signalActRanges, SIGNAL_POEMS_PER_BOOKLET, SIGNAL_EVENT_ENDED, SIGNAL_MEMORIAL_CLOSING } from '../utils/vrWorld/constants';
+import { VR_ROOM_ART, VR_ROOMS, getRoom, vrRoomInPackage, VR_DEFAULT_INTERVAL_MIN, SIGNAL_EPIGRAPH, signalActFor, signalActRanges, SIGNAL_POEMS_PER_BOOKLET, SIGNAL_EVENT_ENDED, SIGNAL_MEMORIAL_CLOSING } from '../utils/vrWorld/constants';
 import { buildNovelAsync } from '../utils/vrWorld/novel';
 import { decodeBytes } from '../utils/vrWorld/decodeText';
 import { extractPdfText, isPdfFile } from '../utils/pdfText';
-import { stripLeakedAttrs } from '../utils/vrWorld/prompts';
+import { stripLeakedAttrs } from '../utils/vrWorld/leakedAttrs';
 import { PostOffice, MAX_LETTER_CHARS, exportIdentity, importIdentity, getAdminToken, setAdminToken, type RemoteReply, type RemoteLetterStat, type RemoteAdminLetter } from '../utils/vrWorld/postOffice';
 import { SIGNAL_OWNERSHIP_RECOVERED } from '../utils/vrWorld/signalRecovery';
 import { packageHas } from '../utils/iosPackage';
@@ -118,8 +119,11 @@ import type { CharacterProfile, UserProfile, VRWorldNovel, VRWorldNovelSummary, 
 
 // ============ chibi 形象解析（vrState.chibi → 立绘 → 头像） ============
 import { getChibi } from '../utils/vrWorld/chibi';
-import { HalloweenActions, HalloweenChibi, HalloweenDialogue, HalloweenPumpkins, KanataHalloweenProvider, useKanataHalloween } from './vrWorld/KanataHalloween';
-import type { HalloweenNpc } from '../utils/vrWorld/kanataHalloween';
+import { ChristmasActions, HolidayChibi } from './vrWorld/KanataOutfits';
+import { HalloweenActions, HalloweenPumpkins } from './vrWorld/KanataHalloween';
+import { KanataSeasonProvider, useKanataSeason } from './vrWorld/KanataSeason';
+import { KanataHolidayDialogue } from './vrWorld/KanataHolidayDialogue';
+import type { HolidayTalk } from '../utils/vrWorld/kanataHolidayScenes';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
 import { trackEvent } from '../utils/analytics';
 import { formatHours } from '../utils/format';
@@ -158,9 +162,13 @@ const IDLE_QUIPS: Record<VRRoomId, string[]> = {
 };
 
 const VRWorldApp: React.FC = () => {
-    const halloween = useKanataHalloween();
-    const [halloweenNpc, setHalloweenNpc] = useState<HalloweenNpc | null>(null);
-    const [halloweenCharacter, setHalloweenCharacter] = useState<CharacterProfile | null>(null);
+    const { holiday, dialogueHoliday, phase, completed: holidayCompleted, christmas } = useKanataSeason();
+    const [photoOpen, setPhotoOpen] = useState(false);
+    const photoBack = useRef<(() => void) | null>(null);
+    const [holidayTalk, setHolidayTalk] = useState<HolidayTalk | null>(null);
+    const holidaySaving = useRef(false);
+    const [holidayCharacter, setHolidayCharacter] = useState<CharacterProfile | null>(null);
+    useEffect(() => { if (!holiday) setHolidayCharacter(null); }, [holiday]);
     const { closeApp, characters, characterGroups, updateCharacter, addToast, registerBackHandler, userProfile, updateUserProfile, apiPresets, apiConfig, groups, realtimeConfig, memoryPalaceConfig } = useOS();
     useEffect(() => {
         const flush = () => { void flushFishingDeliveries(characters).then(() => flushMarketReceipts(characters)).catch(() => {}); };
@@ -203,6 +211,7 @@ const VRWorldApp: React.FC = () => {
 
     const [enterRoom, setEnterRoom] = useState<VRRoomId | null>(null);
     useAppShortcut(ShortcutAppID.VRWorld, intent => {
+        setHolidayTalk(null); setHolidayCharacter(null); setPhotoOpen(false);
         setReaderNovel(null); setReaderJump(null); setShowUpload(false); setShowHelp(false);
         setShowFishingMarket(null); setSarHubPanel(null); setShowSarModuleShop(false); setShowSarCabinet(false); setShowSarGacha(false); setShowSarDialogue(false); setFamiliarity(null);
         const id = intent.entryId || 'world';
@@ -218,8 +227,11 @@ const VRWorldApp: React.FC = () => {
     const [chibiEditUser, setChibiEditUser] = useState(false); // 用户本人捏 chibi
     const [showHelp, setShowHelp] = useState(false);
     const [sarState, setSarState] = useState<SARClubState>(() => readSARClubState());
+    const photoAvailable = sarState.npcPreference === 'show' && dialogueHoliday === 'christmas'
+        && phase === 'christmas' && holidayCompleted.includes('caian') && holidayCompleted.includes('aiven');
+    useEffect(() => { if (!photoAvailable) setPhotoOpen(false); }, [photoAvailable]);
     useEffect(() => {
-        const sync = () => { const next = readSARClubState(); setSarState(next); if (next.npcPreference === 'hide') { setFamiliarity(null); setShowSarDialogue(false); setShowSarRewindConfirm(false); } };
+        const sync = () => { const next = readSARClubState(); setSarState(next); if (next.npcPreference === 'hide') { setHolidayTalk(null); setFamiliarity(null); setShowSarDialogue(false); setShowSarRewindConfirm(false); } };
         const storage = (event: StorageEvent) => { if (!event.key || event.key === 'vr_sar_club_state_v1') sync(); };
         window.addEventListener(SAR_NPC_PREFERENCE_EVENT, sync); window.addEventListener('storage', storage);
         return () => { window.removeEventListener(SAR_NPC_PREFERENCE_EVENT, sync); window.removeEventListener('storage', storage); };
@@ -229,6 +241,12 @@ const VRWorldApp: React.FC = () => {
     const [worldPage, setWorldPage] = useState<0 | 1>(0);
     const [showSarDialogue, setShowSarDialogue] = useState(false);
     const [familiarity, setFamiliarity] = useState<{npc:'caian'|'aiven';sceneId?:string}|null>(null);
+    const talkTo = (npc: HolidayTalk['npc']) => {
+        if (sarState.npcPreference !== 'show') return;
+        if (dialogueHoliday && !holidayCompleted.includes(npc)) setHolidayTalk({ holiday: dialogueHoliday, npc, phase: phase ?? undefined });
+        else if (npc === 'caian' && !sarState.caianMet) setShowSarDialogue(true);
+        else setFamiliarity({ npc });
+    };
     const [showSarGacha, setShowSarGacha] = useState(false);
     const [showSarCabinet, setShowSarCabinet] = useState(false);
     const [showSarModuleShop, setShowSarModuleShop] = useState(false);
@@ -328,7 +346,7 @@ const VRWorldApp: React.FC = () => {
 
     // 网页游戏验证钩子：彼方是 DOM 场景而非 canvas，仍暴露当前可交互状态供自动化读取。
     useEffect(() => {
-        if (showFishingMarket || sarHubPanel || familiarity) return; // 子水域拥有自己的游戏时钟与验证状态。
+        if (showFishingMarket || sarHubPanel || showSarDialogue || familiarity || holidayTalk) return; // 子页面拥有各自的验证状态。
         const target = window as Window & {
             render_game_to_text?: () => string;
             advanceTime?: (ms: number) => void;
@@ -363,7 +381,7 @@ const VRWorldApp: React.FC = () => {
             if (target.render_game_to_text === renderState) delete target.render_game_to_text;
             if (target.advanceTime === advanceTime) delete target.advanceTime;
         };
-    }, [familiarity, sarHubPanel, tab, loading, enterRoom, sarPromptStep, showSarDialogue, showSarGacha, showSarCabinet, showSarModuleShop, showFishingMarket, showHelp, sarState, worldPage]);
+    }, [familiarity, holidayTalk, sarHubPanel, tab, loading, enterRoom, sarPromptStep, showSarDialogue, showSarGacha, showSarCabinet, showSarModuleShop, showFishingMarket, showHelp, sarState, worldPage]);
 
     const loadNovels = useCallback(async () => {
         const [books, categories] = await Promise.all([DB.getVRNovelSummaries(), DB.getVRLibraryCategories()]);
@@ -452,8 +470,15 @@ const VRWorldApp: React.FC = () => {
 
     // 返回键：有弹层先关弹层（阅读器/房间/上传/捏人），而不是直接退回桌面
     useEffect(() => registerBackHandler(() => {
-        if (halloweenNpc) { setHalloweenNpc(null); return true; }
-        if (halloweenCharacter) { setHalloweenCharacter(null); return true; }
+        if (photoOpen) {
+            if (chibiEditUser) setChibiEditUser(false);
+            else if (chibiEditChar) setChibiEditChar(null);
+            else if (photoBack.current) photoBack.current();
+            else setPhotoOpen(false);
+            return true;
+        }
+        if (holidayTalk) { if (!holidaySaving.current) setHolidayTalk(null); return true; }
+        if (holidayCharacter) { setHolidayCharacter(null); return true; }
         if (closeSARFacilityGuide()) return true;
         if (showSarRewindConfirm) { setShowSarRewindConfirm(false); return true; }
         if (familiarity && chibiEditUser) { setChibiEditUser(false); return true; }
@@ -473,7 +498,7 @@ const VRWorldApp: React.FC = () => {
         if (enterRoom) { setEnterRoom(null); return true; }
         if (tab === 'sar') { setTab('world'); return true; }
         return false; // 无弹层 → 交回默认（关闭 App）
-    }), [registerBackHandler, halloweenNpc, halloweenCharacter, tab, familiarity, sarHubPanel, showFishingMarket, showSarModuleShop, showSarCabinet, showSarGacha, showSarRewindConfirm, showSarDialogue, readingPreferenceCharId, chibiEditChar, chibiEditUser, showUpload, readerJump, readerNovel, enterRoom]);
+    }), [registerBackHandler, photoOpen, holidayTalk, holidayCharacter, tab, familiarity, sarHubPanel, showFishingMarket, showSarModuleShop, showSarCabinet, showSarGacha, showSarRewindConfirm, showSarDialogue, readingPreferenceCharId, chibiEditChar, chibiEditUser, showUpload, readerJump, readerNovel, enterRoom]);
 
     // 从动态/批注点回原文：peek 模式打开阅读器跳到该段，不动用户书签
     const readerLoadGeneration = useRef(0);
@@ -638,8 +663,9 @@ const VRWorldApp: React.FC = () => {
                 ) : tab === 'sar' ? (
                     <SARWorldPage occupants={occupantsByRoom.sar || []} npcEnabled={sarState.npcPreference === 'show'} caianMet={sarState.caianMet}
                         roomView={sarRoomView(sarState)} onToggleLabels={() => {const view=nextSARRoomView(sarRoomView(sarState));setSarState(patchSARClubState({roomView:view,labelsHidden:view==='text-hidden'}));}}
-                        onTalkToCaian={() => halloween.active && !halloween.state.completed.includes('caian') ? setHalloweenNpc('caian') : sarState.caianMet ? setFamiliarity({npc:'caian'}) : setShowSarDialogue(true)} onTalkToAiven={() => halloween.active && !halloween.state.completed.includes('aiven') ? setHalloweenNpc('aiven') : setFamiliarity({npc:'aiven'})}
-                        onSelectCharacter={char => { if (halloween.active) { setHalloweenCharacter(char); return; } setSarModuleTargetCharId(char.id); setShowSarModuleShop(true); }}
+                        onTalkToCaian={() => talkTo('caian')} onTalkToAiven={() => talkTo('aiven')}
+                        onPhoto={photoAvailable && !christmas?.photo ? () => setPhotoOpen(true) : undefined}
+                        onSelectCharacter={char => { if (holiday) { setHolidayCharacter(char); return; } setSarModuleTargetCharId(char.id); setShowSarModuleShop(true); }}
                         onOpenGacha={() => setShowSarGacha(true)} onOpenCabinet={() => setShowSarCabinet(true)}
                         onOpenModuleShop={() => setShowSarModuleShop(true)} onOpenFishingMarket={setShowFishingMarket}
                         onOpenSarSettings={() => setSarHubPanel('settings')} onOpenSarWarehouse={() => setSarHubPanel('warehouse')}
@@ -684,8 +710,27 @@ const VRWorldApp: React.FC = () => {
             {sarPromptStep && (
                 <SARUpdateModal step={sarPromptStep} onContinue={() => setSarPromptStep('preference')} onChoose={chooseSarNpcPreference} />
             )}
-            {halloweenNpc && sarState.npcPreference === 'show' && <HalloweenDialogue key={halloweenNpc} npc={halloweenNpc} userName={userName} onClose={() => setHalloweenNpc(null)}/>}
-            {halloweenCharacter && halloween.active && <div className="fixed inset-0 z-[550] flex items-end bg-black/50" role="presentation" onClick={() => setHalloweenCharacter(null)}><section role="dialog" aria-modal="true" aria-label={`${halloweenCharacter.name}的万圣节`} className="w-full rounded-t-2xl p-5 text-white bg-[#1a2236]" style={{ paddingBottom: vrBottomPad('1rem') }} onClick={e => e.stopPropagation()}><div className="flex items-center justify-between"><strong>{halloweenCharacter.name}</strong><button className="p-3" onClick={() => setHalloweenCharacter(null)} aria-label="关闭角色弹窗"><X size={20}/></button></div><HalloweenActions actorId={halloweenCharacter.id} name={halloweenCharacter.name}/><button className="mt-3 min-h-[44px] w-full" onClick={() => { setSarModuleTargetCharId(halloweenCharacter.id); setShowSarModuleShop(true); setHalloweenCharacter(null); }}>抓住 TA · 使用模块</button></section></div>}
+            {holidayTalk && sarState.npcPreference === 'show' && <KanataHolidayDialogue key={holidayTalk.holiday + holidayTalk.npc + (holidayTalk.phase || '')} {...holidayTalk}
+                userName={userName} saving={holidaySaving} onClose={() => setHolidayTalk(null)}
+                onPhoto={photoAvailable && !christmas?.photo ? () => { setHolidayTalk(null); setPhotoOpen(true); } : undefined}
+                onSellFish={() => { setHolidayTalk(null); setShowFishingMarket('sell'); }}/>}
+            {photoOpen && photoAvailable && <React.Suspense fallback={<div className="fixed inset-0 z-[390] grid place-items-center bg-[#f9f1de] text-[#305145]">正在准备相机…</div>}>
+                <ChristmasPhotoStudio user={userProfile} characters={characters} onClose={() => setPhotoOpen(false)}
+                    backRef={photoBack} paused={!!chibiEditChar || chibiEditUser}
+                    onEdit={char => char ? setChibiEditChar(char) : setChibiEditUser(true)}/>
+            </React.Suspense>}
+            {holidayCharacter && holiday && <div className="fixed inset-0 z-[550] flex items-end bg-black/50" role="presentation" onClick={() => setHolidayCharacter(null)}>
+                <section role="dialog" aria-modal="true" aria-label={holidayCharacter.name + (holiday === 'christmas' ? '的圣诞节' : '的万圣节')}
+                    className="kanata-season-sheet w-full rounded-t-2xl p-5 text-white bg-[#1a2236]" style={{ paddingBottom: vrBottomPad('1rem') }} onClick={e => e.stopPropagation()}>
+                    <div className="flex items-center justify-between"><strong>{holidayCharacter.name}</strong>
+                        <button className="p-3" onClick={() => setHolidayCharacter(null)} aria-label="关闭角色弹窗"><X size={20}/></button>
+                    </div>
+                    <SeasonalActions character={holidayCharacter}/>
+                    {holidayCharacter.id !== 'user' && <button className="mt-3 min-h-[44px] w-full" onClick={() => {
+                        setSarModuleTargetCharId(holidayCharacter.id); setShowSarModuleShop(true); setHolidayCharacter(null);
+                    }}>抓住 TA · 使用模块</button>}
+                </section>
+            </div>}
             {showSarDialogue && sarState.npcPreference === 'show' && (
                 <SARCaianDialogue onClose={() => setShowSarDialogue(false)} onComplete={completeSarIntro} />
             )}
@@ -701,7 +746,7 @@ const VRWorldApp: React.FC = () => {
                     onClose={() => { setShowSarModuleShop(false); setSarModuleTargetCharId(null); }}
                 />
             )}
-            {showFishingMarket==='garden' && userProfile && <React.Suspense fallback={<div className="fixed inset-0 z-[390] grid place-items-center bg-[#f2eee3] text-[#65785c]">箱庭正在打开…</div>}><DinosaurGarden userProfile={userProfile} characters={characters} onClose={()=>setShowFishingMarket(null)} onCharacterTrip={async char=>{
+            {showFishingMarket==='garden' && userProfile && <React.Suspense fallback={<div className="fixed inset-0 z-[390] grid place-items-center bg-[#f2eee3] text-[#65785c]">箱庭正在打开…</div>}><DinosaurGarden npcEnabled={sarState.npcPreference === 'show'} userProfile={userProfile} characters={characters} onClose={()=>setShowFishingMarket(null)} onCharacterTrip={async char=>{
                 const {runVRSession}=await import('../utils/vrWorld/runSession');return runVRSession({char,characters,userProfile,groups,apiConfig,realtimeConfig,memoryPalaceConfig,updateCharacter,updateUserProfile,forcedRoom:'sar',forcedSARActivity:'garden',manual:true});
             }}/></React.Suspense>}
             {showFishingMarket && showFishingMarket!=='garden' && userProfile && (
@@ -803,14 +848,7 @@ const RoomBackground: React.FC<{ roomId: VRRoomId; className?: string }> = ({ ro
     // 每个房间的插画底图（仓库相对路径，经 assetUrl 走多 CDN 镜像兜底，见 utils/assetUrl.ts）。
     // 统一套一层"彼方"调性处理：降饱和 + 压暗 + 轻柔化把图推远、弱化清晰度，
     // 再叠暗紫色洗 + 底部压暗 + 暗角，让五个房间是一套风格、且立绘能跳出来。
-    const ROOM_BG: Partial<Record<VRRoomId, string>> = {
-        library: 'img/BOOK.png',
-        music: 'img/MUSIC.png',
-        guestbook: 'img/PLAY.jpg',
-        postoffice: 'img/post.png',
-        gym: 'img/ALL.png',
-        theater: 'img/SHOW.png',
-    };
+    const ROOM_BG: Partial<Record<VRRoomId, string>> = VR_ROOM_ART;
     // hook 必须无条件调用：无底图的房间传 null，返回空串走下面的分支。
     const bgUrl = useResilientAssetUrl(ROOM_BG[roomId] ?? null);
     if (bgUrl) {
@@ -971,7 +1009,7 @@ const Chibi: React.FC<{ char: CharacterProfile; bubble?: string; onTap?: () => v
             )}
             <div className="relative" style={{ animation: `${dance ? 'vrdance 0.9s' : 'vrfloat 3.2s'} ease-in-out infinite`, animationDelay: `${(char.id.charCodeAt(0) % 10) * 0.15}s` }}>
                 {c.img ? (
-                    <HalloweenChibi actorId={char.id} img={c.img} name={char.name}
+                    <HolidayChibi actorId={char.id} img={c.img} name={char.name}
                         style={{ height: size * c.scale, transform: `scaleX(${c.flip ? -1 : 1}) translateY(${c.offsetY}px)`, filter: 'drop-shadow(0 4px 6px rgba(0,0,0,.5))' }}
                         className="object-contain" />
                 ) : (
@@ -1247,7 +1285,7 @@ const HelpModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 {vrRoomInPackage('postoffice') && <Block title="邮局怎么玩（重点）" tone="rgba(243,208,138,.95)">
                     <div className="text-white/60 mb-1">像扔漂流瓶/交笔友：角色把信寄给一个跟你们毫无关系的陌生人，对方也可能回信。流程是：</div>
                     <Step n={1}>角色逛到邮局，会<b>写一封漂流信</b>，或<b>回一封陌生来信</b> → 落进「待寄出 / 待发送回信」，<b className="text-amber-200">等你确认</b>。</Step>
-                    <Step n={2}>你在邮局面板点 <b>「一键寄出」</b>，信才真正漂出去（笔名自动匿名）。</Step>
+                    <Step n={2}>你在「待寄出」选 <b>「只寄这封」</b> 或 <b>「一键寄出」</b>，信才真正漂出去（笔名自动匿名）。</Step>
                     <Step n={3}>点 <b>「刷新收件箱」</b>，捞回陌生人寄来的信；角色下次逛邮局时可能回它。</Step>
                     <Step n={4}>你寄出的信有人回了，点 <b>「收取回复」</b> 收回 → 角色读完写下感触，信<b>封存进「信匣」</b>。</Step>
                     <div className="mt-1.5 text-white/60">· 待寄出的信、待发送的回信都能点 <b className="text-amber-200">「···」编辑 / 删除</b>。</div>
@@ -1361,7 +1399,19 @@ const SignalBanner: React.FC<{ onOpen: () => void }> = ({ onOpen }) => {
 };
 
 // ============ 世界视图 ============
+function SeasonalActions({ character }: { character: CharacterProfile }) {
+    const { holiday } = useKanataSeason();
+    if (holiday !== 'christmas') return <HalloweenActions actorId={character.id} name={character.name}/>;
+    const chibi = getChibi(character);
+    if (!chibi.img) return <p className="text-xs">设置小人形象后就能换上圣诞装扮。</p>;
+    return <ChristmasActions actorId={character.id} name={character.name}>
+        <HolidayChibi actorId={character.id} img={chibi.img} name={character.name}
+            style={{ width: 112, height: 112, transform: chibi.flip ? 'scaleX(-1)' : undefined }}/>
+    </ChristmasActions>;
+}
+
 const SARWorldPage: React.FC<{
+    onPhoto?: () => void;
     occupants: CharacterProfile[];
     roomView: SARRoomView;
     onToggleLabels: () => void;
@@ -1377,9 +1427,11 @@ const SARWorldPage: React.FC<{
     onOpenSarWarehouse: () => void;
     onOpenFishingMarket: (entry: 'water' | 'board' | 'garden') => void;
     onBackPage: () => void;
-}> = ({ occupants, roomView, onToggleLabels, npcEnabled, caianMet, onTalkToCaian, onTalkToAiven, onSelectCharacter, onOpenGacha, onOpenCabinet, onOpenModuleShop, onOpenSarSettings, onOpenSarWarehouse, onOpenFishingMarket, onBackPage }) => (
+}> = ({ occupants, roomView, onToggleLabels, npcEnabled, caianMet, onTalkToCaian, onTalkToAiven, onSelectCharacter, onOpenGacha, onOpenCabinet, onOpenModuleShop, onOpenSarSettings, onOpenSarWarehouse, onOpenFishingMarket, onBackPage, onPhoto }) => (
     <section className="sar-world-page relative overflow-hidden" aria-label="SAR 活动空间"
         style={{ minHeight: 0, height: '100%' }}>
+        {onPhoto && roomView !== 'text-hidden' && roomView !== 'characters-hidden' &&
+            <button className="kanata-photo-entry" type="button" onClick={onPhoto}><Camera size={18} weight="duotone"/>圣诞合照</button>}
 
         <div className="sar-world-heading absolute inset-x-5 top-5 z-10 flex items-start justify-between gap-4">
             <div className="sar-hub-identity">
@@ -1644,7 +1696,7 @@ const ExpandText: React.FC<{ text: string; limit?: number }> = ({ text, limit = 
 };
 
 // ============ 邮局信件管理面板 ============
-const PostOfficePanel: React.FC<{ addToast?: (m: string, t?: any) => void; characters: CharacterProfile[]; userName: string }> = ({ addToast, characters, userName }) => {
+export const PostOfficePanel: React.FC<{ addToast?: (m: string, t?: any) => void; characters: CharacterProfile[]; userName: string }> = ({ addToast, characters, userName }) => {
     const [letters, setLetters] = useState<VRLetter[]>([]);
     const [busy, setBusy] = useState<string | null>(null);
     const [menuFor, setMenuFor] = useState<VRLetter | null>(null);
@@ -1689,24 +1741,30 @@ const PostOfficePanel: React.FC<{ addToast?: (m: string, t?: any) => void; chara
     const sentAwaiting = letters.filter(l => l.box === 'outbox' && l.status === 'sent');
     const archived = letters.filter(l => l.box === 'outbox' && (l.status === 'archived' || l.status === 'sealed'));
 
-    const sendOutbox = async () => {
-        if (outQueued.length === 0) return;
+    const sendingLetters = useRef(false);
+    const sendOutbox = async (letterId?: string) => {
+        if (busy || sendingLetters.current) return;
+        const selected = letterId === undefined ? outQueued : outQueued.filter(letter => letter.id === letterId);
+        if (!selected.length) return;
         // A：正文超长就拦下，让用户先编辑精简，不静默截断
-        const tooLong = outQueued.filter(l => charLen(l.content) > MAX_LETTER_CHARS);
+        if (selected.some(letter => !letter.content.trim())) { addToast?.('所选信件里有空白正文，请长按编辑后再寄', 'error'); return; }
+        const tooLong = selected.filter(l => charLen(l.content) > MAX_LETTER_CHARS);
         if (tooLong.length) { addToast?.(`有 ${tooLong.length} 封超过 ${MAX_LETTER_CHARS} 字，请长按编辑精简后再寄`, 'error'); return; }
         // B：前端日额度（给后端减负），额度不够就只寄能寄的那几封，其余留队列
         const q = readQuota(PO_SEND_QUOTA);
         const remaining = Math.max(0, PO_SEND_QUOTA.limit - q.count);
         if (remaining <= 0) { addToast?.(`寄信暂时到上限（${PO_SEND_QUOTA.limit} 封/${PO_SEND_QUOTA.windowMs / 3600_000} 小时），约 ${quotaResetHours(q.windowStart, PO_SEND_QUOTA.windowMs)} 小时后恢复`, 'info'); return; }
-        const batch = outQueued.slice(0, remaining);
-        const heldBack = outQueued.length - batch.length;
+        const batch = selected.slice(0, remaining);
+        const heldBack = selected.length - batch.length;
+        sendingLetters.current = true;
         setBusy('send');
         try {
             const ids = await PostOffice.uploadLetters(batch.map(l => ({ pen: l.pen, content: l.content })));
+            if (ids.length !== batch.length || ids.some(id => typeof id !== 'string' || !id)) throw Error('邮局返回的寄信回执不完整，请先核对寄送结果');
             await DB.saveVRLetters(batch.map((l, i) => ({ ...l, status: 'sent', remoteId: ids[i], sentAt: Date.now() })));
             bumpQuota(PO_SEND_QUOTA, batch.length);
             await load();
-            trackEvent('一键寄出漂流信');
+            trackEvent(letterId === undefined ? '一键寄出漂流信' : '单封寄出漂流信');
             addToast?.(heldBack > 0
                 ? `已寄出 ${ids.length} 封，额度用完，还剩 ${heldBack} 封约 ${quotaResetHours(readQuota(PO_SEND_QUOTA).windowStart, PO_SEND_QUOTA.windowMs)} 小时后再寄`
                 : `已寄出 ${ids.length} 封漂流信`, 'success');
@@ -1715,7 +1773,7 @@ const PostOfficePanel: React.FC<{ addToast?: (m: string, t?: any) => void; chara
                 ? '后端每 5 小时限 5 封，刚寄太猛被挡了，待会儿再寄剩下的（信都还在队列）'
                 : '寄出失败：' + (e?.message || '检查网络');
             addToast?.(msg, 'error');
-        } finally { setBusy(null); }
+        } finally { sendingLetters.current = false; setBusy(null); }
     };
     const refreshInbox = async () => {
         setBusy('inbox');
@@ -1837,7 +1895,7 @@ const PostOfficePanel: React.FC<{ addToast?: (m: string, t?: any) => void; chara
         if (!composeNew) return;
         await DB.saveVRLetter({ ...composeNew, pen: pen.trim() || userName, content: content.trim() });
         setComposeNew(null); await load();
-        addToast?.('写好了，去「待寄出」一键寄出', 'success');
+        addToast?.('写好了，可在「待寄出」选择要寄的信', 'success');
     };
 
     // 导入身份码
@@ -1916,10 +1974,15 @@ const PostOfficePanel: React.FC<{ addToast?: (m: string, t?: any) => void; chara
                                     <span className="text-white/55">已寄 <b className={full ? 'text-red-300' : 'text-amber-200/90'}>{q.count}</b><span className="text-white/35"> / {PO_SEND_QUOTA.limit}（每 {PO_SEND_QUOTA.windowMs / 3600_000} 小时）</span></span>
                                     {q.count > 0 && <span className="text-white/35">约 {quotaResetHours(q.windowStart, PO_SEND_QUOTA.windowMs)} 小时后{full ? '恢复' : '归零'}</span>}
                                 </div>
-                                {outQueued.length === 0 ? <p className="text-[10.5px] text-white/35 leading-relaxed">角色在邮局写的漂流信会排在这里，你确认后一键寄出。也可以自己写一封。寄出时笔名会自动匿名。</p> : (
+                                {outQueued.length === 0 ? <p className="text-[10.5px] text-white/35 leading-relaxed">角色在邮局写的漂流信会排在这里，可逐封选择或一键寄出。也可以自己写一封。寄出时笔名会自动匿名。</p> : (
                                     <>
-                                        <PagedList items={outQueued} perPage={6} render={l => <PendingLetterRow key={l.id} l={l} onMenu={setMenuFor} />} />
-                                        <button onClick={sendOutbox} disabled={!!busy || full} className="w-full mt-1 rounded-full py-2 text-[12px] font-semibold text-black disabled:opacity-40" style={{ background: 'linear-gradient(120deg,#f3d08a,#e8b75e)' }}>{busy === 'send' ? '寄出中…' : full ? `寄信已到上限（${PO_SEND_QUOTA.limit} 封/${PO_SEND_QUOTA.windowMs / 3600_000}h）` : `一键寄出（${outQueued.length}）`}</button>
+                                        <PagedList items={outQueued} perPage={6} render={l => <div key={l.id} className="mb-2">
+                                            <PendingLetterRow l={l} onMenu={setMenuFor} />
+                                            <button type="button" disabled={!!busy || full || charLen(l.content) > MAX_LETTER_CHARS}
+                                                className="min-h-10 px-3 rounded-lg text-xs text-amber-200 bg-white/5 disabled:opacity-40"
+                                                onClick={() => void sendOutbox(l.id)}>只寄这封</button>
+                                        </div>} />
+                                        <button onClick={() => void sendOutbox()} disabled={!!busy || full} className="w-full mt-1 rounded-full py-2 text-[12px] font-semibold text-black disabled:opacity-40" style={{ background: 'linear-gradient(120deg,#f3d08a,#e8b75e)' }}>{busy === 'send' ? '寄出中…' : full ? `寄信已到上限（${PO_SEND_QUOTA.limit} 封/${PO_SEND_QUOTA.windowMs / 3600_000}h）` : `一键寄出（${outQueued.length}）`}</button>
                                     </>
                                 )}
                                 <button onClick={startCompose} className="w-full mt-1.5 rounded-full py-1.5 text-[11px] text-amber-100/90" style={{ border: '1px solid rgba(220,190,120,.3)' }}>自己写一封新漂流信</button>
@@ -3144,7 +3207,7 @@ const RoomScene: React.FC<{
                         })() : (
                             <p className="text-[12px] text-indigo-300/60">还没有留下动态，等 TA 下一次登入吧。</p>
                         )}
-                        <HalloweenActions actorId={detail.id} name={detail.name}/>
+                        <SeasonalActions character={detail}/>
                         {detail.id !== 'user' && (
                             <>
                                 {detail.vrState?.sarModule && (
@@ -3651,7 +3714,12 @@ const UserVRPanel: React.FC<{
 };
 
 // ============ 接入设置 ============
-const INTERVAL_OPTIONS = [60, 120, 180, 360, 720];
+const INTERVAL_OPTIONS = [60, 120, 180, 360, 720, 1440, 4320];
+
+function formatActivityInterval(minutes: number): string {
+    if (minutes === 4320) return '3 天';
+    return minutes >= 60 ? `${formatHours(minutes)} 小时` : `${minutes} 分钟`;
+}
 
 const SettingsView: React.FC<{
     characters: CharacterProfile[];
@@ -3748,7 +3816,7 @@ const SettingsView: React.FC<{
                                 <div className="text-[13px] font-bold truncate">{char.name}</div>
                                 {enabled ? (
                                     <div className="text-[10px] text-indigo-300/60">
-                                        {automatic ? `每 ${interval >= 60 ? `${formatHours(interval)} 小时` : `${interval} 分`}自动活动一次` : '仅手动活动 · 等你邀请'}
+                                        {automatic ? `每 ${formatActivityInterval(interval)}自动活动一次` : '仅手动活动 · 等你邀请'}
                                         {st?.sarModule && <span className="text-emerald-200/70"> · {st.sarModule.moduleTitle} {st.sarModule.phase === 'active' ? `${st.sarModule.remainingTurns}/${st.sarModule.totalTurns}` : `稳定 ${st.sarModule.afterglowTurns}/3`}</span>}
                                         {/* 后台失败本来一点声响都没有，攒到熔断前先让用户看见 */}
                                         {automatic && failStreak > 0 && <span className="text-amber-300/80"> · 已连续 {failStreak} 次没调通</span>}
@@ -3774,9 +3842,9 @@ const SettingsView: React.FC<{
                                 </div>
                                 {automatic && <div className="flex flex-wrap gap-1.5 mt-2.5" aria-label="自动活动间隔">
                                     {INTERVAL_OPTIONS.map(opt => (
-                                        <button key={opt} onClick={() => setInterval(char, opt)}
+                                        <button key={opt} aria-pressed={interval === opt} onClick={() => setInterval(char, opt)}
                                             className={`text-[10.5px] rounded-full px-2.5 py-1 font-semibold ${interval === opt ? 'bg-indigo-400 text-white' : 'bg-white/10 text-indigo-200/70'}`}>
-                                            {opt >= 60 ? `${formatHours(opt)}h` : `${opt}min`}
+                                            {formatActivityInterval(opt)}
                                         </button>
                                     ))}
                                 </div>}
@@ -3841,7 +3909,6 @@ const VRApiSettings: React.FC<{
     // 手机上没有控制台，「界面全关了记录还在涨」这类问题光靠截图说不清。
     // 一次把该看的都收齐，复制走即可；收的全是状态，不含名字、聊天和 key。
     const exportSnapshot = async () => {
-        trackEvent('生成彼方排障快照');
         setCollecting(true);
         try {
             const text = await collectVRDiagnostics(characters, chatApi);
@@ -3964,6 +4031,6 @@ const VRStyleTag: React.FC = () => (
     `}</style>
 );
 
-export default function KanataApp() { return <KanataHalloweenProvider><VRWorldApp/></KanataHalloweenProvider>; }
+export default function KanataApp() { return <KanataSeasonProvider><VRWorldApp/></KanataSeasonProvider>; }
 import { useAppShortcut } from '../utils/appShortcutLaunch';
 import { AppID as ShortcutAppID } from '../types';

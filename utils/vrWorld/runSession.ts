@@ -285,8 +285,10 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
     const { char, characters, apiConfig, userProfile, groups, realtimeConfig, memoryPalaceConfig, updateUserProfile, forcedRoom, forcedSARActivity, forcedLetterId, manual } = deps;
     if (!char.vrState?.enabled) return { ok: false, reason: 'not-enabled' };
     if (!manual && !allowsAutomaticVR(char.vrState)) return { ok: false, reason: 'manual-only' };
-    const updateCharacter = (id: string, patch: Partial<CharacterProfile>) =>
-        deps.updateCharacter(id, current => withLatestVRParticipation(current, patch));
+    const updateCharacter = async (id: string, patch: Partial<CharacterProfile>) => {
+        try { await deps.updateCharacter(id, current => withLatestVRParticipation(current, patch)); }
+        catch (error) { console.warn('[VRWorld] 角色足迹保存失败，下次保存角色时补上', error); }
+    };
 
     if (running.has(char.id)) return { ok: false, reason: 'busy' };
 
