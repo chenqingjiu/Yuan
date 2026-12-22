@@ -50,6 +50,10 @@
               primary: 'hsl(var(--primary-hue), var(--primary-sat), var(--primary-lightness))', 
               'primary-focus': 'hsl(var(--primary-hue), var(--primary-sat), calc(var(--primary-lightness) - 10%))',
               'primary-light': 'hsl(var(--primary-hue), var(--primary-sat), 92%)',
+              'primary-fill': 'var(--primary-fill)',
+              'primary-fill-focus': 'var(--primary-fill-focus)',
+              'on-primary': 'var(--on-primary)',
+              'primary-text': 'var(--primary-text)',
               surface: 'rgba(255, 255, 255, 0.75)',
               'surface-glass': 'rgba(255, 255, 255, 0.35)',
             },
@@ -132,9 +136,13 @@
     </script>
     <style>
       :root {
-        --primary-hue: 245; 
-        --primary-sat: 25%;
-        --primary-lightness: 65%;
+        --primary-hue: 88;
+        --primary-sat: 14%;
+        --primary-lightness: 46%;
+        --primary-fill: #6c7a5c;
+        --primary-fill-focus: #58634b;
+        --on-primary: #ffffff;
+        --primary-text: #626e53;
         /* 安全区单一来源：原生 env 与 JS 探测值 --standalone-safe-area-*（见 utils/iosStandalone.ts）取大，
            iOS 全屏 PWA 下原生 env 偶发返回 0 时由探测值兜底。新增 App 一律引用这三个变量。 */
         --safe-top: max(min(var(--env-safe-top, env(safe-area-inset-top, 0px)), 128px), var(--standalone-safe-area-top, 0px));
