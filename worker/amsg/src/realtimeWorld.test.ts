@@ -104,7 +104,7 @@ describe('这一段永远不带自己的钟', () => {
             toolConfig: cfg({ weatherEnabled: true, weatherCity: '上海' }),
             globalRows: [weatherSnapshot('上海', NOW)],
         });
-        expect(out).toContain('真实世界感知系统');
+        expect(out).toContain('现实世界信息');
         expect(out).not.toContain('当前真实时间');
     });
 });

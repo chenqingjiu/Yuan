@@ -11,6 +11,7 @@ import { useFirstUseGuideStep } from '../utils/firstUseGuide';
 
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, Suspense } from 'react';
 import { IMPORT_IN_PROGRESS_KEY, useOS } from '../context/OSContext';
+import { useOSStatus } from '../context/osStatus';
 import { importPhaseLabel, type ImportProgressMarker } from '../utils/backupImportPolicy';
 import { RestoreDamagedAssetsStartupNotice } from './BackupMissingAssetsNotice';
 import StatusBar from './os/StatusBar';
@@ -490,7 +491,10 @@ const AppEnterStage: React.FC<{
 const TOP_BANNER_REM = 1.75;
 
 const PhoneShell: React.FC = () => {
-  const { theme, isLocked, unlock, activeApp, closeApp, openApp, virtualTime, isDataLoaded, toasts, unreadMessages, characters, groups, handleBack, suspendedCall, resumeCall, activeCharacterId, errorDialog, dismissError, sysOperation } = useOS();
+  const { theme, isLocked, unlock, activeApp, closeApp, openApp, virtualTime, isDataLoaded, unreadMessages, characters, groups, handleBack, suspendedCall, resumeCall, activeCharacterId, dismissError } = useOS();
+  const toasts = useOSStatus(s => s.toasts);
+  const errorDialog = useOSStatus(s => s.errorDialog);
+  const sysIdle = useOSStatus(s => s.sysOperation.status === 'idle');
   const useIOSStandaloneLayout = isIOSStandaloneWebApp();
   const reducedBlur = useReducedBlur();
   const deploymentNotice = useDeploymentNotice();
@@ -895,7 +899,7 @@ const PhoneShell: React.FC = () => {
 
   const bgImageValue = getBgStyle(theme.wallpaper);
   const lockBgImageValue = getBgStyle(theme.lockWallpaper || theme.wallpaper);
-  const petLayer = !startupNoticesBlocked && !errorDialog && sysOperation.status === 'idle' && (
+  const petLayer = !startupNoticesBlocked && !errorDialog && sysIdle && (
     <OptionalOverlayBoundary key="desktop-pets"><DesktopPetOverlay /></OptionalOverlayBoundary>
   );
   const contentColor = theme.contentColor || '#ffffff';
@@ -1230,12 +1234,12 @@ const PhoneShell: React.FC = () => {
 
        <FeedbackInvitation
          ready={isDataLoaded && !isLocked && (bootDone || !bootAnimationEnabled)}
-         blocked={activeApp !== AppID.Launcher || !!suspendedCall || !!errorDialog || sysOperation.status !== 'idle' || invitationBlocked}
+         blocked={activeApp !== AppID.Launcher || !!suspendedCall || !!errorDialog || !sysIdle || invitationBlocked}
        />
 
        <BeautyRepoInvitation
          ready={isDataLoaded && !isLocked && (bootDone || !bootAnimationEnabled)}
-         blocked={activeApp !== AppID.Launcher || !!suspendedCall || !!errorDialog || sysOperation.status !== 'idle' || invitationBlocked}
+         blocked={activeApp !== AppID.Launcher || !!suspendedCall || !!errorDialog || !sysIdle || invitationBlocked}
        />
        {/* 「该备份啦」提醒（local-first 数据只在本机，隔 N 天没导出弹一次） */}
        {!beforeBackupBlocked && showBackupReminder && (

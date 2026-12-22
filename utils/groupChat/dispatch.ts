@@ -23,8 +23,10 @@ interface EmojiItem { name: string; url: string; categoryId?: string }
 
 export interface DispatchContext {
     groupId: string;
-    /** 群成员 id 列表——charId 不在其中的动作直接丢弃 */
+    /** 群成员 id 列表——charId 不在其中（也不是 npcs 里的群友）的动作直接丢弃 */
     memberIds: string[];
+    /** 在场群友：可以发言、发表情、引用；悄悄话和红包标记剥掉不执行（群友没有私聊，也不碰红包）。 */
+    npcs?: ReadonlyArray<{ id: string; name: string }>;
     characters: CharacterProfile[];
     emojis: EmojiItem[];
     categories: EmojiCategory[];
@@ -39,13 +41,13 @@ export interface DispatchContext {
     userName: string;
     /** 群 HTML 模块模式开启时解析 [html] 块为 html_card 消息 */
     htmlMode?: boolean;
-    /** 流式预览已经把这些发言显示过：跳过打字延迟一次落库，免得预览收走后再一条条慢慢弹（同私聊 instantRender）。 */
-    instant?: boolean;
     /**
      * 这批动作来自的那次模型输出有正文、却因达到输出上限被截断：派发完在最后一条群聊正文气泡的
      * metadata 上记 `outputLimitTruncated: true`（口径同私聊，见 utils/outputLimit.ts）。中途取消的不标。
      */
     outputLimitTruncated?: boolean;
+    /** 流式预览已经把这些发言显示过：跳过打字延迟一次落库，免得预览收走后再一条条慢慢弹（同私聊 instantRender）。 */
+    instant?: boolean;
 }
 
 /**
@@ -55,6 +57,7 @@ export interface DispatchContext {
  */
 export async function dispatchMemberActions(actions: DirectorAction[], ctx: DispatchContext): Promise<void> {
     const { groupId, memberIds, characters, emojis, categories, refresh, addToast, signal, resolveQuote } = ctx;
+    let lastTextId: number | undefined;
     const wait = (ms: number) => ctx.instant ? Promise.resolve() : new Promise(r => setTimeout(r, ms));
     // 心象挂在该成员本轮第一条落进群里的文字、表情或卡片上（与私聊同一字段 metadata.thinkingChain）。
     // 成员的第一个动作可能只有悄悄话或红包，所以按成员记着，遇到第一条群气泡再挂。
@@ -68,13 +71,13 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
         pendingPsyche.delete(charId);
         return { thinkingChain: psyche };
     };
-    let lastTextId: number | undefined;
 
     for (const action of actions) {
         if (signal?.aborted) return;
-        const targetId = memberIds.find(id => id === action.charId);
+        const npc = ctx.npcs?.find(item => item.id === action.charId);
+        const targetId = npc?.id ?? memberIds.find(id => id === action.charId);
         if (!targetId) continue;
-        const charName = characters.find(c => c.id === targetId)?.name || '成员';
+        const charName = npc?.name || characters.find(c => c.id === targetId)?.name || '成员';
 
         // 0. Check for Private Message Command (Regex updated for robustness)
         let publicContent = action.content;
@@ -89,7 +92,7 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
         if (privateMatches.length > 0) {
             for (const m of privateMatches) {
                 const privateContent = m[1].trim();
-                if (privateContent) {
+                if (privateContent && !npc) {
                     // Save to private chat (no groupId)
                     await DB.saveMessage({
                         charId: targetId,
@@ -117,7 +120,7 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
         // 找不到适用包 / 目标名解析失败 → 静默剥标记保正文
         const packetExtract = extractPacketCommands(publicContent);
         publicContent = packetExtract.text;
-        for (const cmd of packetExtract.commands) {
+        for (const cmd of npc ? [] : packetExtract.commands) {
             if (signal?.aborted) return;
             await executePacketCommand(cmd, targetId, charName, ctx);
         }
@@ -230,7 +233,9 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
     }
 
     if (ctx.outputLimitTruncated && lastTextId !== undefined && !signal?.aborted) {
-        await DB.updateMessageMetadata(lastTextId, previous => ({ ...(previous || {}), outputLimitTruncated: true }));
+        // 标记写不进去只是少一行小字，发言已经存好了，不能让整轮报失败
+        await DB.updateMessageMetadata(lastTextId, previous => ({ ...(previous || {}), outputLimitTruncated: true }))
+            .catch(error => console.warn('[GroupChat] 「被截断」标记写入失败', { messageId: lastTextId, error }));
         await refresh();
     }
 }

@@ -12,6 +12,7 @@ import { DB, openSpaceDB } from './db';
 import { importLegacyAsIndependentUser } from './legacyIndependentUserImport';
 import { commitSpaceRows, readSpaceStore } from './userSpaceData';
 import { saveUserSpaces } from './userSpaces';
+import { compactFirePackTemplate } from './amsgTemplateParts';
 
 const BUILT_AT = Date.UTC(2026, 10, 18, 13, 0);
 
@@ -113,8 +114,10 @@ it('救援文件转成备份：角色、对话、日记、凭据、世界书各�
         customTimezoneEnabled: true,
         customTimezone: 'Asia/Tokyo',
         dialogueApi: { baseUrl: 'https://api.example.com/v1', apiKey: 'sk-c1', model: 'model-x' },
-        emotionConfig: { enabled: true, api: { baseUrl: 'https://api.anthropic.com/v1/messages', apiType: 'anthropic' } },
+        emotionConfig: { enabled: true },
     });
+    // 情绪 API 是全局设置，云端的 emotion 凭据不写进角色
+    expect(c1.emotionConfig).toEqual({ enabled: true });
     expect(c1.mountedWorldbooks?.[0]).toMatchObject({ id: 'rescue-wb-c1', constant: true });
     expect(backup.worldbooks?.map((book) => book.id)).toEqual(['rescue-wb-c1']);
     expect(backup.userProfile).toMatchObject({ name: '小明', bio: '喜欢猫，怕冷' });
@@ -151,6 +154,20 @@ it('即时对话那一轮比定时快照新时，对话改用它的结构化消�
     const { backup } = rescueExportToBackup(file, BUILT_AT + 7_200_000);
     expect(backup.messages!.filter((m) => m.charId === 'c1').map((m) => m.content)).toEqual(['还没睡', '我也是\n[图片]', '醒了吗']);
     // 设定仍从定时快照里拆。
+    expect(backup.characters!.find((c) => c.id === 'c1')!.systemPrompt).toBe(char.systemPrompt);
+});
+
+it('快照里的定时模板还是片段时，照样拆得出设定', async () => {
+    const file: any = await rescueFile();
+    const state = file.users.u1.clientState['amsg:char:c1'];
+    const full = state.fire_pack;
+    // 只有模板里才有「你的身份」这一段标题：拼不回模板就拆不出设定。
+    const [, body] = full.template.split('### 你的身份 (Character)\n');
+    const wire = compactFirePackTemplate({ ...full, chat: { builtAt: BUILT_AT, messages: [{ role: 'system', content: body }] } });
+    expect(wire).not.toHaveProperty('template');
+    file.users.u1.clientState['amsg:instant-input'] = { 'turn-1': { v: 1, charId: 'c1', packedFirePack: wire } };
+    delete state.fire_pack;
+    const { backup } = rescueExportToBackup(file, BUILT_AT + 7_200_000);
     expect(backup.characters!.find((c) => c.id === 'c1')!.systemPrompt).toBe(char.systemPrompt);
 });
 

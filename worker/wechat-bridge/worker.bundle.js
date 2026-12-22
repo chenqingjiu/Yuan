@@ -237,7 +237,7 @@ async function sendText(baseUrl, botToken, toUserId, contextToken, text) {
   }
 }
 
-// node_modules/.pnpm/@rei-standard+amsg-shared@0.5.0-next.2/node_modules/@rei-standard/amsg-shared/dist/index.mjs
+// node_modules/.pnpm/@rei-standard+amsg-shared@0.5.0/node_modules/@rei-standard/amsg-shared/dist/index.mjs
 var TEXT_ENCODER = new TextEncoder();
 var TEXT_DECODER = new TextDecoder("utf-8", { fatal: false });
 function utf8(str) {
@@ -344,8 +344,10 @@ var PUSH_SOURCE = Object.freeze({
 var REASONING_CHUNK_ENCODER = new TextEncoder();
 var REASONING_CHUNK_DECODER = new TextDecoder("utf-8", { fatal: true });
 
-// node_modules/.pnpm/@rei-standard+amsg-server@4.0.0-next.9_@neondatabase+serverless@1.1.0_pg@8.22.0/node_modules/@rei-standard/amsg-server/dist/chunk-L2KV2JUZ.mjs
+// node_modules/.pnpm/@rei-standard+amsg-server@4.1.0_@neondatabase+serverless@1.1.0_pg@8.22.0/node_modules/@rei-standard/amsg-server/dist/chunk-KBDFBQFR.mjs
 var DAY_MS = 24 * 60 * 60 * 1e3;
+var DEFAULT_MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024;
+var DEFAULT_MAX_RESPONSE_GZIP_BYTES = 256 * 1024;
 var D1_MAX_ROW_BYTES = 2e6;
 var STORAGE_HEX_OVERHEAD_BYTES = 66;
 var TASK_ROW_OTHER_COLUMNS_BYTES = 4096;
@@ -354,7 +356,6 @@ var MAX_TASK_PAYLOAD_BYTES = Math.floor(
   (D1_MAX_ROW_BYTES - TASK_ROW_OTHER_COLUMNS_BYTES - STORAGE_HEX_OVERHEAD_BYTES) / 2
 ) - TASK_LAST_ERROR_RESERVED_BYTES;
 var taskPayloadEncoder = new TextEncoder();
-var DEFAULT_MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024;
 var WEB_PUSH_MAX_BODY_BYTES = 4096;
 var WEB_PUSH_ENCRYPTION_OVERHEAD_BYTES = 16 + 4 + 1 + 65 + 1 + 16;
 var MAX_PUSH_PAYLOAD_BYTES = WEB_PUSH_MAX_BODY_BYTES - WEB_PUSH_ENCRYPTION_OVERHEAD_BYTES;
@@ -467,6 +468,7 @@ var CLIENT_STATE_TABLE_SQL = `
     key TEXT NOT NULL,
     value TEXT NOT NULL,
     updated_at INTEGER NOT NULL,
+    value_hash TEXT,
     PRIMARY KEY (user_id, namespace, key)
   )
 `;
@@ -822,7 +824,14 @@ var SERVER_FEATURES = Object.freeze([
   "agentic-tool-allowlist",
   "attachments",
   // messageType: 'instant' 落库即回 202（带 dispatch），投递在后台跑，客户端不用挂着连接。
-  "instant-background"
+  "instant-background",
+  // 加密信封里的明文可以是 gzip；X-Response-Encrypted 带 gzip 时，加密响应也压。
+  "envelope-gzip",
+  // GET /message 认 includeMetadata=false：task 里不带整份 metadata。
+  "get-message-without-metadata",
+  // PUT /client-state 的 entry 可以只带 valueSha256：内容没变就只推进时间戳，对不上
+  // 的在 data.valueRequired 里点名，要带完整 value 重发。
+  "client-state-value-hash"
 ]);
 var encoder = new TextEncoder();
 var UNREADABLE_RETRY_MS = 15 * 6e4;

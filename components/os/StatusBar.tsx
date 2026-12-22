@@ -3,6 +3,7 @@ import { selfCheck } from '../../utils/errorSelfCheck';
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useOS } from '../../context/OSContext';
+import { useOSStatus } from '../../context/osStatus';
 import Modal from './Modal';
 import { resolveStatusBarMode } from '../../utils/iosStandalone';
 import { IS_IOS_PACKAGE } from '../../utils/iosPackage';
@@ -22,7 +23,8 @@ interface NavigatorWithBattery extends Navigator {
 }
 
 const StatusBar: React.FC = () => {
-  const { virtualTime, theme, systemLogs, clearLogs } = useOS();
+  const { virtualTime, theme, clearLogs } = useOS();
+  const systemLogs = useOSStatus(s => s.systemLogs);
   const [batteryLevel, setBatteryLevel] = useState<number>(100);
   const [isCharging, setIsCharging] = useState<boolean>(false);
   const [showLogModal, setShowLogModal] = useState(false);

@@ -658,7 +658,7 @@ export const buildCredentialRowsToResync = async (
     const row = purpose === 'chat'
       ? buildCharChatCredRow(char, char.activeMsg2Config, resolvedMain)
       : purpose === 'emotion'
-      ? buildCharEmotionCredRow(charId, resolvedMain.emotionApi ?? char.emotionConfig?.api, resolvedMain)
+      ? buildCharEmotionCredRow(charId, resolvedMain.emotionApi, resolvedMain)
       : buildCharMemoryCredRow(charId, lightLLM, resolvedMain);
     if (row) rows.push(row);
   }
@@ -737,7 +737,7 @@ const runLlmCredentialSync = async (reason: string): Promise<void> => {
       }
     }
     // 老 Worker 的内联任务也要迁移；新 Worker 的引用任务只更新引用，不塞内联字段。
-    const refresh = await ActiveMsgClient.refreshApiCredentialsForPendingTasks(snapshot);
+    const refresh = await ActiveMsgClient.refreshApiCredentialsForPendingTasks(snapshot, { onlyIfChanged: !force });
     if (refresh.failed > 0) throw new Error(`${refresh.failed} 个任务的 API 凭据尚未同步`);
     if (pendingCredApiConfig === snapshot) {
       hasPendingCredSync = false;

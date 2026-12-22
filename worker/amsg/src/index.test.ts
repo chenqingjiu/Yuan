@@ -4751,7 +4751,7 @@ describe('onBeforeFire — 即时对话分支', () => {
     expect(text).toContain('你和小明的联系不只发生在正在聊天的时候');
     expect(text).toContain('惦记、想分享、兑现承诺');
     expect(text).toContain('睡觉、上课、上班、打游戏');
-    expect(text).toContain('自己的日程');
+    expect(text).toContain('你自己的关注点');
     expect(text).toContain('就当场排成真任务，不要只在正文里答应');
     expect(text).toContain('明确说别打扰');
     expect(text).toContain('用户给你定的规矩');

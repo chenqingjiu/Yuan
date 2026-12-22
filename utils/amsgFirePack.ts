@@ -22,6 +22,7 @@ import { DEFAULT_MAX_UNANSWERED_SENDS } from './amsgLimits';
 import type { AwayAnchorInfo } from './awayMessagePrompt';
 import type { WorldbookRoll } from './worldbook';
 import { outputLimitMessage } from './outputLimit';
+import { expandFirePackTemplate } from './amsgTemplateParts';
 
 // 连发上限的默认值与解析搬进了 amsgLimits（和其余几项上限住在一起），这里转出去给老调用方。
 export { DEFAULT_MAX_UNANSWERED_SENDS, resolveMaxUnansweredSends } from './amsgLimits';
@@ -1246,6 +1247,7 @@ const chatFieldOk = (chat: unknown): boolean => {
 export const parseFirePack = (value: string): AmsgFirePack | null => {
   try {
     const parsed = JSON.parse(value);
+    expandFirePackTemplate(parsed);
     if (
       parsed && typeof parsed === 'object' &&
       parsed.v === FIRE_PACK_VERSION &&
