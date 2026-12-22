@@ -3,17 +3,18 @@ import {readCssAttribution,stampBeautyCss} from '../../utils/beautyCssAttributio
 import BeautyPresetPreview from '../share/BeautyPresetPreview';
 import {WHITEBOX_AI_PROMPT as AI_PROMPT} from '../../utils/chatWhitebox';
 import {portableCssImages} from '../../utils/cssImageAssets';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowsOutSimple, MagnifyingGlass } from '@phosphor-icons/react';
 import { DB } from '../../utils/db';
+import { applyWhiteboxPresets, migrateLegacyWhiteboxPresets, WHITEBOX_PRESETS } from '../../utils/legacyWhiteboxPresets';
 import { useOS } from '../../context/OSContext';
 import { shareOrDownloadFile } from '../../utils/shareExport';
 import { readShareText } from '../../utils/pngShare';
 import { FileOrImageImport } from '../share/FileOrImageImport';
+import { CssCodeExpandModal } from './CssCodeEditor';
 
 // 聊天「白框」自定义 CSS 编辑器（Appearance 全局默认 与 单角色定制 共用）。
 // 选择器钩子覆盖顶栏、输入栏、整屏背景与普通消息布局；完整清单见下方 AI_PROMPT。
-
-const PRESET_STORE_KEY = 'sully_chrome_css_presets_v1';
 
 // 丢给别的 AI 的提示词（让它按想要的风格生成整段 CSS）。
 type Preset = { name: string; code: string; swatch?: string };
@@ -203,21 +204,6 @@ const PRESETS: Preset[] = [
     },
 ];
 
-// 自定义预设存 IndexedDB（STORE_ASSETS，随 app 备份/导出一起走）；旧 localStorage 自动一次性迁移过来。
-const PRESET_ASSET_KEY = 'chrome_css_presets';
-
-const loadCustom = async (): Promise<Preset[]> => {
-    try { const fromDb = await DB.getAssetRaw(PRESET_ASSET_KEY); if (Array.isArray(fromDb)) return fromDb; } catch { /* ignore */ }
-    // 迁移旧 localStorage → IndexedDB
-    try {
-        const raw = localStorage.getItem(PRESET_STORE_KEY);
-        const arr = raw ? JSON.parse(raw) : [];
-        if (Array.isArray(arr) && arr.length) { await DB.saveAssetRaw(PRESET_ASSET_KEY, arr); localStorage.removeItem(PRESET_STORE_KEY); return arr; }
-    } catch { /* ignore */ }
-    return [];
-};
-const persistCustom = async (list: Preset[]) => { try { await DB.saveAssetRaw(PRESET_ASSET_KEY, list); } catch { /* ignore */ } };
-
 // 导出码：SULLYCSS1: + base64(utf8(JSON))，方便整段复制分享/换机带走。
 const encodePresets = (list: Preset[]): string => 'SULLYCSS1:' + btoa(unescape(encodeURIComponent(JSON.stringify(list))));
 const decodePresets = (code: string): Preset[] => {
@@ -237,7 +223,7 @@ const copyText = async (text: string): Promise<boolean> => {
     } catch { return false; }
 };
 
-const ChromeCssEditor: React.FC<{ value: string; onChange: (css: string) => void }> = ({ value, onChange }) => {
+const ChromeCssEditor: React.FC<{ value: string; onChange: (css: string) => void; onSelectPreset?: (css: string) => Promise<void> }> = ({ value, onChange, onSelectPreset }) => {
     const [exportMode,setExportMode]=useState<'current'|'batch'|null>(null);
     const [exportCredit,setExportCredit]=useState(()=>{try{return JSON.parse(localStorage.getItem('sully-beauty-author-defaults-v1')||'{}').credit||'';}catch{return '';}});
     const [exportNotice,setExportNotice]=useState('');
@@ -252,15 +238,46 @@ const ChromeCssEditor: React.FC<{ value: string; onChange: (css: string) => void
     // 起名和粘贴导出码用就地展开的一行输入框，不用原生 prompt（iOS 全屏 PWA 里会打断操作、也不跟主题）
     const [inlineInput, setInlineInput] = useState<null | { kind: 'save' | 'import'; text: string }>(null);
     const [previewOpen,setPreviewOpen]=useState(false);
+    const [expandState, setExpandState] = useState<{ open: boolean; focusSearch: boolean }>({ open: false, focusSearch: false });
+    const expandTriggerRef = useRef<HTMLButtonElement | null>(null);
+    const expandSelectionRef = useRef<[number, number] | null>(null);
+    const hasEmbeddedImages = value.includes('data:image/');
+    const openExpanded = (focusSearch: boolean, button: HTMLButtonElement | null) => {
+        expandTriggerRef.current = button;
+        if (hasEmbeddedImages) expandSelectionRef.current = null;
+        setExpandState({ open: true, focusSearch });
+    };
+    const closeExpanded = useCallback((selection?: [number, number]) => {
+        setExpandState({ open: false, focusSearch: false });
+        if (selection && !hasEmbeddedImages) expandSelectionRef.current = selection;
+        expandTriggerRef.current?.focus({ preventScroll: true });
+    }, [hasEmbeddedImages]);
     const previewPack=React.useMemo(()=>({format:'sullyos-chat-decoration',version:1,name:'白框预览',parts:{css:value}}),[value]);
 
     useEffect(() => {
         let alive = true;
-        loadCustom().then((list) => { if (alive) setCustom(list); });
+        migrateLegacyWhiteboxPresets(DB).then((list) => { if (alive) setCustom(list); })
+            .catch(error => {
+                console.warn('[ChromeCss] 白框收藏读取失败', error);
+                if (alive) addToast('白框收藏读取失败，原数据已保留', 'error');
+            });
         return () => { alive = false; };
     }, []);
 
-    const commitCustom = (next: Preset[]) => { setCustom(next); persistCustom(next); };
+    const saving = useRef(false);
+    const commitCustom = async (next: Preset[]) => {
+        if (saving.current) throw Error('正在保存白框收藏，请稍后再试');
+        saving.current = true;
+        try {
+            const latest = await migrateLegacyWhiteboxPresets(DB);
+            if (JSON.stringify(latest) !== JSON.stringify(custom)) {
+                setCustom(latest);
+                throw Error('白框收藏已变化，已刷新列表，请重试');
+            }
+            await DB.saveAssetRaw(WHITEBOX_PRESETS, next);
+            setCustom(next);
+        } finally { saving.current = false; }
+    };
 
     const handleCopyPrompt = async () => {
         if (await copyText(AI_PROMPT)) { setCopied(true); window.setTimeout(() => setCopied(false), 1800); }
@@ -274,7 +291,10 @@ const ChromeCssEditor: React.FC<{ value: string; onChange: (css: string) => void
         const text = inlineInput.text.trim();
         setInlineInput(null);
         if (!text) return;
-        if (inlineInput.kind === 'save') commitCustom([...custom.filter((p) => p.name !== text), { name: text, code: value }]);
+        if (inlineInput.kind === 'save') {
+            void commitCustom(applyWhiteboxPresets(custom, [{ name: text, code: value }]))
+                .catch(error => addToast(error?.message || '白框收藏保存失败', 'error'));
+        }
         else importPresetCode(text);
     };
     const handleDeletePreset = (preset: Preset) => setPendingDeletePreset(preset);
@@ -283,7 +303,8 @@ const ChromeCssEditor: React.FC<{ value: string; onChange: (css: string) => void
             setPendingApply({ name: presetName, code: targetCss });
             return;
         }
-        onChange(targetCss);
+        if (onSelectPreset) void onSelectPreset(targetCss).catch(error => addToast(error?.message || '白框应用失败', 'error'));
+        else onChange(targetCss);
     };
 
     const handleTxtImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -295,7 +316,7 @@ const ChromeCssEditor: React.FC<{ value: string; onChange: (css: string) => void
                 addToast('TXT 文件内容为空。', 'error');
                 return;
             }
-            onChange(css);
+            await (onSelectPreset ?? onChange)(css);
         } catch (error: any) {
             addToast(error?.message || '样式导入失败，请确认文件可以正常读取。', 'error');
         } finally {
@@ -320,11 +341,9 @@ const ChromeCssEditor: React.FC<{ value: string; onChange: (css: string) => void
         let incoming: Preset[] = [];
         try { incoming = decodePresets(code); } catch { addToast('导出码无法识别，请确认完整粘贴。', 'error'); return; }
         if (!incoming.length) { addToast('没解析到有效预设。', 'error'); return; }
-        // 同名覆盖，其余追加
-        const map = new Map(custom.map((p) => [p.name, p] as const));
-        incoming.forEach((p) => map.set(p.name, p));
-        commitCustom(Array.from(map.values()));
-        addToast(`已导入 ${incoming.length} 套预设。`, 'success');
+        void commitCustom(applyWhiteboxPresets(custom, incoming))
+            .then(() => addToast(`已导入 ${incoming.length} 套预设。`, 'success'))
+            .catch(error => addToast(error?.message || '白框收藏导入失败', 'error'));
     };
 
     const cardCls = 'group relative h-14 w-[78px] shrink-0 overflow-hidden rounded-xl border border-black/5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:scale-95';
@@ -341,7 +360,7 @@ const ChromeCssEditor: React.FC<{ value: string; onChange: (css: string) => void
                     danger
                     onClose={() => setPendingDeletePreset(null)}
                     onConfirm={async () => {
-                        commitCustom(custom.filter((p) => p.name !== pendingDeletePreset.name));
+                        await commitCustom(custom.filter((p) => p !== pendingDeletePreset));
                     }}
                 >
                     <p>删除后无法从「我的预设」恢复。</p>
@@ -353,10 +372,10 @@ const ChromeCssEditor: React.FC<{ value: string; onChange: (css: string) => void
                     confirm="覆盖套用"
                     onClose={() => setPendingApply(null)}
                     onConfirm={async () => {
-                        onChange(pendingApply.code);
+                        await (onSelectPreset ?? onChange)(pendingApply.code);
                     }}
                 >
-                    <p>当前编辑器里的白框 CSS 将被这套预设替换。</p>
+                    <p>{onSelectPreset?'将使用这套白框的样式。未设置的气泡、头像位置和时间戳会恢复默认。':'当前编辑器里的白框 CSS 将被这套预设替换。'}</p>
                 </BeautyConfirmDialog>
             )}
             {confirmClearOpen && (
@@ -417,8 +436,8 @@ const ChromeCssEditor: React.FC<{ value: string; onChange: (css: string) => void
                     </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                    {custom.map((p) => (
-                        <div key={p.name} className={cardCls}>
+                    {custom.map((p, index) => (
+                        <div key={index + ':' + p.name} className={cardCls}>
                             <button onClick={() => applyPreset(p.name, p.code)} title={p.name} className="absolute inset-0">
                                 <span className="absolute inset-0" style={{ background: extractSwatch(p.code) }} />
                                 <span className={cardLabelCls} style={{ background: 'linear-gradient(to top, rgba(0,0,0,.5), transparent)' }}>{p.name}</span>
@@ -443,7 +462,7 @@ const ChromeCssEditor: React.FC<{ value: string; onChange: (css: string) => void
                             placeholder={inlineInput.kind === 'save' ? '预设名称（所有角色通用）' : '粘贴预设导出码'}
                             className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-base text-slate-800 placeholder:text-slate-400 outline-none focus:border-primary/50"
                         />
-                        <button onClick={submitInlineInput} className="shrink-0 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-white">{inlineInput.kind === 'save' ? '保存' : '导入'}</button>
+                        <button onClick={submitInlineInput} className="shrink-0 rounded-xl bg-primary-fill px-3 py-1.5 text-xs font-semibold text-on-primary">{inlineInput.kind === 'save' ? '保存' : '导入'}</button>
                         <button onClick={() => setInlineInput(null)} className="shrink-0 rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">取消</button>
                     </div>
                 )}
@@ -453,7 +472,25 @@ const ChromeCssEditor: React.FC<{ value: string; onChange: (css: string) => void
             <div>
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-bold text-slate-500">CSS 代码 <span className="font-normal text-slate-400">· 可手改 / 粘贴</span></span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1">
+                        <button
+                            type="button"
+                            onClick={(e) => openExpanded(true, e.currentTarget)}
+                            aria-label="搜索白框 CSS"
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100"
+                        >
+                            <MagnifyingGlass size={12} aria-hidden="true" />
+                            <span>搜索</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={(e) => openExpanded(false, e.currentTarget)}
+                            aria-label="放大编辑白框 CSS"
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100"
+                        >
+                            <ArrowsOutSimple size={12} aria-hidden="true" />
+                            <span>放大</span>
+                        </button>
                         <FileOrImageImport onChange={handleTxtImport} className="rounded-lg px-2 py-1 text-[10px] font-semibold text-primary hover:bg-primary/10" />
                         <button onClick={handleTxtExport} disabled={!value.trim()} className={`rounded-lg px-2 py-1 text-[10px] font-semibold ${value.trim() ? 'text-primary hover:bg-primary/10' : 'text-slate-300'}`}>导出分享</button>
                         {value && <button onClick={() => setConfirmClearOpen(true)} className="rounded-lg px-2 py-1 text-[10px] font-semibold text-red-500 hover:bg-red-50">清空</button>}
@@ -461,7 +498,13 @@ const ChromeCssEditor: React.FC<{ value: string; onChange: (css: string) => void
                 </div>
                 <textarea
                     value={value}
-                    onChange={(e) => onChange(e.target.value)}
+                    onSelect={(e) => {
+                        if (!hasEmbeddedImages) expandSelectionRef.current = [e.currentTarget.selectionStart, e.currentTarget.selectionEnd];
+                    }}
+                    onChange={(e) => {
+                        if (!hasEmbeddedImages) expandSelectionRef.current = [e.target.selectionStart, e.target.selectionEnd];
+                        onChange(e.target.value);
+                    }}
                     placeholder={'/* 点上面任一套，或在这里直接写 / 粘贴 CSS */\n.sully-chat-header{\n  background: linear-gradient(135deg,#ffe3ef,#f1e7ff) !important;\n  border-bottom: none !important;\n}'}
                     spellCheck={false}
                     rows={8}
@@ -473,6 +516,17 @@ const ChromeCssEditor: React.FC<{ value: string; onChange: (css: string) => void
                 <div className="mt-1 text-[10px] leading-relaxed text-slate-400">
                     日程修改动效：<code className="rounded bg-slate-100 px-1 text-slate-500">.sully-schedule-change / -head / -mark / -kicker / -list / -row / -time / -before / -arrow / -after / -shine</code>
                 </div>
+                <CssCodeExpandModal
+                    open={expandState.open}
+                    value={value}
+                    onChange={onChange}
+                    onClose={closeExpanded}
+                    title="白框 CSS"
+                    placeholder={'/* 点上面任一套，或在这里直接写 / 粘贴 CSS */\n.sully-chat-header{\n  background: linear-gradient(135deg,#ffe3ef,#f1e7ff) !important;\n  border-bottom: none !important;\n}'}
+                    tone="dark"
+                    focusSearchOnOpen={expandState.focusSearch}
+                    initialSelection={hasEmbeddedImages ? null : expandSelectionRef.current}
+                />
             </div>
         </div>
     );

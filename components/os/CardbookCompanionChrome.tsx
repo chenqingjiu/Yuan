@@ -40,7 +40,8 @@ const CardbookCompanionChrome: React.FC<CardbookCompanionChromeProps> = ({
     { id: AppID.Chat, label: '对话', Icon: Icons.Chat },
     { id: 'all' as const, label: '星章', Icon: Sparkle, primary: true },
     { id: AppID.SpecialMoments, label: '时光', Icon: Icons.SpecialMoments },
-    { id: AppID.Settings, label: '设置', Icon: Icons.Settings },  ];
+    { id: AppID.Settings, label: '设置', Icon: Icons.Settings },
+  ];
 
   return (
     <div className="companion-cardbook-chrome pointer-events-none absolute inset-0 z-30" data-testid="companion-cardbook-chrome">

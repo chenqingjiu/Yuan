@@ -1,17 +1,20 @@
 import { disableCredentialAutofill } from '../../utils/credentialAutofill';
-import PhotoSendDialog from './PhotoSendDialog';
+import AlbumPhotoPicker from './AlbumPhotoPicker';
+import { useChatDraftText, type ChatDraft } from '../../hooks/useChatDraft';
 import EmojiExportDialog from './EmojiExportDialog';
 import EmojiHealthDialog from './EmojiHealthDialog';
 import EmojiImage from './EmojiImage';
 import ChatCamera from './ChatCamera';
 import ChatVoiceInput from './ChatVoiceInput';
-import { Microphone, Feather } from '@phosphor-icons/react';
+import './chatInputIcon.css';
+import { Microphone, Feather, Books, Chats, MapPin } from '@phosphor-icons/react';
 import type { APIConfig } from '../../types';
 import React, { useRef, useState, useEffect, useMemo } from 'react';
-import { ShareNetwork, Trash, Plus, Smiley, PaperPlaneTilt, Lightning, Money, Books, Archive, Chats, GearSix, Image, Lock, ArrowsClockwise, CalendarBlank, ForkKnife, Coffee, Code, Brain, PencilSimple, BellSimpleRinging, Alarm, HandTap, ChatCircleDots, Sparkle, FadersHorizontal, LinkSimple, Star, Briefcase, MapPin } from '@phosphor-icons/react';
+import { ShareNetwork, Trash, Plus, Smiley, PaperPlaneTilt, Lightning, Money, BookOpenText, GearSix, Image, Lock, ArrowsClockwise, CalendarBlank, ForkKnife, Coffee, Code, Brain, PencilSimple, BellSimpleRinging, Alarm, HandTap, ChatCircleDots, Sparkle, FadersHorizontal, LinkSimple, Star, Briefcase } from '@phosphor-icons/react';
 import { CharacterProfile, ChatTheme, EmojiCategory, Emoji } from '../../types';
 import { PRESET_THEMES } from './ChatConstants';
 import TokenImg from '../os/TokenImg';
+import OverflowRow from '../os/OverflowRow';
 import { AcnhActionTile } from '../os/acnhIcons';
 import { isIOSStandaloneWebApp } from '../../utils/iosStandalone';
 import { trackEvent } from '../../utils/analytics';
@@ -30,19 +33,13 @@ interface ChatInputAreaProps {
 
     /** Initial page for static decoration previews; does not run menu actions. */
     previewActionsPage?: number;
-    input: string;
+    input: string | ChatDraft;
     setInput: (v: string) => void;
     isTyping: boolean;
     selectionMode: boolean;
     showPanel: 'none' | 'actions' | 'emojis' | 'chars' | 'voice';
     voiceConfig?: APIConfig;
     onToggleVoice?: () => void;
-    /**
-     * 语音入口只在「+」面板里，输入行不放麦克风。
-     * 用了第三方白框 CSS 时必须开：那些装扮会把输入行改成 block 布局、用绝对定位
-     * 摆一排图标，多出来的麦克风没人定位，就会掉到文本框下面占一整行，
-     * 把输入框撑高 44px（36 → 80）。默认关闭，不影响没装修的用户。
-     */
     voiceInMenuOnly?: boolean;
     onSendVoice?: (text: string, recording?: Blob) => Promise<void>;
     setShowPanel: (v: 'none' | 'actions' | 'emojis' | 'chars') => void;
@@ -81,8 +78,7 @@ interface ChatInputAreaProps {
     /** 提供时整体替换内置 actions 双页网格——群聊传自己的功能格。不传 = 原行为 */
     actionsContent?: React.ReactNode;
     onPanelAction: (type: string, payload?: any) => void;
-    onImageSelect: (file: File, original?: boolean) => void;
-    /** 允许在同一个入口里选视频（群聊不传：群聊的 handleImageFile 只处理图片）。 */
+    onImageSelect: (file: File, original?: boolean) => void | Promise<void>;
     videoEnabled?: boolean;
     isSummarizing: boolean;
     // Categories Support
@@ -110,9 +106,9 @@ interface ChatInputAreaProps {
 }
 
 const ChatInputArea: React.FC<ChatInputAreaProps> = ({
-    input, setInput, isTyping, selectionMode, compactHome=false, awayMessageOn=false,
+    input: draftSource, setInput, isTyping, selectionMode, compactHome=false, awayMessageOn=false,
     showPanel, setShowPanel, onSend, onDeleteSelected, onForwardSelected, onFavoriteSelected, favoriteSelectedCount = 0, selectedCount,
-    sendButtonGenerates = false, enterToSend = true, onGenerate, voiceConfig, onToggleVoice, onSendVoice, voiceInMenuOnly = false,
+    sendButtonGenerates = false, enterToSend = true, onGenerate, voiceConfig, onToggleVoice, voiceInMenuOnly = false, onSendVoice,
     autoReplyEnabled = false, autoReplySeconds = null, onCancelAutoReply, onInputFocusChange,
     emojis, characters = [], activeCharacterId = '', onCharSelect = () => {},
     emojiSuggestionsEnabled = false, suggestionEmojis = emojis, onManageEmojis, fullEmojiLibrary, onRemoveInvalidEmojis,
@@ -134,6 +130,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     chromeStyle = 'soft',
     acnh = false,
 }) => {
+    const input = useChatDraftText(draftSource);
     const chatImageInputRef = useRef<HTMLInputElement>(null);
     const [cameraOpen, setCameraOpen] = useState(false);
     const [exportEmojis, setExportEmojis] = useState<Emoji[] | null>(null);
@@ -143,6 +140,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     useEffect(() => setCameraOpen(false), [activeCharacterId]);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const inputBarRef = useRef<HTMLDivElement>(null);
+    const actionsButtonRef = useRef<HTMLButtonElement>(null);
     const sendButtonRef = useRef<HTMLButtonElement>(null);
     const suggestionsRef = useRef<HTMLDivElement>(null);
     const [isInputFocused, setIsInputFocused] = useState(false);
@@ -169,7 +167,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
             const target = event.target;
             if (!(target instanceof Node)) return;
             if (inputBarRef.current?.contains(target) || suggestionsRef.current?.contains(target)) return;
-            if (target instanceof Element && target.closest('[role="dialog"], [aria-modal="true"], .chat-camera-backdrop')) return;
+            if (target instanceof Element && target.closest('[role="dialog"], [aria-modal="true"], .chat-camera-backdrop, .pet-stage')) return;
             setShowPanel('none');
         };
         document.addEventListener('pointerdown', closePanelOutside, true);
@@ -191,12 +189,14 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
             const target = event.target;
             if (!(target instanceof Node)) return;
             if (textareaRef.current?.contains(target) || sendButtonRef.current?.contains(target) || suggestionsRef.current?.contains(target)) return;
+            // 桌宠自己处理按压和拖动。捕获阶段先失焦会在手指下重排输入栏。
+            if (target instanceof Element && target.closest('.pet-stage .pet-actor')) return;
             textareaRef.current?.blur();
         };
         document.addEventListener('pointerdown', blurOnOutsidePointer, true);
         return () => document.removeEventListener('pointerdown', blurOnOutsidePointer, true);
     }, [canEndEditing, isInputFocused]);
-    const [actionsPage, setActionsPage] = useState(previewActionsPage);
+    const [selectedActionsPage, setActionsPage] = useState(previewActionsPage);
     // 气泡样式面板：搜索 + 两步确认删除（防止 hover 小 × 误删）
     const [bubbleSearch, setBubbleSearch] = useState('');
     // 会话面板的主要用途仍是切换聊天；气泡选择作为次级工具默认收起。
@@ -216,11 +216,11 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         setEmojiPaging({category: activeCategory, page: emojiPage});
     }
     const emojiPageStart = emojiPage * EMOJI_PAGE_SIZE;
-    const visibleEmojis = emojis.slice(emojiPageStart, emojiPageStart + EMOJI_PAGE_SIZE);
-    const visibleEmojiNames = new Set(visibleEmojis.map(emoji => emoji.name));
-    const retainedEmojis = useEmojiThumbnailCache(
-        emojiPanelVisited || showPanel === 'emojis' ? visibleEmojis : [], suggestionEmojis,
-    );
+    const showThumbnails = emojiPanelVisited || showPanel === 'emojis';
+    const visibleEmojis = useMemo(() => showThumbnails
+        ? emojis.slice(emojiPageStart, emojiPageStart + EMOJI_PAGE_SIZE)
+        : [], [showThumbnails, emojis, emojiPageStart]);
+    const retainedEmojis = useEmojiThumbnailCache(visibleEmojis, suggestionEmojis);
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const startPos = useRef({ x: 0, y: 0 });
     const isLongPressTriggered = useRef(false); // Track if long press action fired
@@ -240,23 +240,19 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         }
     };
 
-    const [pendingPhoto, setPendingPhoto] = useState<File | null>(null);
-    const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>, type: 'chat' | 'bg') => {
-        const file = e.target.files?.[0];
-        if (e.target) e.target.value = '';
-        if (file) {
-            setPendingPhoto(file);
-        }
-    };
-
     // --- Unified Touch/Long-Press Logic ---
 
-    const clearTimer = () => {
+    const clearTimer = React.useCallback(() => {
         if (longPressTimer.current) {
             clearTimeout(longPressTimer.current);
             longPressTimer.current = null;
         }
-    };
+    }, []);
+
+    // 收起面板后缩略图会卸下交互回调，不能再等 touchend 取消长按。
+    useEffect(() => {
+        if (showPanel === 'emojis' && !selectionMode) return clearTimer;
+    }, [showPanel, selectionMode, clearTimer]);
 
     const handleTouchStart = (item: any, type: 'emoji' | 'category', e: React.TouchEvent | React.MouseEvent) => {
         // 1. Always reset state first to ensure clean slate for any interaction
@@ -402,17 +398,9 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     };
 
     React.useEffect(() => {
-        if (showPanel !== 'emojis') {
-            setEmojiSelectionMode(false);
-            setSelectedEmojis([]);
-        }
-    }, [showPanel]);
-
-    React.useEffect(() => {
-        if (!emojiSelectionMode) {
-            setSelectedEmojis([]);
-        }
-    }, [emojiSelectionMode]);
+        if (showPanel !== 'emojis' && emojiSelectionMode) setEmojiSelectionMode(false);
+        if (selectedEmojis.length && (showPanel !== 'emojis' || !emojiSelectionMode)) setSelectedEmojis([]);
+    }, [showPanel, emojiSelectionMode, selectedEmojis.length]);
 
     React.useEffect(() => {
         if (emojiSelectionMode) {
@@ -465,7 +453,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         sendButtonStyle === 'pill'
             ? isPixelStyle
                 ? 'h-11 min-w-[72px] shrink-0 rounded-[4px] border-2 border-[#8f674a] bg-[#c99872] px-4 text-[11px] font-bold text-[#fff7ed]'
-                : 'h-11 min-w-[72px] shrink-0 rounded-full bg-primary px-4 text-[11px] font-bold text-white shadow-lg'
+                : 'h-11 min-w-[72px] shrink-0 rounded-full bg-primary-fill px-4 text-[11px] font-bold text-on-primary shadow-lg'
             : sendButtonStyle === 'minimal'
               ? isPixelStyle
                 ? 'w-11 h-11 shrink-0 rounded-[4px] border-2 border-[#8f674a] bg-[#c99872] text-[#fff7ed] flex items-center justify-center'
@@ -474,7 +462,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                   : 'w-11 h-11 shrink-0 rounded-full bg-transparent text-primary flex items-center justify-center'
               : isPixelStyle
                 ? 'w-11 h-11 shrink-0 rounded-[4px] border-2 border-[#8f674a] bg-[#c99872] text-[#fff7ed] flex items-center justify-center'
-                : 'w-11 h-11 shrink-0 rounded-full bg-primary text-white flex items-center justify-center transition-all shadow-lg';
+                : 'w-11 h-11 shrink-0 rounded-full bg-primary-fill text-on-primary flex items-center justify-center transition-all shadow-lg';
     const panelClass = acnh
         ? 'bg-[#f3ecdc] border-t-[3px] border-[#e0d6c0]'
         : isPixelStyle
@@ -489,7 +477,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         : isDiscordStyle
           ? 'bg-slate-950 border-b border-white/10'
           : 'bg-white border-b border-slate-100';
-    const panelTopBarClass = 'h-10 min-w-0 flex-1 flex items-center px-2 gap-2 overflow-x-auto no-scrollbar';
+    const panelTopBarClass = 'h-10 flex items-center px-2 gap-2 overflow-x-auto no-scrollbar';
     const inactiveCategoryClass = isPixelStyle
         ? 'bg-[#f3e7d6] text-[#8f674a] border border-[#8f674a]/30'
         : isDiscordStyle
@@ -499,7 +487,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         ? 'bg-[#c99872] text-[#fff7ed] font-bold border border-[#8f674a]'
         : isDiscordStyle
           ? 'bg-indigo-500 text-white font-bold border border-indigo-400/60 shadow-sm'
-          : 'bg-primary text-white font-bold shadow-sm border border-transparent';
+          : 'bg-primary-fill text-on-primary font-bold shadow-sm border border-transparent';
     const categoryAddButtonClass = isPixelStyle
         ? 'w-6 h-6 rounded-full border border-[#8f674a] bg-[#f8f0e0] text-[#8f674a] flex items-center justify-center shrink-0 hover:bg-[#fff7ed]'
         : isDiscordStyle
@@ -525,21 +513,12 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
           ? 'text-slate-400'
           : 'text-slate-400';
 
-    const selectedEmojiNames = emojiSelectionMode ? new Set(selectedEmojis.map(se => se.name)) : new Set();
-
-    const awayBadge = awayMessageOn && <span className="sully-chat-badge-dot absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border-2 bg-violet-500 border-white" />;
+    // 打字、选择消息和群聊自带工具栏时，不构造私聊的整套按钮。
+    const showBuiltInActions = !selectionMode && showPanel === 'actions' && !actionsContent;
+    const awayBadge = showBuiltInActions && awayMessageOn && <span className="sully-chat-badge-dot absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border-2 bg-violet-500 border-white" />;
 
     // Keep one ordered list so removed or added entries cannot leave holes between pages.
-    const actionTiles = [
-        // 语音只在菜单里时，入口放这儿（输入行那个麦克风被第三方装扮定位不了，会掉行撑高）
-        ...(voiceInMenuOnly && onToggleVoice ? [
-            <button key="voice-input" onClick={onToggleVoice} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
-                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border ${acnh ? 'bg-white/70 border-[#e6dab4] text-[#8f674a]' : isDiscordStyle ? 'bg-slate-800 text-sky-300 border-sky-400/20' : 'bg-sky-50 text-sky-500 border-sky-100'}`}>
-                    <Microphone className="w-6 h-6" weight="bold" />
-                </div>
-                <span className="text-xs font-bold">语音输入</span>
-            </button>,
-        ] : []),
+    const actionTiles = showBuiltInActions ? [
         <button key="collaboration" onClick={() => onPanelAction('collaboration')} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
             <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border ${acnh ? 'bg-white/70 border-[#e6dab4] text-[#7c6ee6]' : isDiscordStyle ? 'bg-slate-800 text-indigo-300 border-indigo-400/20' : 'bg-indigo-50 text-indigo-500 border-indigo-100'}`}>
                 <Briefcase className="w-6 h-6" weight="fill" />
@@ -697,7 +676,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         <button key="archive" onClick={() => onPanelAction('archive')} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
             {acnh ? <AcnhActionTile kind="archive" /> : (
             <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border ${isDiscordStyle ? 'bg-slate-800 text-indigo-300 border-indigo-400/20' : 'bg-indigo-50 text-indigo-400 border-indigo-100'}`}>
-                <Archive className="w-6 h-6" weight="bold" />
+                <BookOpenText className="w-6 h-6" weight="bold" />
             </div>)}
             <span className="text-xs font-bold">{isSummarizing ? '归档中...' : '记忆归档'}</span>
         </button>,
@@ -720,7 +699,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
           <span className="text-xs font-bold">收藏</span>
         </button>,
         <button key="export-chat" onClick={() => onPanelAction('export-chat')} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
-          <span className={`w-14 h-14 rounded-2xl grid place-items-center shadow-sm border ${acnh ? 'bg-white/70 border-[#e6dab4]' : isDiscordStyle ? 'bg-slate-800 border-slate-600' : 'bg-slate-50 border-slate-200'}`}><Chats className="w-6 h-6" weight="bold" /></span>
+          <span className={`w-14 h-14 rounded-2xl grid place-items-center shadow-sm border ${acnh ? 'bg-white/70 border-[#e6dab4]' : isDiscordStyle ? 'bg-slate-800 border-slate-600' : 'bg-slate-50 border-slate-200'}`}><BookOpenText className="w-6 h-6" weight="bold" /></span>
           <span className="text-xs font-bold">聊天记录管理</span>
         </button>,
         <button key="fanwai"
@@ -740,10 +719,29 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
               <MapPin className="w-6 h-6" weight="bold" />
           </span>
           <span className="text-xs font-bold">定位</span>
-        </button>
-    ].filter(tile=>!compactHome||['transfer','poke','image','reroll','memory-link','favorites'].includes(String(tile.key)));
-    const actionPageCount = Math.max(1, Math.ceil(actionTiles.length / ACTION_PAGE_SIZE));
-    useEffect(() => setActionsPage(page => Math.min(page, actionPageCount - 1)), [actionPageCount]);
+        </button>,
+    ].filter(tile=>!compactHome||['transfer','poke','image','reroll','memory-link','favorites'].includes(String(tile.key))) : [];
+    if (showBuiltInActions && onToggleVoice && !compactHome) {
+        actionTiles.push(
+            <button key="send-voice" type="button" aria-haspopup="dialog" onClick={() => {
+                // The menu tile unmounts when the dialog opens. Restore focus to the persistent plus button on close.
+                actionsButtonRef.current?.focus({ preventScroll: true });
+                onToggleVoice();
+            }}
+                className={`sully-chat-action-voice flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
+                <span className={`w-14 h-14 rounded-2xl grid place-items-center shadow-sm border ${acnh ? 'bg-white/70 border-[#e6dab4] text-[#8f674a]' : isDiscordStyle ? 'bg-slate-800 text-sky-300 border-sky-400/20' : 'bg-sky-50 text-sky-500 border-sky-100'}`}>
+                    <Microphone aria-hidden className="w-6 h-6" weight="bold" />
+                </span>
+                <span className="text-xs font-bold">发语音</span>
+            </button>
+        );
+    }
+    const actionPageCount = Math.ceil(actionTiles.length / ACTION_PAGE_SIZE);
+    // 收起时记住页码。重新打开时按当前可用功能数裁剪，避免切换到精简面板后首帧空白。
+    const actionsPage = actionPageCount ? Math.min(selectedActionsPage, actionPageCount - 1) : selectedActionsPage;
+    useEffect(() => {
+        if (actionsPage !== selectedActionsPage) setActionsPage(actionsPage);
+    }, [actionsPage, selectedActionsPage]);
 
     return (
         <>
@@ -757,8 +755,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         {scanItems && onRemoveInvalidEmojis && <EmojiHealthDialog emojis={scanItems} onRemove={onRemoveInvalidEmojis}
             onClose={() => setScanItems(null)} onRefreshed={refreshThumbnails} />}
         {/* 选图 input 常驻在输入栏外：面板收起时不会随条件分支卸载而丢失点击或回传事件，也不改变 .sully-chat-inputbar 子节点序号。 */}
-        <input type="file" ref={chatImageInputRef} className="hidden" accept={videoEnabled ? "image/*,video/*" : "image/*"} onChange={(e) => handleImageChange(e, 'chat')} />
-        {pendingPhoto && <PhotoSendDialog file={pendingPhoto} onClose={() => setPendingPhoto(null)} onSend={original => { const file = pendingPhoto; setPendingPhoto(null); onImageSelect(file, original); }} />}
+        <AlbumPhotoPicker inputRef={chatImageInputRef} onImageSelect={onImageSelect} videoEnabled={videoEnabled} />
         {cameraOpen && <ChatCamera character={characters.find(c => c.id === activeCharacterId)} onClose={() => setCameraOpen(false)} onCapture={onImageSelect} onGallery={() => { chatImageInputRef.current?.click(); setCameraOpen(false); }} />}
         {/* 辅助提示保持在输入栏外，避免改变社区 CSS 的 > div:first-child / nth-child 目标。 */}
             {suggestedEmojis.length > 0 && (
@@ -774,7 +771,8 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                             <button key={emoji.name} type="button" aria-label={`发送表情：${emoji.name}`} title={emoji.name}
                                 onMouseDown={event => event.preventDefault()}
                                 onClick={() => {
-                                    setDismissedSuggestionInput(input);
+                                    // 只有整段输入都是关键词时才有候选，发完就清掉这几个字。
+                                    setInput('');
                                     onPanelAction('send-emoji', emoji);
                                     textareaRef.current?.focus({ preventScroll: true });
                                 }}
@@ -819,7 +817,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                 </div>
             ) : (
                 <div className="sully-chat-composer p-3 px-4 flex gap-3 items-end relative">
-                    <button aria-label="聊天功能" aria-expanded={showPanel === 'actions'} onClick={() => setShowPanel(showPanel === 'actions' ? 'none' : 'actions')} className={`sully-chat-actions-button ${actionButtonClass}`}>
+                    <button ref={actionsButtonRef} aria-label="聊天功能" aria-expanded={showPanel === 'actions'} onClick={() => setShowPanel(showPanel === 'actions' ? 'none' : 'actions')} className={`sully-chat-actions-button ${actionButtonClass}`}>
                         <Plus className="w-6 h-6" weight="bold" />
                     </button>
                     <div className={`sully-chat-input-wrap flex-1 min-w-0 flex items-center px-1 transition-all ${useIOSStandaloneInputFix ? 'overflow-visible' : 'overflow-hidden'} ${inputWrapClass} ${isPixelStyle ? 'focus-within:bg-[#fff7ed]' : isDiscordStyle ? 'focus-within:bg-slate-800 focus-within:border-white/20' : 'border border-transparent focus-within:bg-white focus-within:border-primary/30'}`}>
@@ -844,8 +842,9 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                             style={{ height: 'auto' }}
                         />
                         {!compactHome && onToggleVoice && !voiceInMenuOnly && <button type="button" aria-label="语音输入" aria-haspopup="dialog" aria-expanded={showPanel === 'voice'} onClick={onToggleVoice}
-                            className={`sully-chat-voice-button shrink-0 grid place-items-center w-9 h-11 rounded-full ${showPanel === 'voice' ? 'text-primary' : isPixelStyle ? 'text-[#8f674a]' : 'text-slate-400 hover:text-primary'}`}>
-                            <Microphone aria-hidden size={22} weight="regular" />
+                            className={`sully-chat-voice-button shrink-0 grid place-items-center w-9 h-9 rounded-full ${showPanel === 'voice' ? 'text-primary' : isPixelStyle ? 'text-[#8f674a]' : 'text-slate-400 hover:text-primary'}`}>
+                            {/* regular 麦克风的轮廓高 232、中心在 (128,132)，按笑脸的 208/256 等高居中。 */}
+                            <Microphone aria-hidden weight="regular" size={24} viewBox="-14.77 -10.77 285.54 285.54" />
                         </button>}
                         <button hidden={compactHome} aria-label="表情包面板" onClick={() => setShowPanel(showPanel === 'emojis' ? 'none' : 'emojis')} className={`sully-chat-emoji-button p-2 shrink-0 ${isDiscordStyle ? 'text-slate-400 hover:text-sky-300' : isPixelStyle ? 'text-[#8f674a] hover:text-[#a16207]' : 'text-slate-400 hover:text-primary'}`}>
                             <Smiley className="w-6 h-6" weight="regular" />
@@ -886,13 +885,13 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                 >
 
                     {/* Emojis Panel with Categories */}
-                    {(emojiPanelVisited || showPanel === 'emojis') && (
+                    {showThumbnails && (
                         <div data-testid="emoji-panel" style={{ display: showPanel === 'emojis' ? 'flex' : 'none' }} className="flex-col min-h-0 flex-1">
                             {/* Categories Bar */}
                             <div className={`sully-chat-emoji-categories relative flex shrink-0 ${panelTopBarSurfaceClass}`} style={{ backgroundColor: 'inherit' }}>
                                 {/* touch-action: pan-x —— 显式告诉浏览器"从分组 chip 上起手的触摸就是横向滚动"，
                                     防止 chip 的长按/点击手势让部分浏览器犹豫而吞掉滑动（分组多时滑不到末尾的 +） */}
-                                <div className={panelTopBarClass} style={{ touchAction: 'pan-x' }}>
+                                <OverflowRow className={panelTopBarClass} wrapperClassName="min-w-0 flex-1" arrowClassName={isDiscordStyle ? 'text-white/70' : undefined} style={{ touchAction: 'pan-x' }}>
                                     {categories.map(cat => (
                                         <button
                                             key={cat.id}
@@ -916,7 +915,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                                         </button>
                                     ))}
                                     <button onClick={() => onPanelAction('add-category')} className={categoryAddButtonClass}>+</button>
-                                </div>
+                                </OverflowRow>
                                 {emojiSelectionMode ? (
                                     <div
                                         className={`absolute inset-0 z-10 flex items-center justify-end px-3 ${
@@ -978,43 +977,22 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                                     )}
                                     {emojiSelectionMode && <button onClick={() => setExportEmojis([...selectedEmojis])} disabled={!selectedEmojis.length} aria-label="下载选中的表情" className={`${emojiImportTileClass} text-xs disabled:opacity-40`}>导出表情</button>}
                                     {emojiSelectionMode && fullEmojiLibrary && onRemoveInvalidEmojis && <button
-                                        type="button" aria-label="刷新与排查全部表情包" onClick={() => { trackEvent('刷新排查表情包'); setScanItems(fullEmojiLibrary); }}
+                                        type="button" aria-label="刷新与排查全部表情包" onClick={() => setScanItems(fullEmojiLibrary)}
                                         className={`${emojiImportTileClass} flex-col gap-1 !text-xs`}>
                                         <ArrowsClockwise className="h-5 w-5" />刷新排查
                                     </button>}
-                                    {retainedEmojis.map((e) => {
-                                        const isSelected = selectedEmojiNames.has(e.name);
-                                        const hidden = !visibleEmojiNames.has(e.name);
-                                        return (
-                                        <button
-                                            // name 是表情库主键；不同表情可共用 URL / 去重后的 Blob 令牌。
-                                            // 用图片地址当记录 key 会冲突，切分组/翻页时残留、复制旧格子。
-                                            key={e.name}
-                                            hidden={hidden}
-                                            aria-hidden={hidden || undefined}
-                                            style={hidden ? {display: 'none'} : undefined}
-                                            onClick={(ev) => handleItemClick(ev, e, 'emoji')}
-                                            aria-pressed={emojiSelectionMode ? isSelected : undefined}
-                                            // Long press handlers for Emojis
-                                            onTouchStart={(ev) => handleTouchStart(e, 'emoji', ev)}
-                                            onTouchMove={handleTouchMove}
-                                            onTouchEnd={handleTouchEnd}
-                                            onMouseDown={(ev) => handleTouchStart(e, 'emoji', ev)}
-                                            onMouseMove={handleTouchMove}
-                                            onMouseUp={handleTouchEnd}
-                                            onMouseLeave={handleTouchEnd}
-                                            onContextMenu={(ev) => ev.preventDefault()}
-                                            className={`${emojiTileClass} ${isSelected ? '!border-blue-500' : ''}`}
-                                        >
-                                            <div className="aspect-square w-full">
-                                                {/* 换图仍重建 img，避免新图解码前残留旧位图；分页和懒加载照旧。 */}
-                                                <EmojiImage key={emojiRevision + e.url} value={e.url} alt={e.name} loading="lazy" decoding="async" className="sully-emoji-thumb w-full h-full object-contain pointer-events-none" />
-                                            </div>
-                                            <span className={`text-[9px] truncate w-full text-center mt-0.5 leading-tight pointer-events-none ${emojiLabelClass}`}>{e.name}</span>
-                                            {isSelected && <div className="absolute inset-0 bg-blue-500/20 rounded-2xl pointer-events-none border-2 border-blue-500" />}
-                                        </button>
-                                        );
-                                    })}
+                                    <EmojiTiles
+                                        retainedEmojis={retainedEmojis}
+                                        visibleCount={visibleEmojis.length}
+                                        emojiSelectionMode={emojiSelectionMode}
+                                        selectedEmojis={selectedEmojis}
+                                        emojiRevision={emojiRevision}
+                                        emojiTileClass={emojiTileClass}
+                                        emojiLabelClass={emojiLabelClass}
+                                        handlers={showPanel === 'emojis'
+                                            ? { handleItemClick, handleTouchStart, handleTouchMove, handleTouchEnd }
+                                            : undefined}
+                                    />
                                 </div>
                                 {emojiPageCount > 1 && (
                                     <div className={`py-3 flex items-center justify-center gap-3 text-[10px] ${emojiLabelClass}`}>
@@ -1052,7 +1030,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                         </div>
                     )}
                     {/* Actions Panel: eight entries per page, with a stable two-row height */}
-                    {showPanel === 'actions' && !actionsContent && (
+                    {showBuiltInActions && (
                         <div
                             className="overflow-y-auto no-scrollbar"
                             onTouchStart={handleActionsSwipeStart}
@@ -1102,7 +1080,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                                 )}
                                 <div className="flex flex-wrap gap-2 px-1 max-h-48 overflow-y-auto no-scrollbar pb-1">
                                     {(bubbleSearch.trim() ? [] : Object.values(PRESET_THEMES)).map(t => (
-                                        <button key={t.id} data-active={activeThemeId === t.id ? 'true' : undefined} onClick={() => onUpdateTheme(t.id)} className={`sully-chat-bubble-chip flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-bold border transition-all ${activeThemeId === t.id ? 'bg-primary text-white border-primary shadow-md' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                        <button key={t.id} data-active={activeThemeId === t.id ? 'true' : undefined} onClick={() => onUpdateTheme(t.id)} className={`sully-chat-bubble-chip flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-bold border transition-all ${activeThemeId === t.id ? 'bg-primary-fill text-on-primary border-primary-fill shadow-md' : 'bg-white border-slate-200 text-slate-600'}`}>
                                             <span className="flex -space-x-1">
                                                 <span className="sully-chat-swatch-dot w-3 h-3 rounded-full border border-white/80 shadow-sm" style={{ background: t.user?.backgroundColor || '#6366f1' }} />
                                                 <span className="sully-chat-swatch-dot w-3 h-3 rounded-full border border-white/80 shadow-sm" style={{ background: t.ai?.backgroundColor || '#ffffff' }} />
@@ -1186,5 +1164,62 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         </>
     );
 };
+
+// 保留图片节点和 Blob URL。收起时不传交互回调，输入框每次更新都可以复用整组缩略图。
+// 重新展开时接上当前会话的回调。删图、换图和主动刷新始终会传到这里。
+const EmojiTiles = React.memo(function EmojiTiles({
+    retainedEmojis, visibleCount, emojiSelectionMode, selectedEmojis, emojiRevision, emojiTileClass, emojiLabelClass, handlers,
+}: {
+    retainedEmojis: Emoji[];
+    visibleCount: number;
+    emojiSelectionMode: boolean;
+    selectedEmojis: Emoji[];
+    emojiRevision: number;
+    emojiTileClass: string;
+    emojiLabelClass: string;
+    handlers?: {
+        handleItemClick: (ev: React.MouseEvent, item: Emoji, type: 'emoji') => void;
+        handleTouchStart: (item: Emoji, type: 'emoji', ev: React.TouchEvent | React.MouseEvent) => void;
+        handleTouchMove: (ev: React.TouchEvent | React.MouseEvent) => void;
+        handleTouchEnd: () => void;
+    };
+}) {
+    const selectedEmojiNames = new Set(emojiSelectionMode ? selectedEmojis.map(e => e.name) : []);
+    // useEmojiThumbnailCache 将当前页放在前面，后面才是隐藏的旧图。
+    return retainedEmojis.map((e, index) => {
+        const isSelected = selectedEmojiNames.has(e.name);
+        const hidden = index >= visibleCount;
+        return (
+            <button
+                // name 是表情库主键；不同表情可共用 URL / 去重后的 Blob 令牌。
+                // 用图片地址当记录 key 会冲突，切分组/翻页时残留、复制旧格子。
+                key={e.name}
+                hidden={hidden}
+                aria-hidden={hidden || undefined}
+                style={hidden ? {display: 'none'} : undefined}
+                onClick={(ev) => handlers?.handleItemClick(ev, e, 'emoji')}
+                aria-pressed={emojiSelectionMode ? isSelected : undefined}
+                // Long press handlers for Emojis
+                onTouchStart={(ev) => handlers?.handleTouchStart(e, 'emoji', ev)}
+                onTouchMove={handlers?.handleTouchMove}
+                onTouchEnd={handlers?.handleTouchEnd}
+                onTouchCancel={handlers?.handleTouchEnd}
+                onMouseDown={(ev) => handlers?.handleTouchStart(e, 'emoji', ev)}
+                onMouseMove={handlers?.handleTouchMove}
+                onMouseUp={handlers?.handleTouchEnd}
+                onMouseLeave={handlers?.handleTouchEnd}
+                onContextMenu={(ev) => ev.preventDefault()}
+                className={`${emojiTileClass} ${isSelected ? '!border-blue-500' : ''}`}
+            >
+                <div className="aspect-square w-full">
+                    {/* 换图仍重建 img，避免新图解码前残留旧位图；分页和懒加载照旧。 */}
+                    <EmojiImage key={emojiRevision + e.url} value={e.url} alt={e.name} loading="lazy" decoding="async" className="sully-emoji-thumb w-full h-full object-contain pointer-events-none" />
+                </div>
+                <span className={`text-[9px] truncate w-full text-center mt-0.5 leading-tight pointer-events-none ${emojiLabelClass}`}>{e.name}</span>
+                {isSelected && <div className="absolute inset-0 bg-blue-500/20 rounded-2xl pointer-events-none border-2 border-blue-500" />}
+            </button>
+        );
+    });
+});
 
 export default React.memo(ChatInputArea);

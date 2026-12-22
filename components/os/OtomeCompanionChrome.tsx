@@ -41,7 +41,8 @@ const OtomeCompanionChrome: React.FC<OtomeCompanionChromeProps> = ({
   const bottomActions = [
     { key: 'home' as const, label: '主页', Icon: Icons.Room, active: true },
     { key: AppID.Chat, label: '对话', Icon: Icons.Chat },
-    { key: AppID.SpecialMoments, label: '时光', Icon: Icons.SpecialMoments },  ];
+    { key: AppID.SpecialMoments, label: '时光', Icon: Icons.SpecialMoments },
+  ];
 
   return (
     <div className="companion-otome-chrome pointer-events-none absolute inset-0 z-30" data-testid="companion-otome-chrome">

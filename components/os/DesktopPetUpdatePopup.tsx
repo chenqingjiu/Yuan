@@ -1,13 +1,14 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
+import { useUpdateDialog } from './useUpdateDialog';
 import { ArrowRight, AirplaneTilt, Heart, PawPrint, TShirt, X } from '@phosphor-icons/react';
 import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
 import { trackEvent } from '../../utils/analytics';
+import { PET_UPDATE_KEY } from '../../utils/novemberNotices';
 import hello from '../../assets/pet-release/hello.webp';
 import outfit from '../../assets/pet-release/outfit.webp';
 import trip from '../../assets/pet-release/trip.webp';
 import './DesktopPetUpdatePopup.css';
 
-export const PET_UPDATE_KEY = 'sullyos_update_20261216_desktop_pet_seen';
 const version = { 版本: 'changelog-2026-12-16-desktop-pet' };
 
 // These poses come from the built-in Sully project. Opening the notice
@@ -31,17 +32,9 @@ export function DesktopPetUpdatePopup({ onDone, onVisit, preview = false }: {
 }) {
     const [index, setIndex] = useState(0);
     const scene = scenes[index];
-    const dialog = useRef<HTMLDialogElement>(null);
+    const dialog = useUpdateDialog(onDone, () => { if (!preview) trackEvent('弹出版本更新提醒', version); });
     const title = useId();
-    const shown = useRef(false);
     const finished = useRef(false);
-    useEffect(() => {
-        const node = dialog.current;
-        node?.showModal();
-        if (!preview && !shown.current) trackEvent('弹出版本更新提醒', version);
-        shown.current = true;
-        return () => node?.close();
-    }, [preview]);
     const finish = (visit: boolean) => {
         if (finished.current) return;
         finished.current = true;
@@ -61,7 +54,7 @@ export function DesktopPetUpdatePopup({ onDone, onVisit, preview = false }: {
                 <div className="pet-release-version"><PawPrint weight="fill" size={17} /> v3.20</div>
                 <button type="button" className="pet-release-close" aria-label="关闭随行桌宠介绍" onClick={() => finish(false)}><X size={19} weight="bold" /></button>
                 <div className="pet-release-portrait" key={scene.id}>
-                    <img src={scene.image} alt={scene.alt} width="768" height="810" draggable={false} />
+                    <img src={scene.image} alt={scene.alt} width="768" height="810" decoding="async" draggable={false} />
                     <span>{scene.line}</span>
                 </div>
                 <svg aria-hidden="true" className="pet-release-wave" viewBox="0 0 400 40" preserveAspectRatio="none">

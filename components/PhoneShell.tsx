@@ -111,7 +111,8 @@ const APP_BY_ID: Partial<Record<AppID, PreloadableLazy>> = {
 // AppIcon 的 pointerdown 只预取用户正在点的 App；失败时由 preloadableLazy 清缓存，点击可正常重试。
 setAppPayloadWarmer((id: AppID) => APP_BY_ID[id]?.preload());
 
-import { UpdateNotificationController, shouldShowUpdateNotification, markUpdateNotificationsSeen } from './UpdateNotificationEvent';
+import { UpdateNotificationController } from './UpdateNotificationEvent';
+import { shouldShowUpdateNotification, markUpdateNotificationsSeen } from '../utils/updateNoticeQueue';
 import CanaryChangelog, { CANARY_CHANGELOG_ON_BOOT } from './CanaryChangelog';
 import { BackupReminderController } from './BackupReminderEvent';
 import { shouldShowBackupReminder, markBackupReminderShown, daysSinceLastBackup } from '../utils/backupReminder';

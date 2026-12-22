@@ -1,10 +1,9 @@
 
 import React, { useRef, useState } from 'react';
-import Modal from '../os/Modal';
+import Modal, { MODAL_DANGER_BUTTON_CLASS, MODAL_PRIMARY_BUTTON_CLASS, MODAL_SECONDARY_BUTTON_CLASS } from '../os/Modal';
 import TokenImg from '../os/TokenImg';
 import EmojiImage from './EmojiImage';
-import { CharacterProfile, Message, EmojiCategory, DailySchedule, ScheduleSlot, ApiPreset, APIConfig, LetterToneId } from '../../types';
-import { LETTER_TONES } from '../../utils/letter/tonePresets';
+import { CharacterProfile, Message, EmojiCategory, DailySchedule, ScheduleSlot, ApiPreset, APIConfig } from '../../types';
 import ScheduleCard from '../schedule/ScheduleCard';
 import EmotionSettingsPanel from './EmotionSettingsPanel';
 import ChatInputSettings from './ChatInputSettings';
@@ -130,7 +129,6 @@ interface ChatModalsProps {
     setHtmlModeCustomPrompt?: (v: string) => void;
     // Voice TTS
     chatVoiceEnabled?: boolean;
-    onToggleChatVoice?: () => void;
     chatVoiceAutoPlay?: boolean;
     onToggleChatVoiceAutoPlay?: () => void;
     chatVoiceLang?: string;
@@ -174,15 +172,8 @@ interface ChatModalsProps {
     // Emotion (embedded under schedule modal, synced on/off with scheduleStyle)
     apiPresets?: ApiPreset[];
     onAddApiPreset?: (name: string, config: APIConfig) => void;
-    onSaveEmotion?: (config: NonNullable<CharacterProfile['emotionConfig']>) => void;
+    onSaveEmotion?: (config: { enabled: boolean }) => void;
     onClearBuffs?: () => void;
-    // 来信（重要日子角色主动写信）
-    letterEnabled?: boolean;
-    onToggleLetter?: () => void;
-    letterTone?: 'auto' | LetterToneId;
-    onSetLetterTone?: (tone: 'auto' | LetterToneId) => void;
-    onComposeLetter?: () => void;
-    letterComposing?: boolean;
 }
 
 interface TranslationLanguagePickerProps {
@@ -209,7 +200,7 @@ const TranslationLanguagePicker: React.FC<TranslationLanguagePickerProps> = ({
     onSelect,
 }) => {
     const [customLang, setCustomLang] = useState('');
-    const selectedClass = tone === 'source' ? 'bg-slate-700 text-white' : 'bg-primary text-white';
+    const selectedClass = tone === 'source' ? 'bg-slate-700 text-white' : 'bg-primary-fill text-on-primary';
     const customSelected = !!value && !isTranslationLangPreset(value);
     const normalizedCustomLang = normalizeTranslationLangLabel(customLang);
 
@@ -296,7 +287,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
     translationEnabled, onToggleTranslation, translationExpanded, onSetTranslationMode, translationStyle = 'bubble', subtitleSettings = DEFAULT_SUBTITLE_SETTINGS, onSetSubtitleSettings, translateSourceLang, translateTargetLang, onSetTranslateSourceLang, onSetTranslateLang,
     appearanceFonts, appearanceFontId, xhsEnabled, onToggleXhs,
     htmlModeEnabled, onToggleHtmlMode, htmlModeCustomPrompt, setHtmlModeCustomPrompt,
-    chatVoiceEnabled, onToggleChatVoice, chatVoiceAutoPlay, onToggleChatVoiceAutoPlay, chatVoiceLang, onSetChatVoiceLang,
+    chatVoiceEnabled, chatVoiceAutoPlay, onToggleChatVoiceAutoPlay, chatVoiceLang, onSetChatVoiceLang,
     onGenerateVoice, voiceAvailable, onDownloadVoice, voiceDownloadable, voiceCollectable, onToggleVoiceFavorite, voiceFavorited,
     scheduleData, isScheduleGenerating, onScheduleEdit, onScheduleDelete, onScheduleReroll, onScheduleCoverChange,
     onScheduleStyleChange, onPlayTheater,
@@ -304,7 +295,6 @@ const ChatModals: React.FC<ChatModalsProps> = ({
     isMemoryPalaceEnabled, isVectorizing, vectorizePendingCount, vectorizeProgress,
     retainRecentForVectorize, setRetainRecentForVectorize, vectorizeResult, onForceVectorize,
     apiPresets, onAddApiPreset, onSaveEmotion, onClearBuffs,
-    letterEnabled, onToggleLetter, letterTone, onSetLetterTone, onComposeLetter, letterComposing,
 }) => {
     const [visibilitySelection, setVisibilitySelection] = useState<Set<string>>(new Set());
     const [subtitleSettingsOpen, setSubtitleSettingsOpen] = useState(false);
@@ -390,7 +380,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
         <>
             <Modal 
                 isOpen={modalType === 'transfer'} className="sully-chat-transfer-compose" title="转账" onClose={() => setModalType('none')}
-                footer={<><button onClick={() => setModalType('none')} className="flex-1 py-3 bg-slate-100 text-slate-700 rounded-2xl">取消</button><button onClick={onTransfer} className="flex-1 py-3 bg-primary text-white font-bold rounded-2xl">转账</button></>}
+                footer={<button onClick={onTransfer} className={MODAL_PRIMARY_BUTTON_CLASS}>转账</button>}
             >
                 <TransferAmountInput value={transferAmt} onChange={setTransferAmt} autoFocus />
                 <input type="text" value={transferNote} onChange={e => setTransferNote(e.target.value)} maxLength={30} placeholder="添加转账留言（选填）" className="w-full bg-slate-100 text-slate-800 placeholder:text-slate-400 rounded-2xl px-5 py-3 text-sm mt-3" />
@@ -399,7 +389,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
             {/* New Category Modal */}
             <Modal 
                 isOpen={modalType === 'add-category'} title="新建表情分类" onClose={() => setModalType('none')}
-                footer={<button onClick={onAddCategory} className="w-full py-3 bg-primary text-white font-bold rounded-2xl">创建</button>}
+                footer={<button onClick={onAddCategory} className={MODAL_PRIMARY_BUTTON_CLASS}>创建</button>}
             >
                 <input 
                     value={newCategoryName} 
@@ -412,7 +402,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
 
             <Modal 
                 isOpen={modalType === 'chat-settings'} title="聊天设置" onClose={() => setModalType('none')}
-                footer={<button onClick={onSaveSettings} className="w-full py-3 bg-primary text-white font-bold rounded-2xl">保存设置</button>}
+                footer={<button onClick={onSaveSettings} className={MODAL_PRIMARY_BUTTON_CLASS}>保存设置</button>}
             >
                 {subtitleSettingsOpen && <SubtitleSettingsDialog key={activeCharacter.id} value={subtitleSettings} appearanceFonts={appearanceFonts} appearanceFontId={appearanceFontId} onChange={settings => onSetSubtitleSettings?.(settings)} onClose={() => setSubtitleSettingsOpen(false)} />}
                 <div className="space-y-3">
@@ -433,7 +423,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                                 <div className="min-w-0 flex-1">
                                     <div className="text-xs font-bold text-slate-700">智能语境</div>
                                     <p className="mt-1 text-[10px] leading-relaxed text-slate-500">
-                                        更准确地承接上下文、跟随交流节奏，并持续关注正在展开的事情。对所有私聊生效，本地完成，不增加 API 调用。
+                                        更准确地承接上下文、跟随交流节奏，并持续关注正在展开的事情。对所有私聊生效；配了决策模型时由它辅助判断，可在决策模型里关闭。
                                     </p>
                                     <p className={`mt-1.5 text-[10px] font-bold ${contextSuiteAllEnabled ? 'text-primary' : 'text-slate-500'}`}>
                                         {contextSuiteAllEnabled
@@ -481,7 +471,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                                                 <button
                                                     type="button"
                                                     onClick={onRestoreAdaptiveContext}
-                                                    className="px-3 py-1.5 rounded-xl bg-primary text-[11px] font-bold text-white"
+                                                    className="px-3 py-1.5 rounded-xl bg-primary-fill text-[11px] font-bold text-on-primary"
                                                 >
                                                     一键还原
                                                 </button>
@@ -561,55 +551,6 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                             </div>
                         )}
                     </ChatSettingsSection>
-                    <ChatSettingsSection title="来信" summary="让 ta 在重要日子给你写一封信">
-                        <div className="pt-2 border-t border-slate-100">
-                            <SettingSwitchRow label="重要日子来信" checked={letterEnabled} onToggle={onToggleLetter} />
-                            <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">
-                                七夕、除夕、你的生日……到了这些日子，ta 会给你写一封信，信封会落在聊天里。
-                            </p>
-                            {letterEnabled && (
-                                <>
-                                    <div className="pt-3 mt-3 border-t border-slate-100">
-                                        <label className="text-xs font-bold text-slate-400 uppercase">调性</label>
-                                        <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">决定这封信的语气，也决定信纸的配色。</p>
-                                        <div className="flex flex-wrap gap-1.5 mt-2">
-                                            <button
-                                                type="button"
-                                                onClick={() => onSetLetterTone?.('auto')}
-                                                className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all ${(!letterTone || letterTone === 'auto') ? 'bg-slate-700 text-white' : 'bg-slate-100 text-slate-500'}`}
-                                            >
-                                                跟随节日
-                                            </button>
-                                            {LETTER_TONES.map(t => (
-                                                <button
-                                                    type="button"
-                                                    key={t.id}
-                                                    title={t.hint}
-                                                    onClick={() => onSetLetterTone?.(t.id)}
-                                                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all ${letterTone === t.id ? 'bg-slate-700 text-white' : 'bg-slate-100 text-slate-500'}`}
-                                                >
-                                                    {t.name}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
-                                    <div className="pt-3 mt-3 border-t border-slate-100">
-                                        <button
-                                            type="button"
-                                            onClick={onComposeLetter}
-                                            disabled={letterComposing}
-                                            className="w-full py-2.5 bg-amber-50 text-xs text-amber-700 font-bold rounded-xl border border-amber-200 active:scale-95 transition-transform flex items-center justify-center gap-2 disabled:opacity-70"
-                                        >
-                                            {letterComposing ? '✍️ ta 正在写…' : '✉️ 让 ta 现在写一封'}
-                                        </button>
-                                        <p className="text-[10px] text-slate-400 mt-2 text-center leading-relaxed">
-                                            用副 API 生成，写完信封会弹在聊天里（用来先看看效果）。
-                                        </p>
-                                    </div>
-                                </>
-                            )}
-                        </div>
-                    </ChatSettingsSection>
                     <ChatSettingsSection title="翻译与语音" summary="消息语言、语音与自动播放">
                         {/* Translation Settings */}
                         <div className="pt-2 border-t border-slate-100">
@@ -648,10 +589,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
 
                         {/* Voice TTS */}
                         <div className="pt-2 border-t border-slate-100">
-                            <SettingSwitchRow label="语音消息" checked={chatVoiceEnabled} onToggle={onToggleChatVoice} />
-                            <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">
-                                开启后，AI 回复里会出现语音条（需配置 MiniMax 和角色语音）。
-                            </p>
+                            <p className="text-[10px] text-slate-400">角色主动发语音可在「神经链接 → 角色语音音色」中开关。</p>
                             {chatVoiceEnabled && (
                                 <div className="mt-3 pt-3 border-t border-slate-100">
                                     <SettingSwitchRow label="收到就自动播放" checked={chatVoiceAutoPlay} onToggle={onToggleChatVoiceAutoPlay} small />
@@ -666,7 +604,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                                     <div className="flex flex-wrap gap-1.5">
                                         {VOICE_LANGUAGE_OPTIONS.map(opt => (
                                             <button key={opt.value} onClick={() => onSetChatVoiceLang?.(opt.value)}
-                                                className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all ${chatVoiceLang === opt.value ? 'bg-primary text-white' : 'bg-slate-100 text-slate-500'}`}>
+                                                className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all ${chatVoiceLang === opt.value ? 'bg-primary-fill text-on-primary' : 'bg-slate-100 text-slate-500'}`}>
                                                 {opt.label}
                                             </button>
                                         ))}
@@ -725,10 +663,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                         {vectorizeProgress || '正在处理...'}
                     </div>
                 ) : (
-                    <div className="w-full flex gap-2">
-                        <button type="button" onClick={() => setModalType('chat-settings')} className="flex-1 py-3 rounded-2xl bg-slate-100 text-slate-600 font-bold">取消</button>
-                        <button type="button" onClick={onForceVectorize} className="flex-1 py-3 rounded-2xl bg-primary text-white font-bold">确认开始</button>
-                    </div>
+                    <button type="button" onClick={onForceVectorize} className={MODAL_PRIMARY_BUTTON_CLASS}>确认开始</button>
                 )}
             >
                 <div className="space-y-3 text-sm text-slate-600 leading-relaxed">
@@ -749,7 +684,6 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                 isOpen={modalType === 'memory-vectorize-result'}
                 title="记忆处理完成"
                 onClose={() => { setModalType('none'); }}
-                footer={<button type="button" onClick={() => setModalType('none')} className="w-full py-3 rounded-2xl bg-primary text-white font-bold">知道了</button>}
             >
                 <div className="space-y-3">
                     <div className="rounded-2xl bg-emerald-50 border border-emerald-100 p-4 text-center">
@@ -775,10 +709,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
 
             {/* Archive Settings Modal */}
             <Modal isOpen={modalType === 'archive-legacy-warning'} title="旧版记忆归档" onClose={() => setModalType('none')} footer={
-                <div className="flex w-full flex-col gap-2">
-                    <button type="button" onClick={() => setModalType('none')} className="w-full py-3 bg-primary text-white font-bold rounded-2xl">确定</button>
-                    <button type="button" onClick={() => setModalType('archive-settings')} className="w-full px-3 py-3 bg-slate-100 text-slate-600 font-bold rounded-2xl">我有必须使用的原因</button>
-                </div>
+                <button type="button" onClick={() => setModalType('archive-settings')} className={MODAL_SECONDARY_BUTTON_CLASS}>我有必须使用的原因</button>
             }>
                 <p className="text-sm leading-relaxed text-slate-600">您已启用记忆宫殿，该功能为旧版记忆系统，无需使用。</p>
             </Modal>
@@ -786,7 +717,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
             <Modal isOpen={modalType === 'archive-settings'} title="记忆归档设置" onClose={() => { if (!isSummarizing) setModalType('none'); }} footer={
                 isSummarizing ?
                 <div className="w-full py-3 bg-slate-100 text-primary font-bold rounded-2xl text-center flex items-center justify-center gap-2"><div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>{archiveProgress || '归档中...'}</div> :
-                <button onClick={onArchive} disabled={isSummarizing} className="w-full py-3 bg-primary text-white font-bold rounded-2xl">开始归档</button>
+                <button onClick={onArchive} disabled={isSummarizing} className={MODAL_PRIMARY_BUTTON_CLASS}>开始归档</button>
             }>
                 <div className="space-y-4">
                     {(() => {
@@ -851,7 +782,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
             </Modal>
 
             {/* Prompt Editor Modal */}
-            <Modal isOpen={modalType === 'prompt-editor'} title="编辑提示词" onClose={() => setModalType('archive-settings')} footer={<button onClick={onSavePrompt} className="w-full py-3 bg-primary text-white font-bold rounded-2xl">保存预设</button>}>
+            <Modal isOpen={modalType === 'prompt-editor'} title="编辑提示词" onClose={() => setModalType('archive-settings')} footer={<button onClick={onSavePrompt} className={MODAL_PRIMARY_BUTTON_CLASS}>保存预设</button>}>
                 <div className="space-y-3">
                     <input 
                         value={editingPrompt?.name || ''} 
@@ -876,7 +807,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
             {/* History Manager Modal */}
             <Modal
                 isOpen={modalType === 'history-manager'} title="AI 原文读取范围" onClose={() => { setModalType('none'); setHistoryPage(0); setHistorySearch(''); }}
-                footer={<><button onClick={() => onSetHistoryStart(undefined)} className="flex-1 py-3 bg-slate-100 text-slate-600 font-bold rounded-2xl">清除用户断点</button><button onClick={() => { setModalType('none'); setHistoryPage(0); setHistorySearch(''); }} className="flex-1 py-3 bg-primary text-white font-bold rounded-2xl">完成</button></>}
+                footer={<button onClick={() => onSetHistoryStart(undefined)} className={MODAL_SECONDARY_BUTTON_CLASS}>清除用户断点</button>}
             >
                 <div className="space-y-2 max-h-[50vh] overflow-y-auto no-scrollbar p-1">
                     <p className="text-xs text-slate-400 text-center mb-2"><b>短按</b>记录 = 设置用户断点（只能缩小范围） · <b>长按</b>普通消息 = 跳转查看原文。秘密小纸条在此查看，每张占一条上下文。</p>
@@ -1056,7 +987,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
             
              <Modal
                 isOpen={modalType === 'delete-emoji'} title="删除表情包" onClose={() => setModalType('none')}
-                footer={<><button onClick={() => setModalType('none')} className="flex-1 py-3 bg-slate-100 text-slate-700 rounded-2xl">取消</button><button onClick={onDeleteEmoji} className="flex-1 py-3 bg-red-500 text-white font-bold rounded-2xl">删除</button></>}
+                footer={<button onClick={onDeleteEmoji} className={MODAL_DANGER_BUTTON_CLASS}>删除</button>}
             >
                 <div className="flex flex-col items-center gap-4 py-2">
                     {Array.isArray(selectedEmoji) ? (
@@ -1109,7 +1040,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
             {/* Rename Emoji Modal */}
             <Modal
                 isOpen={modalType === 'rename-emoji'} title="修改表情包名称" onClose={() => setModalType('none')}
-                footer={<><button onClick={() => setModalType('none')} className="flex-1 py-3 bg-slate-100 text-slate-700 rounded-2xl">取消</button><button onClick={onRenameEmoji} className="flex-1 py-3 bg-primary text-white font-bold rounded-2xl">保存</button></>}
+                footer={<button onClick={onRenameEmoji} className={MODAL_PRIMARY_BUTTON_CLASS}>保存</button>}
             >
                 <input
                     value={newEmojiName}
@@ -1123,7 +1054,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
             {/* Delete Category Modal */}
             <Modal
                 isOpen={modalType === 'delete-category'} title="删除分类" onClose={() => setModalType('none')}
-                footer={<><button onClick={() => setModalType('none')} className="flex-1 py-3 bg-slate-100 text-slate-700 rounded-2xl">取消</button><button onClick={onDeleteCategory} className="flex-1 py-3 bg-red-500 text-white font-bold rounded-2xl">删除</button></>}
+                footer={<button onClick={onDeleteCategory} className={MODAL_DANGER_BUTTON_CLASS}>删除</button>}
             >
                 <div className="py-4 text-center">
                     <p className="text-sm text-slate-600">确定要删除分类 <br/><span className="font-bold">"{selectedCategory?.name}"</span> 吗？</p>
@@ -1132,7 +1063,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
             </Modal>
 
             <Modal isOpen={modalType === 'rename-category'} title="重命名分类" onClose={() => setModalType('none')}
-                footer={<button onClick={onRenameCategory} className="w-full py-3 bg-primary text-white rounded-2xl">保存</button>}>
+                footer={<button onClick={onRenameCategory} className={MODAL_PRIMARY_BUTTON_CLASS}>保存</button>}>
                 <input value={newCategoryName} onChange={e => setNewCategoryName(e.target.value)} placeholder="输入分类名称" autoFocus className="w-full p-3 bg-slate-50 text-slate-800 placeholder:text-slate-400 rounded-xl" />
             </Modal>
             {/* Category Options Modal (shown on long-press) */}
@@ -1161,7 +1092,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
             {/* Category Visibility Modal */}
             <Modal
                 isOpen={modalType === 'category-visibility'} title={`"${selectedCategory?.name}" 可见角色`} onClose={() => setModalType('none')}
-                footer={<button onClick={handleSaveVisibility} className="w-full py-3 bg-primary text-white font-bold rounded-2xl">保存设置</button>}
+                footer={<button onClick={handleSaveVisibility} className={MODAL_PRIMARY_BUTTON_CLASS}>保存设置</button>}
             >
                 <div className="space-y-3">
                     <p className="text-xs text-slate-400 leading-relaxed">
@@ -1174,8 +1105,8 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                                 onClick={() => toggleVisibilityChar(c.id)}
                                 className={`flex items-center gap-3 p-3 rounded-2xl border cursor-pointer transition-all ${visibilitySelection.has(c.id) ? 'bg-primary/5 border-primary/30' : 'bg-white border-slate-100 hover:bg-slate-50'}`}
                             >
-                                <div className={`w-5 h-5 rounded-full border flex items-center justify-center transition-colors shrink-0 ${visibilitySelection.has(c.id) ? 'bg-primary border-primary' : 'bg-slate-100 border-slate-300'}`}>
-                                    {visibilitySelection.has(c.id) && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
+                                <div className={`w-5 h-5 rounded-full border flex items-center justify-center transition-colors shrink-0 ${visibilitySelection.has(c.id) ? 'bg-primary-fill border-primary-fill' : 'bg-slate-100 border-slate-300'}`}>
+                                    {visibilitySelection.has(c.id) && <svg className="w-3 h-3 text-on-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
                                 </div>
                                 <TokenImg value={c.avatar} className="w-9 h-9 rounded-xl object-cover" />
                                 <div className="flex-1 min-w-0">
@@ -1195,7 +1126,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
 
             <Modal
                 isOpen={modalType === 'edit-message'} title="编辑内容" onClose={() => setModalType('none')}
-                footer={<><button onClick={() => setModalType('none')} className="flex-1 py-3 bg-slate-100 text-slate-700 rounded-2xl">取消</button><button onClick={onConfirmEditMessage} className="flex-1 py-3 bg-primary text-white font-bold rounded-2xl">保存</button></>}
+                footer={<button onClick={onConfirmEditMessage} className={MODAL_PRIMARY_BUTTON_CLASS}>保存</button>}
             >
                 <textarea
                     value={editContent}
@@ -1221,13 +1152,11 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                                             : '已关闭：不调副 API，不生成日程，不注入情绪 buff。'}
                                     </p>
                                 </div>
-                                <button
-                                    onClick={onToggleScheduleFeature}
+                                <Switch
+                                    checked={!!isScheduleFeatureEnabled}
+                                    onChange={onToggleScheduleFeature}
                                     aria-label="切换日程与情绪总开关"
-                                    className={`w-10 h-6 rounded-full p-1 transition-colors flex items-center flex-shrink-0 ${isScheduleFeatureEnabled ? 'bg-primary' : 'bg-slate-300'}`}
-                                >
-                                    <div className={`w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${isScheduleFeatureEnabled ? 'translate-x-4' : ''}`}></div>
-                                </button>
+                                />
                             </div>
                         </div>
                     )}

@@ -32,7 +32,8 @@ const CatCompanionChrome: React.FC<CatCompanionChromeProps> = ({
 }) => {
   const appearance = shortcut('rail', AppID.Appearance, '外观', <Icons.Appearance />);
   const quickActions = [
-    { id: 'wardrobe' as const, label: '衣橱', Icon: TShirt, action: openWardrobe },    { id: AppID.Call, label: '通话', Icon: Icons.Call },
+    { id: 'wardrobe' as const, label: '衣橱', Icon: TShirt, action: openWardrobe },
+    { id: AppID.Call, label: '通话', Icon: Icons.Call },
   ];
   const dockActions = [
     { key: 'home' as const, label: '归巢', Icon: Icons.Room },

@@ -10,8 +10,7 @@ import { handleLocalBack } from './localBackHandlers';
 import { trackEvent } from './analytics';
 
 const stub = vi.hoisted(() => ({
-    platform: 'web', customApps: true,
-    getCustomApps: vi.fn(async () => []),
+    platform: 'web', packageOn: true,
     icon: vi.fn((value?: string) => value),
     preload: vi.fn(),
 }));
@@ -21,8 +20,7 @@ vi.mock('../context/OSContext', async () => {
     return { context, useOS: () => react.useContext(context), isPaperWallpaper: (wp: string) => wp === 'paper' };
 });
 vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform: () => stub.platform, isNativePlatform: () => stub.platform !== 'web' } }));
-vi.mock('./db', () => ({ DB: { getCustomApps: stub.getCustomApps } }));
-vi.mock('./iosPackage', () => ({ packageHas: () => stub.customApps, IS_IOS_PACKAGE: false }));
+vi.mock('./iosPackage', () => ({ packageHas: () => stub.packageOn, IS_IOS_PACKAGE: false }));
 vi.mock('./blobRef', () => ({ useBlobRefUrl: stub.icon }));
 vi.mock('./devDebug', () => ({ isDevDebugAvailable: () => false, subscribeDevDebugAvailability: () => {} }));
 vi.mock('./analytics', () => ({ trackEvent: vi.fn() }));
@@ -67,7 +65,7 @@ beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     stub.platform = 'web';
-    stub.customApps = true;
+    stub.packageOn = true;
     host = document.createElement('div');
     root = createRoot(host);
 });
@@ -80,16 +78,15 @@ afterEach(() => {
     vi.clearAllMocks();
 });
 
-it('静态预览和独立皮肤都跳过安装列表，切回网格后正常订阅', async () => {
+it('静态预览和独立皮肤都跳过安装列表，切回网格后正常显示', async () => {
     await render({}, true);
     fire(button(AppID.SpaceManager), 'pointerdown');
     expect(stub.preload).not.toHaveBeenCalled();
     await render({ theme: { skin: 'mobilegame' } });
     expect(host.textContent).toContain('手游桌面');
     expect(host.querySelector('.launcher-grid')).toBeNull();
-    expect(stub.getCustomApps).not.toHaveBeenCalled();
     await render();
-    expect(stub.getCustomApps).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('.launcher-grid')).toBeTruthy();
     expect(button(AppID.SpaceManager)).toBeTruthy();
 });
 
@@ -227,7 +224,6 @@ it.each(['mobilegame','tamagotchi'])('%s 翻到第二页才挂载组件，整理
     swipe(host.querySelector('.special-home-front')!,50,220);
     expect(host.querySelectorAll('[data-launcher-kind="widget"]')).toHaveLength(4);
     expect(host.querySelector('[data-launcher-item="widget:photo#normal"],[data-launcher-kind="app"]')).toBeNull();
-    expect(stub.getCustomApps).not.toHaveBeenCalled();
     expect(updateTheme).not.toHaveBeenCalled();
     fire(host.querySelectorAll('.special-board-tools button')[1],'click');
     expect(host.querySelector('.launcher-editing')).toBeTruthy();

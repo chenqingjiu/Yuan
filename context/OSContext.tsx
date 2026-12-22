@@ -1810,8 +1810,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                  if (loadedTheme.customFont && loadedTheme.customFont.startsWith('data:')) {
                      loadedTheme.customFont = undefined;
                  }
+                 const needsWidgetMigration = stripInlineThemeWidgetImages(loadedTheme) !== loadedTheme;
+                 if (needsWidgetMigration) loadedTheme = await migrateThemeWidgetImages(loadedTheme);
                  const companionRepair = stripCompanionChatStyleResidue(loadedTheme);
-                 if (companionRepair.repaired) {
+                 if (companionRepair.repaired || needsWidgetMigration) {
                      loadedTheme = companionRepair.theme;
                      localStorage.setItem('os_theme', JSON.stringify(loadedTheme));
                  }

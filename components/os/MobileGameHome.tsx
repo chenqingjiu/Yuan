@@ -460,7 +460,7 @@ const MobileGameHome: React.FC = () => {
                         <span className="text-[12px]" style={{ color: PAL.pink }}>✦</span>
                     </div>
 
-                    {/* 角色：有彼方 chibi → 小贴纸；否则头像电影感融合（参考日常表）*/}
+                    {/* 角色：有彼方 chibi → 小贴纸；否则头像电影感融合*/}
                     {chibi?.img && (chibi.isFallback ? (
                         <div className="absolute right-0 top-0 bottom-0 w-[54%] pointer-events-none"
                             style={{

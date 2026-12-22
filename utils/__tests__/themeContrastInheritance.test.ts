@@ -305,7 +305,7 @@ describe('theme contrast & style inheritance boundaries', () => {
       );
     });
 
-    const confirmCard = host.querySelector('.bg-white.rounded-2xl');
+    const confirmCard = host.querySelector('.bg-white.rounded-3xl');
     expect(confirmCard?.className).toContain('text-slate-800');
   });
 

@@ -24,20 +24,8 @@ export function screenSummary(app:AppID,state:PetState,chars:CharacterProfile[],
     const label=appLabel(app);
     // Only app-authored semantic labels can leave this view. Never traverse form or chat text.
     const scene=document.querySelector<HTMLElement>('[data-pet-scene]')?.dataset.petScene;
-    let excerpt='';
-    if(app===AppID.FriendFeed){
-        const text=document.querySelector<HTMLElement>('.friend-feed [data-pet-public-excerpt]');
-        if(text){
-            const box=text.getBoundingClientRect();
-            const y=Math.max(0,box.top)+4;
-            if(y<Math.min(innerHeight,box.bottom) && text.contains(document.elementFromPoint(box.left+box.width/2,y))){
-                const paragraph=text.textContent?.split('\n')[0] || '';
-                if(!/密码|密钥|验证码|救援码|恢复码|口令|token|password|api.?key|secret/i.test(paragraph))excerpt=cleanSummary(paragraph).slice(0,90);
-            }
-        }
-    }
-    const detail=app===AppID.Settings?'调整系统设置':app===AppID.Chat?'私聊对象 '+activeName:
-        app===AppID.CheckPhone?(scene || '在挑选手机'):scene || '';
+    const excerpt='';
+    const detail=app===AppID.Settings?'调整系统设置':app===AppID.Chat?'私聊对象 '+activeName:scene || '';
     const song=music?.playing && music.current && chars.every(c=>canCharSeeUserListening(c,{songName:music.current!.name},music.listeningTogetherWith.includes(c.id)))?music.current.name:'';
     // 当前时间和互动间隔只允许私聊上下文按角色开关附加。
     return cleanSummary([label,detail,excerpt,song && '在听 '+song].filter(Boolean).join(' · ')).slice(0,400);

@@ -1,4 +1,5 @@
 import {renderCollaborationBeautySample} from '../../features/collaboration/CollaborationBeautySample';
+import {resolveChatInputCss} from '../../utils/chatInputCssCompatibility';
 import {avatarFrameLayer,readAvatarFrameSlots} from '../../utils/avatarFrameTarget';
 import JournalThemeArtwork from '../journal/JournalThemeArtwork';
 import {resolveJournalAppearanceCss,JOURNAL_APPEARANCE_SAFETY_CSS} from '../../utils/journalAppearance';
@@ -22,6 +23,7 @@ import {BEAUTY_PREVIEW_AVATAR} from '../../utils/beautyPreviewAssets';
 import type {CharacterBuff,CharacterProfile} from '../../types';
 import baseCss from './chatPreview.generated.css?inline';
 import noticeCompatCss from './ChatNoticeCompat.css?inline';
+import inputIconCss from './chatInputIcon.css?inline';
 import cardCss from './ChatCardSurface.css?inline';
 import contractCardCss from './ContractCardMessage.css?inline';
 import qixiCss from './QixiEventCard.css?inline';
@@ -78,11 +80,12 @@ export function renderChatDecorationSample(value:unknown,sceneId:string,thumbnai
    {(scene.id==='schedule'||scene.id==='all') && <ScheduleChangeNotice onDone={noop} detail={{eventId:'preview',charId:'whitebox-preview',date:'2026-09-26',schedule:{} as any,changes:[{startTime:'18:00',before:'整理房间',after:'一起散步'},{startTime:'20:00',before:'看书',after:'一起看电影'}]}}/>}
    {messages.map((message,index)=><div key={message.id} data-preview-message={message.id} style={{display:"contents"}}><MessageItem msg={message} isFirstInGroup={index===0||messages[index-1].role!==message.role} isLastInGroup={index===messages.length-1||messages[index+1].role!==message.role} activeTheme={p.bubbles||defaultBubble} charAvatar={BEAUTY_PREVIEW_AVATAR} userAvatar={BEAUTY_PREVIEW_AVATAR} charName="示例角色" onLongPress={noop} onReply={noop} selectionMode={false} isSelected={false} onToggleSelect={noop} avatarShape={l.chatAvatarShape} avatarSize={l.chatAvatarSize} avatarMode={l.chatAvatarMode} bubbleVariant={l.chatBubbleStyle} messageSpacing={l.chatMessageSpacing} showTimestamp={l.chatShowTimestamp} timestampPosition={l.chatTimestampPosition} avatarPlacement={l.chatAvatarPlacement} startsTimeSegment={timeSegmentStarts[index]} timestampNow={previewTimestampNow} toolTrace={l.chatHideToolTrace?undefined:formatAmsgToolTrace(message.metadata?.amsgToolTrace)||undefined} moduleAlign={l.chatModuleAlign} suppressEntranceAnimation thinkingChainOptions={p.psyche} previewExpanded={state.psyche?.[message.id]??scene.expanded} previewTransferOpen={state.transferOpen===String(message.id)} onResolveTransfer={noop} voiceData={scene.voicePlaying?{url:'data:audio/wav;base64,',originalText:'晚安，明天见。',spokenText:'晚安，明天见。'}:undefined} voiceLoading={scene.voiceLoading} isVoicePlaying={scene.voicePlaying} translationEnabled translationExpanded/></div>) }
   </div>
-  <ChatInputArea input="" setInput={noop} isTyping={false} selectionMode={false} showPanel={state.panel?"actions":"none"} previewActionsPage={state.actionsPage} setShowPanel={noop} onSend={noop} onDeleteSelected={noop} selectedCount={0} emojis={[]} onPanelAction={noop} onImageSelect={noop} isSummarizing={false} onReroll={noop} canReroll={false} inputStyle={l.chatInputStyle} sendButtonStyle={l.chatSendButtonStyle} chromeStyle={l.chatChromeStyle}/>
+  <ChatInputArea onToggleVoice={noop} input="" setInput={noop} isTyping={false} selectionMode={false} showPanel={state.panel?"actions":"none"} previewActionsPage={state.actionsPage} setShowPanel={noop} onSend={noop} onDeleteSelected={noop} selectedCount={0} emojis={[]} onPanelAction={noop} onImageSelect={noop} isSummarizing={false} onReroll={noop} canReroll={false} inputStyle={l.chatInputStyle} sendButtonStyle={l.chatSendButtonStyle} chromeStyle={l.chatChromeStyle}/>
  </main>);
  const background=p.background?.image?`url(${JSON.stringify(p.background.image)}) center/cover`:'#f4f2f5';
  return {markup,css:`${baseCss}\n${cardCss}\n${contractCardCss}\n${qixiCss}\n${sarCss}\n${noticeCompatCss}
- .beauty-preview-body{width:360px;height:600px;font:14px/1.6 system-ui;--app-font:system-ui;--safe-top:0px;--chrome-top:0px;--safe-bottom:0px;--primary-hue:265;--primary-sat:30%;--primary-lightness:60%;}
+ ${inputIconCss}
+ .beauty-preview-body{width:360px;height:600px;font:14px/1.6 system-ui;--app-font:system-ui;--safe-top:0px;--chrome-top:0px;--safe-bottom:0px;--primary-hue:265;--primary-sat:30%;--primary-lightness:60%;--primary-fill:#8467ad;--primary-fill-focus:#6f5298;--on-primary:#ffffff;--primary-text:#7757a2;}
  .sample-chat{height:600px;display:flex;flex-direction:column;background:${background};overflow:hidden;position:relative;color:#38323e}
  .sample-messages{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:16px 0 28px}
  .sample-chat .sully-schedule-change{transform:translateX(-50%)}
@@ -90,8 +93,8 @@ export function renderChatDecorationSample(value:unknown,sceneId:string,thumbnai
  ${buildChatFineTuneCss(l)}
  .sample-chat{--sully-emoji-size:${{small:96,medium:128,large:160}[l.chatEmojiSize||'small']}px}
  ${p.psyche?.customCss||''}
- ${p.css||''}
- ${p.bubbles?.customCss||''}
+ ${resolveChatInputCss(p.css||'')}
+ ${resolveChatInputCss(p.bubbles?.customCss||'')}
  ${avatarFrameLayer(p.css||'')}
  .sample-chat .sample-messages,.sample-chat .no-scrollbar{scrollbar-width:none!important;-ms-overflow-style:none}
  .sample-chat .sample-messages::-webkit-scrollbar,.sample-chat .no-scrollbar::-webkit-scrollbar{display:none!important;width:0;height:0}

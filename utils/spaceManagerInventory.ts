@@ -77,10 +77,8 @@ export const canSelectPicture = (pic: Picture) => !pic.protected && !pic.schedul
 const appMap: Partial<Record<StorageCategoryKey,AppID>> = {
     gallery: AppID.Gallery, music: AppID.Music, songwriting: AppID.Songwriting, journal: AppID.Journal,
     lifeRecord: AppID.LifeRecord, schedule: AppID.Schedule, appearance: AppID.Appearance, user: AppID.User,
-    social: AppID.Social, friendFeed: AppID.FriendFeed, handbook: AppID.Handbook, chat: AppID.Chat,
-    characters: AppID.Character, bank: AppID.Bank, date: AppID.Date, room: AppID.Room, vrWorld: AppID.VRWorld,
-    guidebook: AppID.Guidebook, lifeSim: AppID.LifeSim, worldHome: AppID.WorldHome, xhs: AppID.XhsStock,
-    customApps: AppID.AppManager, help: AppID.FAQ, novel: AppID.Novel, game: AppID.Game, study: AppID.Study,
+    social: AppID.Social, chat: AppID.Chat, characters: AppID.Character, bank: AppID.Bank, room: AppID.Room,
+    vrWorld: AppID.VRWorld, xhs: AppID.XhsStock, help: AppID.FAQ, game: AppID.Game,
     worldbook: AppID.Worldbook, hotNews: AppID.HotNews,
 };
 export function pictureLocked(item: Picture, locks: AppLock[]) {

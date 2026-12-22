@@ -32,7 +32,7 @@ it('turns through two themes without closing or marking read, and can go back',(
     expect(host.querySelector<HTMLButtonElement>('.october-release-actions button')?.disabled).toBe(true);
     click('下一页');expect(host.querySelector('h2')?.textContent).toBe('家里也要过万圣！');
     expect(document.activeElement).toBe(host.querySelector('h2'));
-    click('上一页');expect(host.querySelector('h2')?.textContent).toBe('家里也要过万圣！');
+    click('上一页');expect(host.querySelector('h2')?.textContent).toBe('彼方也要万圣节！');
     expect(done).not.toHaveBeenCalled();expect(localStorage.getItem(OCTOBER_UPDATE_KEY)).toBeNull();expect(trackEvent).toHaveBeenCalledTimes(1);
     expect(host.querySelector('a')).toBeNull();
 });
@@ -47,7 +47,7 @@ it('preview neither writes a receipt nor sends analytics',()=>{
 it('global back turns to the previous page before closing the introduction',()=>{
     const {done}=setup();click('下一页');
     act(()=>{expect(handleLocalBack()).toBe(true);});expect(host.querySelector('h2')?.textContent).toBe('彼方也要万圣节！');
-    act(()=>{handleLocalBack();});expect(host.querySelector('h2')?.textContent).toBe('彼方也要万圣节！');expect(done).not.toHaveBeenCalled();
+    expect(done).not.toHaveBeenCalled();
     act(()=>{handleLocalBack();});expect(done).toHaveBeenCalledOnce();
 });
 it('Escape still closes when storage is unavailable',()=>{
