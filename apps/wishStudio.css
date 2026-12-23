@@ -154,6 +154,36 @@
   flex: none;
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
+.studio-subline-text {
+  flex: 1;
+  min-width: 0;
+}
+.studio-file-input {
+  display: none;
+}
+.studio-import-btn {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #8ff4ff;
+  background: rgba(0, 229, 255, 0.06);
+  border: 1px solid rgba(0, 229, 255, 0.35);
+  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+  font-family: -apple-system, "Noto Sans CJK SC", sans-serif;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.studio-import-btn:active { transform: scale(0.95); }
+.studio-import-btn svg { width: 13px; height: 13px; }
+.studio-empty .studio-import-btn {
+  margin: 14px auto 0;
+}
 
 /* 列表 */
 .studio-list {

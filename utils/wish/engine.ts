@@ -9,6 +9,7 @@ import { clampWishBudget } from './config';
 import { ARTICLE_MIN_BODY_CHARS, fetchAllFeedCandidates, pickFreshCandidates, type FeedCandidate } from './rssClient';
 import { fetchArticleFullText } from './articleFullText';
 import { formatBytes, normalizeWorkKind, parseWakeAction, utf8Bytes, type WakeReadItem } from './protocol';
+import { findWorkScriptSyntaxError } from './workImport';
 import {
     RSS_FEEDS,
     WISH_SHARE_MAX_PER_WAKE,
@@ -539,11 +540,15 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
         } else if (action.action === 'work') {
             const kind = normalizeWorkKind(action.kind, action.code);
             const bytes = utf8Bytes(action.code);
+            const syntaxError = findWorkScriptSyntaxError(kind, action.code);
             if ((kind === 'html' || kind === 'svg') && !action.code.includes('<')) {
                 actions.push('作品没存上（标签被过滤）');
                 resultText = '保存失败：你交上来的代码里一个尖括号标签都没有，像是被通道当成 HTML 过滤掉了。请把代码里所有 "<" 写成 \\u003c、所有 ">" 写成 \\u003e（JSON 转义写法）后重新输出这件作品，别省略任何标签。';
             } else if (bytes > WISH_WORK_MAX_BYTES) {
                 resultText = `代码有 ${formatBytes(bytes)}，超过 64KB 上限，没有保存。把代码精简到 64KB 以内再试。`;
+            } else if (syntaxError) {
+                actions.push('作品没存上（脚本语法错误）');
+                resultText = `保存失败：脚本语法错误（${syntaxError}）。请检查代码里的赋值和比较符号、括号、引号，修正后把完整代码重新输出。`;
             } else {
                 const target = action.targetId ? works.find(w => w.id === action.targetId) : undefined;
                 const others = works.filter(w => w.id !== target?.id);

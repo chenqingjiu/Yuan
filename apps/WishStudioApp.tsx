@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
-import { ArrowLeft, CodeBlock, DownloadSimple, Copy, Trash, X, ArrowSquareOut } from '@phosphor-icons/react';
+import { ArrowLeft, CodeBlock, DownloadSimple, Copy, Trash, X, ArrowSquareOut, UploadSimple } from '@phosphor-icons/react';
 import { formatBytes, utf8Bytes } from '../utils/wish/protocol';
 import { buildWorkExport, buildWorkSrcDoc } from '../utils/wish/workRender';
 import { shareOrDownloadBlob } from '../utils/shareExport';
 import { WISH_WORK_MAX_COUNT, WISH_WORK_MAX_TOTAL_BYTES, type WishWorkRecord } from '../utils/wish/types';
+import { buildImportedWork } from '../utils/wish/workImport';
 import './wishStudio.css';
 
 function fmtDate(ts: number): string {
@@ -91,6 +92,7 @@ const WishStudioApp: React.FC = () => {
     const [works, setWorks] = useState<WishWorkRecord[]>([]);
     const [loaded, setLoaded] = useState(false);
     const [selected, setSelected] = useState<WishWorkRecord | null>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
 
     const load = useCallback(async () => {
         try {
@@ -135,6 +137,25 @@ const WishStudioApp: React.FC = () => {
             addToast('代码已复制', 'success');
         } catch {
             addToast('复制失败', 'error');
+        }
+    };
+
+    const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file) return;
+        try {
+            const code = await file.text();
+            const result = buildImportedWork({ fileName: file.name, code, existing: works });
+            if (!result.ok) {
+                addToast(`导入失败：${result.error}`, 'error');
+                return;
+            }
+            await DB.saveWishWork(result.work);
+            await load();
+            addToast(`已导入《${result.work.title}》`, 'success');
+        } catch {
+            addToast('导入失败，文件读不出来', 'error');
         }
     };
 
@@ -201,6 +222,13 @@ const WishStudioApp: React.FC = () => {
     return (
         <div className="studio-root">
             <StudioBackdrop />
+            <input
+                ref={fileInputRef}
+                type="file"
+                className="studio-file-input"
+                accept=".html,.htm,.svg,.js,text/html,image/svg+xml,text/javascript,application/javascript"
+                onChange={e => { void handleImportFile(e); }}
+            />
 
             <div className="studio-top" style={{ paddingTop: 'var(--chrome-top)' }}>
                 <div className="studio-top-row">
@@ -219,7 +247,14 @@ const WishStudioApp: React.FC = () => {
                     </div>
                 </div>
                 <div className="studio-subline">
-                    {char?.name || '他'}做的小东西都放在这里 · HTML / SVG / JS 单文件 · 离线可跑
+                    <span className="studio-subline-text">{char?.name || '他'}做的小东西都放在这里 · HTML / SVG / JS 单文件 · 离线可跑</span>
+                    <button
+                        type="button"
+                        className="studio-import-btn"
+                        onClick={() => fileInputRef.current?.click()}
+                    >
+                        <UploadSimple size={13} weight="bold" /> 导入
+                    </button>
                 </div>
             </div>
 
@@ -227,7 +262,14 @@ const WishStudioApp: React.FC = () => {
                 {loaded && works.length === 0 && (
                     <div className="studio-empty">
                         架子还是空的。<br />
-                        他哪天来了兴致，会在这儿放个会动的小东西。
+                        他哪天来了兴致，会在这儿放个会动的小东西。<br />
+                        <button
+                            type="button"
+                            className="studio-import-btn"
+                            onClick={() => fileInputRef.current?.click()}
+                        >
+                            <UploadSimple size={13} weight="bold" /> 导入已有作品
+                        </button>
                     </div>
                 )}
                 {works.map((w, i) => (
