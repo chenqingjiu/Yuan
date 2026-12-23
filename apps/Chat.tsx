@@ -74,6 +74,7 @@ import ChatAppearanceWardrobe from '../components/chat/ChatAppearanceWardrobe';
 import ChatInputArea from '../components/chat/ChatInputArea';
 import ImageGenPanel from '../components/chat/ImageGenPanel';
 import { generateImage as generateImageApi, loadCharImageSettings, loadUserImageSettings } from '../utils/imageGen';
+import { appendSelfAvatarHistory, buildSelfAvatarGenPrompt, parseSelfAvatarRequest, parseSelfAvatarRestore } from '../utils/selfAvatar';
 import { buildExecution, buildExecutionFromPreset, type ImageGenExecution, type ImageGenSubjectType } from '../utils/imageGenDirector';
 import { buildImageChatContext } from '../utils/imageGenContext';
 import ConfirmDialog from '../components/os/ConfirmDialog';
@@ -2359,6 +2360,89 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         processedMsgIdsRef.current.add(found.bubbleId);
         setTimeout(() => autoGenerateImage(found.bubbleId, found.desc), 800);
     }, [messages, apiConfig.imageGenApiKey, apiConfig.imageGenBaseUrl, apiConfig.imageGenModel, isTyping]);
+
+    const prevIsTypingForSelfAvatarRef = useRef(false);
+    const processedSelfAvatarIdsRef = useRef(new Set<number>());
+    useEffect(() => {
+        const typingJustEnded = prevIsTypingForSelfAvatarRef.current && !isTyping;
+        prevIsTypingForSelfAvatarRef.current = isTyping;
+        if (!typingJustEnded) return;
+        if (!char || char.selfAvatarEnabled === false) return;
+
+        let batchStart = messages.length;
+        for (let i = messages.length - 1; i >= 0; i--) {
+            const m = messages[i];
+            if (m.role !== 'assistant') break;
+            if (m.type !== 'text') continue;
+            batchStart = i;
+        }
+        if (batchStart >= messages.length) return;
+        const batch = messages.slice(batchStart).filter(m => m.role === 'assistant' && m.type === 'text');
+        if (batch.length === 0) return;
+        if (batch.some(b => processedSelfAvatarIdsRef.current.has(b.id))) return;
+        const restoreBubble = batch.find(b => parseSelfAvatarRestore(typeof b.content === 'string' ? b.content : ''));
+        if (restoreBubble) {
+            if (!restoreBubble) return;
+            processedSelfAvatarIdsRef.current.add(restoreBubble.id);
+            const history = char.avatarHistory || [];
+            if (!history.length) {
+                addToast('没有上一张头像可以换回', 'info');
+                return;
+            }
+            const prev = history[history.length - 1];
+            void updateCharacter(char.id, {
+                avatar: prev.value,
+                avatarCaption: prev.caption,
+                avatarHistory: history.slice(0, -1),
+            }).then(() => addToast('他换回了上一张头像', 'info'))
+              .catch(() => processedSelfAvatarIdsRef.current.delete(restoreBubble.id));
+            return;
+        }
+        const bubble = batch.find(b => parseSelfAvatarRequest(typeof b.content === 'string' ? b.content : ''));
+        const found = bubble ? parseSelfAvatarRequest(typeof bubble.content === 'string' ? bubble.content : '') : null;
+        if (!bubble || !found) return;
+        processedSelfAvatarIdsRef.current.add(bubble.id);
+
+        if (!apiConfig.imageGenBaseUrl || !apiConfig.imageGenApiKey || !apiConfig.imageGenModel) {
+            addToast('他给自己挑了新头像，但生图 API 还没配置，去设置里配好就能换上', 'info');
+            return;
+        }
+
+        void (async () => {
+            try {
+                const { description: charDesc, lockImage: configuredLock } = loadCharImageSettings(char.name || '');
+                const currentIsData = typeof char.avatar === 'string' && char.avatar.startsWith('data:image');
+                const lock = found.unlockFace ? null : (configuredLock || (currentIsData ? char.avatar : null));
+                const prompt = [
+                    buildSelfAvatarGenPrompt(char.name || '', found.desc),
+                    charDesc ? `角色设定参考：${charDesc.slice(0, 200)}` : '',
+                ].filter(Boolean).join('\n');
+                const result = await generateImageApi({
+                    baseUrl: apiConfig.imageGenBaseUrl!,
+                    apiKey: apiConfig.imageGenApiKey!,
+                    model: apiConfig.imageGenModel!,
+                    prompt,
+                    lockImageDataUrl: lock || null,
+                    size: '1024x1024',
+                    timeoutMs: 300000,
+                });
+                const now = Date.now();
+                await updateCharacter(char.id, {
+                    avatar: result.url,
+                    avatarCaption: found.desc,
+                    avatarHistory: appendSelfAvatarHistory(char.avatarHistory, {
+                        value: char.avatar,
+                        caption: char.avatarCaption,
+                        at: now,
+                    }),
+                });
+                addToast(`他给自己换了头像：${found.desc}`, 'success');
+            } catch (e: any) {
+                processedSelfAvatarIdsRef.current.delete(bubble.id);
+                addToast(`换头像没成功：${e?.message || '未知错误'}`, 'error');
+            }
+        })();
+    }, [messages, apiConfig.imageGenApiKey, apiConfig.imageGenBaseUrl, apiConfig.imageGenModel, isTyping, char, updateCharacter, addToast]);
 
     const lastTextSendAtRef = useRef(0);
     const handleSendText = async (customContent?: string, customType?: MessageType, metadata?: any, recording?: Blob) => {

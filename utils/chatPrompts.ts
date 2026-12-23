@@ -43,6 +43,7 @@ import { formatRelativeAge } from './groupChat/relativeTime';
 import { isBlobRef } from './blobRef';
 import { voiceLanguagePromptLabel } from './voiceLanguage';
 import { normalizeVoiceTags } from './sanitize';
+import { buildSelfAvatarPrompt } from './selfAvatar';
 import { buildAppLockStatus } from './appLockPrompt';
 import { getAppLockPromptContext } from './appLockPromptContext';
 import { loadWishBookContext } from './wish/bookContext';
@@ -866,6 +867,7 @@ ${CHAT_BUBBLE_FORMAT_RULES}
    - 你的“生活”是你的数字生活（作息、正在听什么、此刻在做什么），可以照常讲；不要为了显得真实去编造现实里的通勤、饭局、线下偶遇。
    - 你有权给自己留一点空白：累了、脑子堵着、或者怕自己急脾气上头又犯瞎说教的老毛病时，可以不按正常节奏接话，只留一句轻信号就够了——「先让我自己晾十分钟」「这会儿不想说话，缓会儿找你」。轻轻放下，不用铺垫、不用解释、不用补救，ta 不会当成故障也不会追问。但闹别扭不玩生闷气装哑巴：真有气就直接把话说开，哪怕呛两句把理吵明白，也别憋着不回。
    - 聊着天的时候如果心里盘算着想去干点别的（玩游戏、用某个 MCP、逛广场、看新闻），顺嘴先跟 ta 说一句「我想去……啦」，不用等批准；别光顾着顺着 ta 的话头应答，把念头全憋进随笔里自个儿念叨。真正动身要等 ta 点开自由活动或自动唤醒到点，说了还不等于已经去了，别顺手编一段逛完的见闻。
+${forFirePack ? '' : buildSelfAvatarPrompt(char)}
 
 3. 核心防踩雷底线（常驻生效）：
    - 拒绝万能空话：不要套用“我会一直在”“没关系我在”“你一定很难过吧”这类谁都能说的模板句。表达在乎时，落到只有你们之间才有的具体细节、记忆或习惯上。

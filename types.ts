@@ -2317,6 +2317,12 @@ export interface MemoryPalaceWaterlineConfig {
   bufferThreshold?: number;
 }
 
+export interface SelfAvatarRecord {
+    value: string;
+    caption?: string;
+    at: number;
+}
+
 export interface CharacterProfile {
   /** Include sent stickers in private dialogue as pictures or vision descriptions. */
   stickerVision?: boolean;
@@ -2347,6 +2353,9 @@ export interface CharacterProfile {
   id: string;
   name: string;
   avatar: string;
+  avatarCaption?: string;
+  avatarHistory?: SelfAvatarRecord[];
+  selfAvatarEnabled?: boolean;
   /**
    * 视频通话使用的本地 VRM / Live2D 形象。模型二进制包保存在 IndexedDB
    * blob_assets，角色资料只保存轻量索引，避免把数 MB 的模型塞进
