@@ -20,7 +20,6 @@ import StickerDeliveryCard from '../desktopPet/StickerDeliveryCard';
 import { stickerCard } from '../../utils/desktopPet/stickerCard';
 const AivenFishSaleReceipt = React.lazy(() => import('../../apps/vrWorld/AivenFishSaleReceipt').then(module => ({ default: module.AivenFishSaleReceipt })));
 import { Message, ChatTheme, type OSTheme, type LetterRecord, type LetterPaperThemeId } from '../../types';
-import type { SeenNoReplyInfo } from '../../utils/seenNoReply';
 import { VALID_INTERJECTION_TAGS, cleanVoiceMarkupForDisplay } from '../../utils/minimaxTts';
 import { stripFishCuesForDisplay } from '../../utils/fishAudioTts';
 import { formatStatCount } from '../../utils/videoParser';
@@ -1170,9 +1169,8 @@ interface MessageItemProps {
     timestampNow?: Date;
     /** Only the user turn being handed to the Worker receives this prop. */
     sendPhase?: ChatSendPhase;
+    /** 云端即时对话这一轮跑过的工具（已译成人话），只挂在该轮最后一条气泡上；空则不画。 */
     toolTrace?: string;
-    seenNoReply?: SeenNoReplyInfo | null;
-    onOpenSeenNoReply?: (info: SeenNoReplyInfo, anchor: HTMLElement) => void;
     /** HTML / 心象 / 音乐卡片的出现位置（聊天细节微调 chatModuleAlign 合并后的生效值）。缺省 = 居中 */
     moduleAlign?: 'anchor' | 'center';
     /** 流式预览无缝接棒时，正式消息首帧已经可见，不应再次从透明态淡入。 */
@@ -1254,8 +1252,6 @@ const MessageItem = React.memo(({
     timestampNow,
     sendPhase,
     toolTrace,
-    seenNoReply,
-    onOpenSeenNoReply,
     moduleAlign = 'center',
     suppressEntranceAnimation = false,
     onMcdSendCart,
@@ -1420,22 +1416,15 @@ const MessageItem = React.memo(({
     };
 
     const formatTime = formatChatTimestamp;
-    const seenStampNode = seenNoReply && !selectionMode ? (
-        <button type="button"
-            onClick={(e) => onOpenSeenNoReply?.(seenNoReply, e.currentTarget)}
-            className="sully-seen-stamp text-[10px] text-slate-500 underline decoration-dotted underline-offset-2 cursor-pointer hover:text-slate-700">
-            已读 {formatTime(seenNoReply.at)}
-        </button>
-    ) : null;
     const showTopTimeDivider = timestampPosition === 'top_center' && startsTimeSegment && showTimestamp !== 'never';
     const showBelowTimestamp = timestampPosition === 'below' && isLastInGroup && showTimestamp !== 'never';
     const showAvatarTime = timestampPosition === 'below_avatar' && showTimestamp !== 'never';
     const isWechatTopCapsule = bubbleVariant === 'wechat';
     const timeDividerNode = showTopTimeDivider ? (
         <div className={`sully-chat-time-divider flex justify-center w-full px-3 mt-1.5 mb-3 select-none ${showTimestamp === 'hover' ? 'opacity-0 hover:opacity-100 transition-opacity' : ''}`}>
-            {seenStampNode ?? <span className={`sully-chat-timestamp text-[11px] leading-tight font-normal whitespace-nowrap ${isWechatTopCapsule ? 'bg-black/[0.05] text-[#7f7f7f] px-2.5 py-[3px] rounded-[4px]' : 'text-slate-400 px-2 py-0.5 rounded-md'}`}>
+            <span className={`sully-chat-timestamp text-[11px] leading-tight font-normal whitespace-nowrap ${isWechatTopCapsule ? 'bg-black/[0.05] text-[#7f7f7f] px-2.5 py-[3px] rounded-[4px]' : 'text-slate-400 px-2 py-0.5 rounded-md'}`}>
                 {formatChatTimeDivider(m.timestamp, timestampNow)}
-            </span>}
+            </span>
         </div>
     ) : startsDay && timestampPosition !== 'top_center' && showTimestamp !== 'never' ? <ChatDayDivider timestamp={m.timestamp} now={timestampNow} visibleByDefault hover={showTimestamp === 'hover'} /> : null;
 
@@ -1472,7 +1461,7 @@ const MessageItem = React.memo(({
                         </>
                     )}
                 </Wrap>
-                {hasCaption && (seenStampNode ?? <ChatAvatarTimestamp timestamp={m.timestamp} hover={showTimestamp === 'hover'} />)}
+                {hasCaption && <ChatAvatarTimestamp timestamp={m.timestamp} hover={showTimestamp === 'hover'} />}
             </>
         );
     };
@@ -1615,15 +1604,14 @@ const MessageItem = React.memo(({
                     )}
                     {/* 这一轮最后那次输出被输出上限截断（见 utils/outputLimit.ts）。多选时同工具胶囊一样让位。 */}
                     {m.metadata?.outputLimitTruncated === true && !selectionMode && <OutputLimitNote hint={outputLimitTruncatedHint()} />}
-                    {(showSendProgress || showBelowTimestamp || seenStampNode) && (
-                        <div className={`sully-chat-timestamp-slot absolute top-full ${isUser ? 'right-0' : 'left-0'} mt-0.5 px-1 flex items-center gap-1 text-[9px] text-slate-400/80 font-medium whitespace-nowrap ${seenStampNode ? '' : 'pointer-events-none'}`}>
+                    {(showSendProgress || showBelowTimestamp) && (
+                        <div className={`sully-chat-timestamp-slot absolute top-full ${isUser ? 'right-0' : 'left-0'} mt-0.5 px-1 flex items-center gap-1 text-[9px] text-slate-400/80 font-medium whitespace-nowrap pointer-events-none`}>
                             {showSendProgress && <ChatSendProgress phase={sendPhase!} />}
                             {showBelowTimestamp && (
-                                seenStampNode ?? <span className={`sully-chat-timestamp ${showTimestamp === 'hover' ? 'opacity-0 group-hover:opacity-100 transition-opacity' : ''}`}>
+                                <span className={`sully-chat-timestamp ${showTimestamp === 'hover' ? 'opacity-0 group-hover:opacity-100 transition-opacity' : ''}`}>
                                     {formatTime(m.timestamp)}
                                 </span>
                             )}
-                            {!showBelowTimestamp && seenStampNode}
                         </div>
                     )}
                     </div>
@@ -2124,7 +2112,7 @@ const MessageItem = React.memo(({
                         </div>
                     )}
                     {timestampPosition === 'below' && showTimestamp !== 'never' && (
-                        seenStampNode ?? <div className={`sully-chat-timestamp text-[10px] text-slate-400 mb-1 opacity-70 ${showTimestamp === 'hover' ? 'opacity-0 hover:opacity-100 transition-opacity' : ''}`}>{formatTime(m.timestamp)}</div>
+                        <div className={`sully-chat-timestamp text-[10px] text-slate-400 mb-1 opacity-70 ${showTimestamp === 'hover' ? 'opacity-0 hover:opacity-100 transition-opacity' : ''}`}>{formatTime(m.timestamp)}</div>
                     )}
                     <div className="group relative cursor-pointer active:scale-95 transition-transform" {...interactionProps}>
                             <div className="sully-chat-poke text-[11px] text-slate-500 bg-white/60 bg-slate-200/50 backdrop-blur-sm px-4 py-1.5 rounded-full flex items-center gap-1.5 border border-slate-200/70 border-white/40 shadow-sm select-none">
@@ -3753,8 +3741,6 @@ const MessageItem = React.memo(({
            prev.timestampNow?.getTime() === next.timestampNow?.getTime() &&
            prev.sendPhase === next.sendPhase &&
            prev.toolTrace === next.toolTrace &&
-           prev.seenNoReply?.turnId === next.seenNoReply?.turnId &&
-           prev.onOpenSeenNoReply === next.onOpenSeenNoReply &&
            prev.moduleAlign === next.moduleAlign &&
            prev.previewExpanded === next.previewExpanded &&
            prev.previewTransferOpen === next.previewTransferOpen &&

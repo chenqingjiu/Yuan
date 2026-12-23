@@ -50,7 +50,6 @@ import { isVideoShareUrl, parseVideoShareUrl } from '../utils/videoParser';
 import { isDevDebugAvailable } from '../utils/devDebug';
 import { isImageValue, migrateDataUrlToRef, putImageBlob, putImageBlobDeduped, useBlobRefUrl } from '../utils/blobRef';
 import { buildReplySnapshotContent } from '../utils/applyAssistantPostProcessing';
-import { getMessageSeenNoReply, type SeenNoReplyInfo } from '../utils/seenNoReply';
 import { resolveLifeRecordCard } from '../utils/lifeRecords';
 import { isMcdConfigured } from '../utils/mcdMcpClient';
 import { isMcdActivatedInMessages, MCD_ACTIVATE_TRIGGER, MCD_DEACTIVATE_TRIGGER } from '../utils/mcdToolBridge';
@@ -3981,10 +3980,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
     // --- Forward Chat Records ---
     const [showForwardModal, setShowForwardModal] = useState(false);
-    const [seenCard, setSeenCard] = useState<{ info: SeenNoReplyInfo; avatar: string; name: string } | null>(null);
-    const handleOpenSeenNoReply = useCallback((info: SeenNoReplyInfo) => {
-        setSeenCard({ info, avatar: char.avatar, name: char.name });
-    }, [char.avatar, char.name]);
 
     const savingConversationFavorite = useRef(false);
     const handleFavoriteSelected = async () => {
@@ -4808,8 +4803,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             thinkingChainOptions={thinkingChainOptions}
                             sendPhase={m.role === 'user' && sendProgress?.messageId === m.id ? sendProgress.phase : undefined}
                             toolTrace={showToolTrace ? toolTraceText : undefined}
-                            seenNoReply={getMessageSeenNoReply(m)}
-                            onOpenSeenNoReply={handleOpenSeenNoReply}
                         />
                         </div>
                     );
@@ -5731,22 +5724,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             <ForwardTargetModal isOpen={showForwardModal} onClose={() => setShowForwardModal(false)}
                 candidates={characters.filter(c => c.id !== activeCharacterId)} characterGroups={characterGroups}
                 selectedCount={selectedMsgIds.size} onPick={handleForwardToCharacter} />
-            {seenCard && (
-                <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 px-5" onClick={() => setSeenCard(null)}>
-                    <div className="w-full max-w-[300px] rounded-2xl bg-white p-5 shadow-xl" onClick={e => e.stopPropagation()}>
-                        <div className="flex items-center gap-2.5">
-                            <TokenImg value={seenCard.avatar} className="w-10 h-10 rounded-full object-cover shrink-0" />
-                            <div className="min-w-0 flex-1">
-                                <div className="text-sm font-semibold text-slate-800 truncate">{seenCard.name}</div>
-                                <div className="text-[11px] text-slate-400">已读 {formatTime(seenCard.info.at)}</div>
-                            </div>
-                            <button type="button" onClick={() => setSeenCard(null)} className="text-slate-400 hover:text-slate-600 text-lg leading-none px-1">×</button>
-                        </div>
-                        <div className="mt-4 inline-block rounded-full bg-rose-50 text-rose-600 px-3 py-1 text-xs font-medium">{seenCard.info.mood}</div>
-                        <p className="mt-3 text-sm text-slate-700 leading-relaxed">{seenCard.info.reason}</p>
-                    </div>
-                </div>
-            )}
         </div>
     );
 };
