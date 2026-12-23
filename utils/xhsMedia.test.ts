@@ -1,15 +1,23 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type { Message } from '../types';
 import { normalizeNote } from './xhsMcpClient';
-import { buildXhsMediaProxyUrl, materializeXhsCardMediaDescriptions } from './xhsMedia';
+import { buildXhsMediaProxyUrl, detectVideoMagic, materializeXhsCardMediaDescriptions } from './xhsMedia';
 import { describeImageWithVisionApi } from './visionApi';
+import { describeVideoWithVideoApi } from './videoApi';
 
 vi.mock('./visionApi', async (importOriginal) => {
     const actual = await importOriginal<typeof import('./visionApi')>();
     return { ...actual, describeImageWithVisionApi: vi.fn() };
 });
 
+vi.mock('./videoApi', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('./videoApi')>();
+    return { ...actual, describeVideoWithVideoApi: vi.fn() };
+});
+
 const describeMock = vi.mocked(describeImageWithVisionApi);
+const describeVideoMock = vi.mocked(describeVideoWithVideoApi);
+const videoConfig: any = { enabled: true, baseUrl: 'https://video.example.com/v1', apiKey: 'k', model: '32b' };
 const visionConfig: any = { enabled: true, baseUrl: 'https://vision.example.com/v1', apiKey: 'k', model: '32b' };
 
 const cardMessage = (note: any): Message => ({
@@ -67,6 +75,9 @@ describe('materializeXhsCardMediaDescriptions', () => {
     beforeEach(() => {
         describeMock.mockReset();
         describeMock.mockResolvedValue('一张猫咪头像');
+        describeVideoMock.mockReset();
+        describeVideoMock.mockResolvedValue('机器人牵着新娘向前走');
+        vi.unstubAllGlobals();
     });
 
     it('用独立识图 API 生成 mediaDesc 并写回元数据', async () => {
@@ -117,5 +128,51 @@ describe('materializeXhsCardMediaDescriptions', () => {
         const msg = cardMessage({ noteId: 'abc', title: '图', imageUrls: ['https://sns-img-hw.xhscdn.com/a'] });
         await materializeXhsCardMediaDescriptions([msg], { proxyBase: 'https://my.worker.dev', visionApi: { ...visionConfig, enabled: false } });
         expect(describeMock).not.toHaveBeenCalled();
+    });
+
+    it('代理返回封面图时不冒充视频，并记录错误且视频可单独重试', async () => {
+        const jpeg = new Uint8Array(2048);
+        jpeg.set([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0], 0);
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(jpeg, {
+            status: 200,
+            headers: { 'Content-Type': 'image/jpeg' },
+        })));
+        const msg = cardMessage({
+            noteId: 'abc',
+            title: '视频笔记',
+            imageUrls: ['https://sns-img-hw.xhscdn.com/cover'],
+            videoUrl: 'https://sns-video.xhscdn.com/stream/1',
+        });
+        const first = await materializeXhsCardMediaDescriptions([msg], {
+            proxyBase: 'https://my.worker.dev',
+            visionApi: visionConfig,
+            videoApi: videoConfig,
+        });
+        expect(describeVideoMock).not.toHaveBeenCalled();
+        expect(first[0].metadata?.xhsNote.mediaDesc).toBe('一张猫咪头像');
+        expect(first[0].metadata?.xhsNote.videoMediaDescError).toMatch(/不是视频/);
+        expect(first[0].metadata?.xhsNote.videoMediaDescAt).toBeTypeOf('number');
+
+        const cooled = { ...first[0], metadata: { ...first[0].metadata, xhsNote: { ...first[0].metadata?.xhsNote, videoMediaDescAt: 1 } } };
+        const mp4 = new Uint8Array(2048);
+        mp4.set([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d], 0);
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(mp4, {
+            status: 200,
+            headers: { 'Content-Type': 'video/mp4' },
+        })));
+        const second = await materializeXhsCardMediaDescriptions([cooled], {
+            proxyBase: 'https://my.worker.dev',
+            visionApi: visionConfig,
+            videoApi: videoConfig,
+        });
+        expect(describeVideoMock).toHaveBeenCalledTimes(1);
+        expect(second[0].metadata?.xhsNote.videoMediaDesc).toBe('机器人牵着新娘向前走');
+        expect(second[0].metadata?.xhsNote.videoMediaDescError).toBe('');
+    });
+
+    it('识别视频文件头魔数', () => {
+        const mp4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+        expect(detectVideoMagic(mp4)).toBe('mp4');
+        expect(detectVideoMagic(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]))).toBe('unknown');
     });
 });

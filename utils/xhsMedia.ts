@@ -18,9 +18,28 @@ import { VIDEO_MAX_UPLOAD_BYTES } from './videoMessage';
 export const XHS_MEDIA_DESC_KEY = 'mediaDesc';
 /** 描述时间戳（换模型后便于回看是否该重跑）。 */
 export const XHS_MEDIA_DESC_AT_KEY = 'mediaDescAt';
+export const XHS_VIDEO_DESC_KEY = 'videoMediaDesc';
+export const XHS_VIDEO_DESC_AT_KEY = 'videoMediaDescAt';
+export const XHS_VIDEO_DESC_ERROR_KEY = 'videoMediaDescError';
+export const XHS_VIDEO_RETRY_COOLDOWN_MS = 30 * 60 * 1000;
 
 /** 最多看几张图。4 张足够判断"这篇笔记在讲什么"，再多多半是同一组内容的重复构图。 */
 const MAX_IMAGES = 9;
+
+const isVideoContentType = (value: string): boolean => {
+    const ct = String(value || '').split(';')[0].trim().toLowerCase();
+    return ct.startsWith('video/') || ct === 'application/octet-stream';
+};
+
+export const detectVideoMagic = (bytes: Uint8Array): string => {
+    if (bytes.length < 12) return 'unknown';
+    const ascii = (start: number, len: number) => String.fromCharCode(...bytes.slice(start, start + len));
+    if (ascii(4, 4) === 'ftyp') return 'mp4';
+    if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) return 'webm';
+    if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'AVI ') return 'avi';
+    if (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) return 'mpeg';
+    return 'unknown';
+};
 
 /**
  * 代理地址一律取 origin。
@@ -79,29 +98,90 @@ export async function describeXhsNoteMedia(
     }
 
     if (options.videoApi?.enabled === true && note.videoUrl) {
-        const proxied = buildXhsMediaProxyUrl(proxyBase, note.videoUrl) || note.videoUrl;
-        {
-            try {
-                const response = await fetch(proxied);
-                if (response.ok) {
-                    const blob = await response.blob();
-                    if (blob.size > 0) {
-                        const desc = await describeVideoWithVideoApi(blob, options.videoApi, {
-                            // 太大就只描述前 60 秒（内部会压缩），并在描述里说明截断。
-                            truncated: blob.size > VIDEO_MAX_UPLOAD_BYTES,
-                            cacheKey: `xhs:${note.videoUrl}`,
-                        });
-                        const trimmed = String(desc || '').trim();
-                        if (trimmed) parts.push(`视频：${trimmed.slice(0, 400)}`);
-                    }
-                }
-            } catch {
-                // 视频拿不到就只留图片描述。
-            }
-        }
+        const result = await describeXhsNoteVideo(note, options);
+        if (result.desc) parts.push(`视频：${result.desc.slice(0, 400)}`);
     }
 
     return parts.join('；').slice(0, 2400);
+}
+
+export interface XhsVideoDescribeResult {
+    desc: string;
+    error: string;
+}
+
+export async function describeXhsNoteVideo(
+    note: { videoUrl?: string },
+    options: XhsMediaOptions,
+): Promise<XhsVideoDescribeResult> {
+    const videoUrl = String(note.videoUrl || '').trim();
+    if (!videoUrl || options.videoApi?.enabled !== true) return { desc: '', error: '' };
+
+    let host = '';
+    let path = '';
+    try {
+        const u = new URL(videoUrl);
+        host = u.hostname;
+        path = u.pathname.slice(0, 80);
+    } catch {
+        host = 'invalid-url';
+    }
+    const proxyBase = String(options.proxyBase || '').trim();
+    const proxied = buildXhsMediaProxyUrl(proxyBase, videoUrl) || videoUrl;
+    const via = proxied === videoUrl ? 'direct' : 'proxy';
+
+    try {
+        const response = await fetch(proxied);
+        const responseType = response.headers.get('content-type') || '';
+        if (!response.ok) {
+            const error = `视频下载 HTTP ${response.status} (${responseType || '无 Content-Type'})`;
+            console.warn('[XHS 视频诊断]', { via, host, path, error });
+            return { desc: '', error };
+        }
+        const blob = await response.blob();
+        const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+        const magic = detectVideoMagic(head);
+        const blobType = blob.type || '';
+        console.info('[XHS 视频诊断]', {
+            via,
+            host,
+            path,
+            responseType,
+            blobType,
+            bytes: blob.size,
+            magic,
+        });
+        if (responseType.startsWith('image/') || blobType.startsWith('image/') || magic === 'unknown') {
+            const error = `拿到的不是视频 (Content-Type=${responseType || blobType || '空'}, magic=${magic})`;
+            console.warn('[XHS 视频诊断]', { via, host, path, error });
+            return { desc: '', error };
+        }
+        if (blob.size < 1024) {
+            const error = `视频字节过小 (${blob.size})`;
+            console.warn('[XHS 视频诊断]', { via, host, path, error });
+            return { desc: '', error };
+        }
+        if (!isVideoContentType(responseType) && !isVideoContentType(blobType)) {
+            const error = `响应类型不是视频 (Content-Type=${responseType || '空'}, blob=${blobType || '空'})`;
+            console.warn('[XHS 视频诊断]', { via, host, path, error });
+            return { desc: '', error };
+        }
+        const desc = await describeVideoWithVideoApi(blob, options.videoApi, {
+            truncated: blob.size > VIDEO_MAX_UPLOAD_BYTES,
+            cacheKey: `xhs:${videoUrl}`,
+        });
+        const trimmed = String(desc || '').trim();
+        if (!trimmed) {
+            const error = '视频理解 API 没有返回描述';
+            console.warn('[XHS 视频诊断]', { via, host, path, error });
+            return { desc: '', error };
+        }
+        return { desc: trimmed, error: '' };
+    } catch (e: any) {
+        const error = String(e?.message || e || '未知错误').slice(0, 240);
+        console.warn('[XHS 视频诊断]', { via, host, path, error });
+        return { desc: '', error };
+    }
 }
 
 export interface XhsCardMediaMaterializeOptions extends XhsMediaOptions {
@@ -120,28 +200,52 @@ export async function materializeXhsCardMediaDescriptions(
             continue;
         }
         const note: any = message.metadata?.xhsNote || {};
-        const hasDesc = typeof note.mediaDesc === 'string' && note.mediaDesc.trim().length > 0;
         const images: string[] = Array.isArray(note.imageUrls) ? note.imageUrls : [];
-        if (hasDesc || (!images.length && !note.videoUrl)) {
+        const videoUrl = typeof note.videoUrl === 'string' ? note.videoUrl.trim() : '';
+        const hasImageDesc = typeof note.mediaDesc === 'string' && note.mediaDesc.trim().length > 0;
+        const hasVideoDesc = typeof note.videoMediaDesc === 'string' && note.videoMediaDesc.trim().length > 0;
+        const needImages = options.visionApi?.enabled === true && images.length > 0 && !hasImageDesc;
+        const now = Date.now();
+        const videoFailedAt = typeof note.videoMediaDescAt === 'number' ? note.videoMediaDescAt : 0;
+        const videoCooling = !!note.videoMediaDescError && now - videoFailedAt < XHS_VIDEO_RETRY_COOLDOWN_MS;
+        const needVideo = options.videoApi?.enabled === true && !!videoUrl && !hasVideoDesc && !videoCooling;
+        if (!needImages && !needVideo) {
             out.push(message);
             continue;
         }
-        let desc = '';
-        try {
-            desc = await describeXhsNoteMedia({ imageUrls: images, videoUrl: note.videoUrl }, options);
-        } catch {
-            desc = '';
+
+        const patch: Record<string, unknown> = {};
+        if (needImages) {
+            const imageParts: string[] = [];
+            for (const image of images.slice(0, MAX_IMAGES)) {
+                const proxied = buildXhsMediaProxyUrl(options.proxyBase, image) || image;
+                try {
+                    const desc = await describeImageWithVisionApi(proxied, options.visionApi!);
+                    const trimmed = String(desc || '').trim();
+                    if (trimmed) imageParts.push(trimmed.slice(0, 350));
+                } catch {
+                }
+            }
+            if (imageParts.length) {
+                patch.mediaDesc = imageParts.join('；').slice(0, 2400);
+                patch.mediaDescAt = now;
+            }
         }
-        if (!desc) {
+        if (needVideo) {
+            const videoResult = await describeXhsNoteVideo({ videoUrl }, options);
+            patch.videoMediaDescAt = now;
+            patch.videoMediaDescError = videoResult.error;
+            if (videoResult.desc) patch.videoMediaDesc = videoResult.desc.slice(0, 400);
+        }
+        if (!Object.keys(patch).length) {
             out.push(message);
             continue;
         }
-        const mediaDescAt = Date.now();
         if (options.updateMetadata) {
             try {
                 await options.updateMetadata(message.id, prev => ({
                     ...(prev || {}),
-                    xhsNote: { ...(prev?.xhsNote || {}), mediaDesc: desc, mediaDescAt },
+                    xhsNote: { ...(prev?.xhsNote || {}), ...patch },
                 }));
             } catch {
                 out.push(message);
@@ -152,7 +256,7 @@ export async function materializeXhsCardMediaDescriptions(
             ...message,
             metadata: {
                 ...message.metadata,
-                xhsNote: { ...note, mediaDesc: desc, mediaDescAt },
+                xhsNote: { ...note, ...patch },
             },
         });
     }

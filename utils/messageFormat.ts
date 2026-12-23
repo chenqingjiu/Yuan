@@ -272,7 +272,9 @@ export function normalizeMessageContent(
         // 画面描述：分享时后台用视觉模型把配图/视频转成了文字（见 utils/xhsMedia.ts）。
         // 有就让角色"看到"图，没有就什么都不说 —— 别让它假装看过封面。
         const mediaDesc = typeof note.mediaDesc === 'string' ? note.mediaDesc.trim() : '';
-        const mediaPart = mediaDesc ? `\n画面内容：\n${mediaDesc}` : '';
+        const videoMediaDesc = typeof note.videoMediaDesc === 'string' ? note.videoMediaDesc.trim() : '';
+        const combinedMediaDesc = [mediaDesc, videoMediaDesc ? `视频：${videoMediaDesc}` : ''].filter(Boolean).join('；');
+        const mediaPart = combinedMediaDesc ? `\n画面内容：\n${combinedMediaDesc}` : '';
         const details = (stats ? '\n互动：' + stats : '') + mediaPart + commentsPart;
         if (desc) return `${head}\n笔记正文：\n${desc}${details}`;
         // 只有标题（没部署 MCP / 没抓到正文）：角色至少知道是哪篇笔记，但别假装读过正文。
