@@ -38,6 +38,13 @@ describe('getDayFestival 官方内置表', () => {
         expect(r).toBeNull();
     });
 
+    it('12 月节庆命中平安夜、圣诞节与跨年夜', () => {
+        expect(getDayFestival('2026-12-24')?.names).toContain('平安夜');
+        expect(getDayFestival('2026-12-25')?.names).toContain('圣诞节');
+        expect(getDayFestival('2026-12-31')?.names).toContain('跨年夜');
+        expect(getDayFestival('2026-12-23')).toBeNull();
+    });
+
     // ── 新增：官方表替换掉旧占位表后的具体差异（这些正是当初要换数据源的原因） ──
 
     it('官方全部 6 个补班日都命中，且名字带「补班」后缀', () => {
