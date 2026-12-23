@@ -104,7 +104,7 @@ export function DraggableNavigationBall({ onBack, onHome, onApi, onShortcut, onC
     return <button type="button" key={index} aria-label={app ? `打开${label.detail}` : `设置 App 槽位 ${index + 1}`} title={label.detail}
       onClick={() => run(() => shortcut ? onShortcut(shortcut) : onConfigure())}>
       <Icon className="navigation-ball-action-icon" /><span>{app ? label.name : `槽位 ${index + 1}`}
-        {(shortcut?.characterId || shortcut?.worldId) && <small className="navigation-ball-target-kind">{label.detail.split(' › ').slice(0, -1).pop()}</small>}
+        {shortcut?.characterId && <small className="navigation-ball-target-kind">{label.detail.split(' › ').slice(0, -1).pop()}</small>}
       </span>
     </button>;
   };

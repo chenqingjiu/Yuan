@@ -4,6 +4,7 @@ import { DB } from '../utils/db';
 import { ArrowLeft, CodeBlock, DownloadSimple, Copy, Trash, X, ArrowSquareOut } from '@phosphor-icons/react';
 import { formatBytes, utf8Bytes } from '../utils/wish/protocol';
 import { buildWorkExport, buildWorkSrcDoc } from '../utils/wish/workRender';
+import { shareOrDownloadBlob } from '../utils/shareExport';
 import { WISH_WORK_MAX_COUNT, WISH_WORK_MAX_TOTAL_BYTES, type WishWorkRecord } from '../utils/wish/types';
 import './wishStudio.css';
 
@@ -117,20 +118,12 @@ const WishStudioApp: React.FC = () => {
         return c ? c.name : '';
     }, [characters]);
 
-    const handleExport = (work: WishWorkRecord) => {
+    const handleExport = async (work: WishWorkRecord) => {
         try {
             const { fileName, mime, text } = buildWorkExport(work);
             const blob = new Blob([text], { type: mime });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = fileName;
-            a.rel = 'noopener';
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            window.setTimeout(() => URL.revokeObjectURL(url), 10000);
-            addToast(`已导出 ${fileName}，存到手机里点开就能看`, 'success');
+            const result = await shareOrDownloadBlob({ blob, fileName, shareTitle: fileName });
+            if (result !== 'cancelled') addToast(`已导出 ${fileName}，存到手机里点开就能看`, 'success');
         } catch {
             addToast('导出失败，试试复制代码', 'error');
         }

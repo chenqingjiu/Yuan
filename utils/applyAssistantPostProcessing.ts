@@ -1387,9 +1387,33 @@ export async function applyAssistantPostProcessing(
             // app 被杀, 内容也不丢. 前台可见才立即写 (本地路径 + 前台收到的云端回复, fetch 可靠); 后台时不发
             // 这个脆弱的请求 (易被冻结打断, 甚至服务端写成功但响应丢失 → 回前台重试会重复写), 直接留在
             // 队列, 等 drainPendingDiaries 在回前台时补打. 写成功就删掉这条.
-            const pendingDiaryId = enqueuePendingDiary({ kind: 'notion', charId: char.id, charName: char.name, title, content, mood: mood || undefined });
-            const canWriteDiaryNow = typeof document === 'undefined' || document.visibilityState === 'visible';
-            if (canWriteDiaryNow) {
+            const pendingDiaryId = await enqueuePendingDiary({ kind: 'notion', charId: char.id, charName: char.name, title, content, mood: mood || undefined });
+            const canWriteDiaryNow = pendingDiaryId !== null && (typeof document === 'undefined' || document.visibilityState === 'visible');
+            if (pendingDiaryId === null) {
+                try {
+                    const result = await replyStep(async () => NotionManager.createDiaryPage(
+                        realtimeConfig.notionApiKey,
+                        realtimeConfig.notionDatabaseId,
+                        { title, content, mood: mood || undefined, characterName: char.name }
+                    ));
+                    if (result.success) {
+                        console.log('📔 [Diary] 写入成功:', result.url);
+                        await replyStep(async () => persistMessage({
+                            charId: char.id,
+                            role: 'system',
+                            type: 'text',
+                            content: `📔 ${char.name}写了一篇日记「${title}」`
+                        }));
+                        addToast(`📔 ${char.name}写了一篇日记!`, 'success');
+                    } else {
+                        console.error('📔 [Diary] 写入失败:', result.message);
+                        addToast(`日记写入失败: ${result.message}`, 'error');
+                    }
+                } catch (e) {
+                    ctx.replyRun?.check();
+                    console.error('📔 [Diary] 写入异常:', e);
+                }
+            } else if (canWriteDiaryNow) {
                 try {
                     const result = await replyStep(async () => NotionManager.createDiaryPage(
                         realtimeConfig.notionApiKey,
@@ -1398,7 +1422,7 @@ export async function applyAssistantPostProcessing(
                     ));
 
                     if (result.success) {
-                        removePendingDiary(pendingDiaryId);
+                        await removePendingDiary(pendingDiaryId);
                         console.log('📔 [Diary] 写入成功:', result.url);
                         await replyStep(async () => persistMessage({
                             charId: char.id,
@@ -1409,7 +1433,7 @@ export async function applyAssistantPostProcessing(
                         addToast(`📔 ${char.name}写了一篇日记!`, 'success');
                     } else {
                         // API 明确拒绝 (配置/权限问题, 重试也没用) → 丢弃 + 报错.
-                        removePendingDiary(pendingDiaryId);
+                        await removePendingDiary(pendingDiaryId);
                         console.error('📔 [Diary] 写入失败:', result.message);
                         addToast(`日记写入失败: ${result.message}`, 'error');
                     }
@@ -1481,9 +1505,35 @@ export async function applyAssistantPostProcessing(
             }
 
             // 预写日志 + 可见性判断, 同 Notion.
-            const pendingFsDiaryId = enqueuePendingDiary({ kind: 'feishu', charId: char.id, charName: char.name, title: fsTitle, content: fsContent, mood: fsMood || undefined });
-            const canWriteFsDiaryNow = typeof document === 'undefined' || document.visibilityState === 'visible';
-            if (canWriteFsDiaryNow) {
+            const pendingFsDiaryId = await enqueuePendingDiary({ kind: 'feishu', charId: char.id, charName: char.name, title: fsTitle, content: fsContent, mood: fsMood || undefined });
+            const canWriteFsDiaryNow = pendingFsDiaryId !== null && (typeof document === 'undefined' || document.visibilityState === 'visible');
+            if (pendingFsDiaryId === null) {
+                try {
+                    const result = await replyStep(async () => FeishuManager.createDiaryRecord(
+                        realtimeConfig.feishuAppId,
+                        realtimeConfig.feishuAppSecret,
+                        realtimeConfig.feishuBaseId,
+                        realtimeConfig.feishuTableId,
+                        { title: fsTitle, content: fsContent, mood: fsMood || undefined, characterName: char.name }
+                    ));
+                    if (result.success) {
+                        console.log('📒 [Feishu] 写入成功:', result.recordId);
+                        await replyStep(async () => persistMessage({
+                            charId: char.id,
+                            role: 'system',
+                            type: 'text',
+                            content: `📒 ${char.name}写了一篇日记「${fsTitle}」(飞书)`
+                        }));
+                        addToast(`📒 ${char.name}写了一篇日记! (飞书)`, 'success');
+                    } else {
+                        console.error('📒 [Feishu] 写入失败:', result.message);
+                        addToast(`飞书日记写入失败: ${result.message}`, 'error');
+                    }
+                } catch (e) {
+                    ctx.replyRun?.check();
+                    console.error('📒 [Feishu] 写入异常:', e);
+                }
+            } else if (canWriteFsDiaryNow) {
                 try {
                     const result = await replyStep(async () => FeishuManager.createDiaryRecord(
                         realtimeConfig.feishuAppId,
@@ -1494,7 +1544,7 @@ export async function applyAssistantPostProcessing(
                     ));
 
                     if (result.success) {
-                        removePendingDiary(pendingFsDiaryId);
+                        await removePendingDiary(pendingFsDiaryId);
                         console.log('📒 [Feishu] 写入成功:', result.recordId);
                         await replyStep(async () => persistMessage({
                             charId: char.id,
@@ -1504,7 +1554,7 @@ export async function applyAssistantPostProcessing(
                         }));
                         addToast(`📒 ${char.name}写了一篇日记! (飞书)`, 'success');
                     } else {
-                        removePendingDiary(pendingFsDiaryId);
+                        await removePendingDiary(pendingFsDiaryId);
                         console.error('📒 [Feishu] 写入失败:', result.message);
                         addToast(`飞书日记写入失败: ${result.message}`, 'error');
                     }

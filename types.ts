@@ -304,6 +304,8 @@ export interface OSTheme {
   chatInputStyle?: 'default' | 'rounded' | 'flat' | 'wechat' | 'ios' | 'telegram' | 'discord' | 'pixel';
   chatChromeStyle?: 'soft' | 'flat' | 'floating' | 'pixel';
   chatDefaultBubbleStyle?: string;
+  /** Wallpaper supplied by the active whitebox, underneath independent background selections. */
+  chatWhiteboxBackground?: { image: string; style: 'plain' | 'grid' | 'paper' | 'mesh'; css?: string } | null;
   chatBackground?: string;
   chatBackgroundStyle?: 'plain' | 'grid' | 'paper' | 'mesh';
   chatHeaderAlign?: 'left' | 'center';
@@ -331,10 +333,15 @@ export type ChatFineTuneFields = Pick<OSTheme,
   'chatBubbleFontSize' | 'chatBubbleLineHeight' | 'chatBubbleIndent' | 'chatSnapToEdge' |
   'chatModuleAlign'>;
 
-/** 角色级「聊天装扮」覆盖：enabled=true 才生效；生效时已定义的字段逐个覆盖全局，
+export type ChatAvatarChoice = Pick<ChatFineTuneFields,
+  'chatAvatarLayoutManual' | 'chatAvatarVisibility' | 'chatAvatarPlacement' | 'chatSnapToEdge'>;
+
+/** 角色级「聊天装扮」覆盖：enabled=true 时已定义的布局字段逐个覆盖全局，
  *  未定义的字段跟随全局（合并规则见 utils/chatFineTuneCss.ts 的 mergeChatFineTune）。 */
 export interface ChatFineTuneOverride extends ChatFineTuneFields {
   enabled?: boolean;
+  /** Personal avatar settings may be used while the rest of a saved role layout follows global. */
+  avatarWhileFollowing?: ChatAvatarChoice;
 }
 
 export interface AppearancePreset {
@@ -818,6 +825,11 @@ export interface RealtimeConfig {
   // 小红书配置 (MCP / Skills 双模式浏览器自动化)
   xhsEnabled: boolean;
   xhsMcpConfig?: XhsMcpConfig;
+
+  // 定位配置（位置分享：真实定位走高德 JS API，虚拟定位免配置）
+  locationEnabled?: boolean;
+  amapKey?: string;
+  amapSecurityJsCode?: string;
 
   // 缓存配置
   cacheMinutes: number;
@@ -2127,9 +2139,54 @@ export interface CharMusicProfile {
 
 export type CompanionTouchZone = 'head' | 'face' | 'hand' | 'body' | 'other';
 
+export type CompanionTouchPart = import('./utils/avatarTouchParts').AvatarTouchPart;
+
+/** Portable Cubism motion3 timeline owned by a custom action in this model's configuration. */
+export type AuthoredLive2DMotion = {
+  Version: 3;
+  Meta: {
+    Duration: number;
+    Fps: number;
+    Loop: boolean;
+    AreBeziersRestricted: boolean;
+    FadeInTime: number;
+    FadeOutTime: number;
+    CurveCount: number;
+    TotalSegmentCount: number;
+    TotalPointCount: number;
+    UserDataCount: number;
+    TotalUserDataSize: number;
+  };
+  Curves: Array<{ Target: 'Parameter'; Id: string; Segments: number[] }>;
+};
+
+/** 当前模型公开的可命中元素。id 由种类与 Cubism 原始 ID 组成。 */
+export interface Live2DTouchElement {
+  id: string;
+  kind: 'drawable' | 'part' | 'hitArea';
+  name: string;
+  parentName?: string;
+}
+
+export interface Live2DTouchBinding {
+  elementId: string;
+  zone: CompanionTouchZone;
+  part?: CompanionTouchPart;
+  /** 已有未标来源的记录按手工绑定处理。 */
+  source?: 'ai' | 'manual';
+}
+
+/** 当前模型的一组真实元素。尚未指定触摸部位的分组也会保存。 */
+export interface Live2DTouchGroup {
+  label: string;
+  elementIds: string[];
+  part?: CompanionTouchPart;
+}
+
 export interface AvatarTouchRegion {
   id: string;
   zone: CompanionTouchZone;
+  part?: CompanionTouchPart;
   /** Regions are normalized against this Live2D model's rendered bounds, not the screen. */
   shape: 'ellipse';
   /** Ellipse center and size, all in model-local 0..1 coordinates. */
@@ -2378,6 +2435,10 @@ export interface CharacterProfile {
       };
       /** 用户为这个 Live2D 模型单独圈选的触摸区域；未命中时仍回退模型自己的 HitArea。 */
       touchRegions?: AvatarTouchRegion[];
+      /** 当前模型的真实元素与触摸部位的对应关系。旧模型可以只保留圈选区域。 */
+      touchBindings?: Live2DTouchBinding[];
+      /** 随当前模型校准保存的部件分组。 */
+      touchGroups?: Live2DTouchGroup[];
       /** model3.json Groups 中声明的口型参数；没有声明时使用标准参数。 */
       lipSyncParameterIds: string[];
       /** 每个模型自己的动作/表情权限。AI 只能调用 permission=ai 的项目。 */
@@ -2389,6 +2450,7 @@ export interface CharacterProfile {
           file: string;
           group?: string;
           index?: number;
+          authoredMotion?: AuthoredLive2DMotion;
           expressionId?: string;
           /** kind=params 时要推到的参数目标值列表。 */
           params?: Array<{ id: string; value: number }>;
@@ -2485,6 +2547,7 @@ export interface CharacterProfile {
   chatIndependentParts?: import('./utils/whiteboxParts').WhiteboxPart[];
   /** Explicitly followed components inside an otherwise isolated outfit. */
   chatFollowWhiteboxParts?: import('./utils/whiteboxParts').WhiteboxPart[];
+  chatWhiteboxBackground?: OSTheme['chatWhiteboxBackground'];
   chatBackground?: string;
   contextLimit?: number;
   /**
@@ -3348,6 +3411,8 @@ export interface FullBackupData {
     fanwaiStories?: FanwaiStory[];
     collectedLetters?: LetterRecord[];
     localState?: Record<string, string>;
+    /** 导出时关了「导出文件包含 API 密钥」，登记过的密钥字段都是空的；恢复时保留本机已有的（utils/backupSecrets.ts）。 */
+    apiKeysStripped?: boolean;
     theme?: OSTheme;
     apiConfig?: APIConfig;
     pushVapid?: { vapidPublicKey: string; vapidPrivateKey: string; vapidEmail?: string; updatedAt?: number; };
@@ -3477,6 +3542,7 @@ export interface FullBackupData {
     roomPlates?: any[];      // 房间门牌（情景→语义固化层）
     digestReports?: any[];   // 消化日志（每角色最近 30 条）
     memoryPalaceHighWaterMarks?: Record<string, number>; // charId → lastProcessedMsgId
+    localDocuments?: Record<string, unknown>; // 个人音乐、聊天草稿和待写日记，按明确的键名恢复
     memoryPalaceProgress?: Record<string, string>; // 每角色的消化进度和最近召回回执
     memoryPalaceFlags?: Record<string, string>; // mp_personality_tried_* / mp_first_archive_notice_* 等 UI 标记
     cloudBackupConfig?: CloudBackupConfig;

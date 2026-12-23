@@ -8,6 +8,15 @@ import { blobStore } from './blobStore';
 const putImageBlob = (blob: Blob) => blobStore.put(blob);
 import { tryAcquireMaintenanceLock, releaseMaintenanceLock } from './maintenanceLock';
 
+if (typeof navigator !== 'undefined' && !navigator.locks) {
+    Object.defineProperty(navigator, 'locks', {
+        value: Object.create({
+            query: async () => ({ held: [], pending: [] }),
+            request: async (_name: string, optsOrCb: any, cb?: any) => (typeof optsOrCb === 'function' ? optsOrCb({}) : cb({})),
+        }),
+        configurable: true,
+    });
+}
 // fake-indexeddb 已由 test-setup.ts 注入。
 // 这组用例钉住令牌合并（引用搬家）的几条生死线：
 //   1. 边界：令牌 A 是令牌 B 的前缀时，改 A 不能伤到 B（裸字符串 replaceAll 会踩）；
@@ -204,7 +213,7 @@ describe('与孤儿 GC 的配合', () => {
         expect([...REF_SOURCE_STORES]).toEqual(
             [
                 'daily_schedule', 'anniversaries', 'life_records', 'workout_routines', 'characters', 'messages', 'cc_custom_parts', 'songs', 'gallery', 'assets', 'themes', 'emojis',
-                'user_profile', 'social_posts', 'groups', 'character_groups', 'story_theater_masks',
+                'user_profile', 'social_posts', 'groups', 'character_groups',
                 'bank_data', 'pixel_home_assets',
             ],
         );

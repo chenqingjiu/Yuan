@@ -19,7 +19,7 @@ describe('启动只读桌面外观用到的资源', () => {
         ];
         const unwanted = [
             'voice_msg_1', 'voice_msg_2', 'voice_msg_3', 'tts_abc', 'tts_def',
-            'song_cache_1', 'ls_mirror_v1', 'mp_hwm_v1_c1',
+            'song_cache_1', 'friend_feed_v1', 'ls_mirror_v1', 'mp_hwm_v1_c1',
             // 紧挨着前缀范围两端的键，不该被圈进来
             'icon', 'icon`x', 'icons_x', 'widget', 'widgets', 'deco', 'decoy', 'appearance_preset', 'wallpaper_backup',
         ];

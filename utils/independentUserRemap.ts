@@ -2,20 +2,26 @@ import { createLocalId } from './localId';
 import { collectBlobRefs } from './backupBlobs';
 import { isSharedSpaceKey } from './userSpaces';
 import { isCanaryDeviceStorageKey } from './releaseChannel';
+import { NAV_APPEARANCE_KEY } from './floatingSettings';
 import { RECALL_RECEIPT_PREFIX } from './memoryPalace/recallReceipts';
 import { PET_STATE_KEY } from './desktopPet/petRecord';
 import { isSelfPet } from './desktopPet/self';
 import type { PetState } from './desktopPet/state';
+import { MARKET_RECORD_ID } from './vrWorld/marketStore';
+import { isDisposableLocalKey, parseLegacyCreatorDraftKey } from './localDocumentKeys';
+import { isChatDraft } from './localDocumentBackup';
 
 // 「迁入为新用户」改编号规则的唯一一份。整份数据一次改完的 remapIndependentUser（independentUserImport.ts）也调用这里。
 export const newImportedBlobId = () => `b_${Date.now().toString(36)}_${createLocalId().replace(/-/g, '')}`;
 
 /** Connections and pending deliveries belong to the original installation, not the copied history. */
 export const canMigrateLocalKey = (key: string) => !isSharedSpaceKey(key) && !isCanaryDeviceStorageKey(key)
+    && !isDisposableLocalKey(key) && !parseLegacyCreatorDraftKey(key)
+    && key !== NAV_APPEARANCE_KEY
     && !/location|geolocation|latitude|longitude|privacy|user_spaces_catalog|import.*progress|^sully_(?:user_spaces|active_user_space|space_)|amsg|active.?msg|push_|notification_target|pending.*(?:job|result)/i.test(key);
 
 const referenceField = (key: string) => /(?:Ids?|_ids?)$/.test(key)
-    || ['id', 'key', 'sender', 'author', 'owner', 'speaker', 'target', 'from', 'to', 'members', 'participants', 'romanticPairs', 'relatedTo', 'bubbleStyle', 'recordedBy'].includes(key);
+    || ['id', 'key', 'sender', 'author', 'owner', 'speaker', 'target', 'from', 'to', 'members', 'participants', 'deliveredTo', 'romanticPairs', 'relatedTo', 'bubbleStyle', 'recordedBy'].includes(key);
 const opaque = (value: unknown) => value instanceof Blob || value instanceof Date || value instanceof ArrayBuffer || ArrayBuffer.isView(value);
 const proseFields = new Set(['name', 'title', 'description', 'systemPrompt', 'prompt', 'instructions', 'text', 'content', 'summary', 'capsuleNote', 'witnessNote', 'body', 'reason', 'thought']);
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -47,6 +53,9 @@ export function createIndependentUserRemap(blobIds: Map<string, string>) {
         if (!blobIds.has(id)) blobIds.set(id, newImportedBlobId());
         return blobIds.get(id)!;
     };
+    /** 引用字段里的一个编号迁入后变成什么。 */
+    const reference = (value: string) => blobIds.get(value) || remapKey(value);
+    // 桌宠阵容和合影里有几处用短字段记参与者。
     const participant = (id: string) => isSelfPet(id) ? id : charIds.get(id) ?? id;
     const remapPetParticipants = (state: PetState) => {
         if (Array.isArray(state.active)) state.active = state.active.map(participant);
@@ -74,7 +83,7 @@ export function createIndependentUserRemap(blobIds: Map<string, string>) {
             }
             const refs = new Set<string>(); collectBlobRefs(value, refs);
             if (refs.size) return value.replace(/blobref:([A-Za-z0-9_]+)/g, (_all, id) => `blobref:${assetId(id)}`);
-            if (referenceField(key)) return blobIds.get(value) || remapKey(value);
+            if (referenceField(key)) return reference(value);
             return value;
         }
         if (!value || typeof value !== 'object' || opaque(value)) return value;
@@ -84,6 +93,11 @@ export function createIndependentUserRemap(blobIds: Map<string, string>) {
         for (const [field, item] of Object.entries(value)) {
             if (field === 'data' && value.id === PET_STATE_KEY) {
                 result.data = walk(item, PET_STATE_KEY);
+                continue;
+            }
+            // Cubism IDs and hand-drawn region IDs refer only to this model, even when they contain a character ID.
+            if (value.format === 'live2d' && ['touchGroups', 'touchBindings', 'touchRegions', 'actions', 'activeWardrobeActionId', 'lipSyncParameterIds'].includes(field)) {
+                result[field] = structuredClone(item);
                 continue;
             }
             // Image messages and structured cards carry references in content; ordinary prose does not.
@@ -103,7 +117,7 @@ export function createIndependentUserRemap(blobIds: Map<string, string>) {
     };
     const cleanLocal = (values: Record<string, any>) => Object.fromEntries(Object.entries(values)
         .filter(([key]) => canMigrateLocalKey(key))
-        .map(([key, value]) => [remapKey(key), walk(value, key)]));
+        .map(([key, value]) => [remapKey(key), isChatDraft(key) ? value : walk(value, key)]));
 
     return {
         noteCharacter(id: unknown) {
@@ -123,8 +137,10 @@ export function createIndependentUserRemap(blobIds: Map<string, string>) {
             pattern = charIds.size ? new RegExp(`(^|[_:/#-])(${[...charIds.keys()].sort((a, b) => b.length - a.length).map(escape).join('|')})(?=$|[_:/#-])`, 'g') : null;
         },
         newId: (id: string) => ids.get(id),
+        reference,
         /** 主库一行；返回 null 表示这行属于原来那台设备，不迁入。 */
         row(store: string, row: any): any {
+            if (store === 'vr_settings' && row.id === MARKET_RECORD_ID) return { id: MARKET_RECORD_ID, raw: walk(row.raw) };
             if (store === 'assets' && /user_spaces_catalog|amsg|active.?msg|pending.*(?:job|result)/i.test(row.id)) return null;
             const copy = walk(row);
             if (store === 'characters') {

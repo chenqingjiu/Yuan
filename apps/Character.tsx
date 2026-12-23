@@ -534,10 +534,8 @@ const Character: React.FC<{ profileCharacterId?: string }> = ({ profileCharacter
           try {
               setIsCompressing(true);
               const processedBase64 = await processImage(file);
-              // 头像存令牌，二进制单独躺在 blob_assets 里（省掉 base64 那 ~33% 的膨胀）。
-              // 同一张图之前存过就复用它的令牌；转不动时原样还回这条 data URL，图不会丢。
-              handleChange('avatar', await migrateDataUrlToRef(processedBase64));
-              addToast('头像上传成功', 'success');
+              const avatar = await migrateDataUrlToRef(processedBase64);
+              if (editingId) updateCharacter(editingId, { avatar }).then(() => addToast('头像上传成功', 'success'));
           } catch (error: any) { 
               addToast(error.message || '图片处理失败', 'error'); 
           } finally {

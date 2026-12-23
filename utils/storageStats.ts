@@ -127,9 +127,14 @@ export const STORAGE_CATEGORY_LABELS = {
     ttsCache: '角色语音缓存',
     fonts: '导入的字体',
     appearance: '外观与系统素材',
+    localDocuments: '本机设置与应用存档',
     apiLog: 'API 调用记录',
     collaboration: '协同工作',
+    desktopPet: '随行桌宠',
     activeMsg: '主动消息',
+    watch: '观影室',
+    fanwai: '拾光',
+    wish: '愿闻分享',
     other: '其他数据',
 } as const;
 
@@ -204,6 +209,14 @@ const STORE_CATEGORY: Record<string, StorageCategoryKey> = {
     vr_presets: 'vrWorld',
     vr_letters: 'vrWorld',
     vr_settings: 'vrWorld',
+    watch_records: 'watch',
+    fanwai_stories: 'fanwai',
+    collected_letters: 'fanwai',
+    wish_rss_articles: 'wish',
+    wish_rss_seen: 'wish',
+    wish_essays: 'wish',
+    wish_works: 'wish',
+    // 用户装的第三方 App 合计一行，逐个 App 的占用在应用管理里看
 };
 
 /** 图片和模型混住的那张表，二进制部分要按 MIME 二次分流。 */
@@ -215,11 +228,14 @@ export function categoryOfStore(storeName: string): StorageCategoryKey {
 
 /**
  * assets 表的 key 前缀 → 类别。这张表里住着好几个 App 的东西（聊天语音、语音缓存、
- * 生成的歌……），只按表名算会全部记成外观素材。
+ * 生成的歌、哔哔的整份数据……），只按表名算会全部记成外观素材。
  * 只列占地方的和能说清归属的；没列的 key 算「外观与系统素材」，所以这张表不用列全。
  */
 const ASSET_KEY_CATEGORY: [prefix: string, category: StorageCategoryKey][] = [
+    ['desktop_pet_', 'desktopPet'],
+    ['vector_closet_', 'desktopPet'],
     ['voice_msg_', 'chat'],
+    ['usage_stats_', 'chat'],           // 使用统计的分段缓存，从聊天记录算出来，聊得多的人能到几百 KB
     ['tts_', 'ttsCache'],
     ['acestep_', 'songwriting'],
     ['mmmusic_', 'songwriting'],
@@ -392,7 +408,7 @@ export async function measureStoreUsage(
                     store: storeName,
                     ...(category ? { category } : {}),
                     bytes: scaled(part.bytes),
-                    count: categoryOfKey ? scaled(part.sampled) : count,
+                    count: categoryOfKey || category ? scaled(part.sampled) : count,
                     estimated: step !== 1,
                     binaryBytes: scaledBinary,
                 };
@@ -405,7 +421,22 @@ export async function measureStoreUsage(
             const category = categoryOfKey?.(cursor.key);
             let part = parts.get(category);
             if (!part) { part = { bytes: 0, sampled: 0, binaryBytes: {} }; parts.set(category, part); }
-            const m = measureValue(cursor.value);
+            const row = cursor.value;
+            const pet = (storeName === 'characters' || storeName === 'user_profile') && row.chibiStudio?.vectorPet;
+            // The project is embedded in its owner. Split its bytes without
+            // counting a second row or serializing the uploaded artwork twice.
+            const m = measureValue(pet ? { ...row, chibiStudio: { ...row.chibiStudio, vectorPet: null } } : row);
+            if (pet) {
+                const usage = measureValue(pet);
+                const group = parts.get('desktopPet') ?? { bytes: 0, sampled: 0, binaryBytes: {} };
+                group.bytes += usage.bytes;
+                for (const [kind, bytes] of Object.entries(usage.binaryBytes)) {
+                    const key = kind as BinaryKind;
+                    group.binaryBytes[key] = (group.binaryBytes[key] ?? 0) + (bytes ?? 0);
+                }
+                parts.set('desktopPet', group);
+                m.bytes -= 4; // Remove the JSON null placeholder.
+            }
             part.bytes += m.bytes;
             part.sampled++;
             for (const [kind, bytes] of Object.entries(m.binaryBytes)) {
@@ -579,6 +610,14 @@ export function calibrateBreakdown(breakdown: StorageBreakdown, actualBytes: num
     };
 }
 
+/**
+ * 浏览器报的总量比明细合计多出 1 GB 以上，多半是账面虚高：Safari 每写一次备份临时文件，就按写完后的
+ * 整个文件大小再记一笔，删掉也不回落，进程重启才按实际重算（见 docs/backup-pipeline.md「平台事实」）。
+ */
+export function isUsageEstimateInflated(usageBytes: number | null, breakdownBytes: number | null): boolean {
+    return usageBytes != null && breakdownBytes != null && usageBytes - breakdownBytes > 1024 ** 3;
+}
+
 // ─── 字节数格式化 ──────────────────────────────────────────────
 
 /** 给界面用的人话大小。null / 负数一律回「—」，不要显示 0 B 骗人。 */
@@ -604,6 +643,7 @@ export function categoryOfDatabase(name: string): StorageCategoryKey | undefined
     if (/^AetherOS_Data(__|$)/.test(name)) return undefined;
     if (/^SullyOS_Collaboration(__|$)/.test(name)) return 'collaboration';
     if (name === 'SullyOS_CharacterSafety') return 'characters';
+    if (name === 'SullyOS_LocalDocuments') return 'localDocuments';
     if (name === 'sully-home-resource-packs') return 'roomPacks';
     if (name === 'sully-local-music') return 'music'; // 音乐 App 本地曲库导入的音频，见 utils/localMusic.ts
     // 主动消息的收件箱、Service Worker 的日志和去重库
@@ -612,7 +652,7 @@ export function categoryOfDatabase(name: string): StorageCategoryKey | undefined
 }
 
 /** 浏览器不给枚举库列表时的兜底名单（主库单独走 openDB，不在这里）。 */
-const FALLBACK_DATABASE_NAMES = ['ActiveMsg', 'SullyOS_CharacterSafety'];
+const FALLBACK_DATABASE_NAMES = ['ActiveMsg', 'SullyOS_CharacterSafety', 'SullyOS_LocalDocuments'];
 
 async function listDatabaseNames(): Promise<string[]> {
     if (typeof indexedDB === 'undefined') return [];

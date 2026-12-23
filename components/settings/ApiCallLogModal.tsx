@@ -298,8 +298,6 @@ const ApiCallLogModal: React.FC<ApiCallLogModalProps> = ({ isOpen, onClose, embe
                                     {e.model?.trim() || '—'}
                                     <span className={swapped ? 'font-semibold text-amber-700' : ''}> · 后端自报 {e.backendModel || '未返回'}{swapped ? ' ⚠️' : ''}</span>
                                 </div>
-                                {/* 自定义 App 写进来的数据连带引出的调用，比如角色接 App 发的哔哔动态 */}
-                                {e.initiatedBy && <div className="mt-1 pl-[26px] text-xs text-slate-500 break-words">来源 {`${e.initiatedBy.appName}（自定义 App）· ${e.initiatedBy.purposeLabel}`}</div>}
                                 <div className="mt-1 pl-[26px] flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500">
                                     {!ok && !e.superseded && !e.pending && <span className="font-bold text-red-600">{statusLabel}</span>}
                                     {e.pending && !e.superseded && <span className="font-bold text-amber-700">{statusLabel}</span>}

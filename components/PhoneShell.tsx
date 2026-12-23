@@ -116,7 +116,12 @@ import { UpdateNotificationController } from './UpdateNotificationEvent';
 import { shouldShowUpdateNotification, markUpdateNotificationsSeen } from '../utils/updateNoticeQueue';
 import CanaryChangelog, { CANARY_CHANGELOG_ON_BOOT } from './CanaryChangelog';
 import { BackupReminderController } from './BackupReminderEvent';
-import { shouldShowBackupReminder, markBackupReminderShown, daysSinceLastBackup } from '../utils/backupReminder';
+import { shouldShowBackupReminder, markBackupReminderShown, daysSinceLastBackup, subscribeToBackupDone } from '../utils/backupReminder';
+import { handleRestoredBackupShare } from '../utils/shareExport';
+import AutoBackupSetupDialog from './AutoBackupSetupDialog';
+import { useAutoBackup } from '../hooks/useAutoBackup';
+import { isAutoBackupSupported, updateAutoBackupSettings } from '../utils/autoBackup';
+import { autoBackupIntervalEventLabel, autoBackupKeepEventLabel, readAutoBackupState, shouldShowAutoBackupSetup, type AutoBackupSettings } from '../utils/autoBackupState';
 import { formatBytes } from '../utils/format';
 import { trackEvent, shouldShowAnalyticsNotice, answerAnalyticsNotice, whenAnalyticsNoticeResolved } from '../utils/analytics';
 import AnalyticsNoticePopup from './os/AnalyticsNoticePopup';
@@ -731,18 +736,37 @@ const PhoneShell: React.FC = () => {
   // 还有没看的公告就整轮让位：既防同一轮 effects 里抢先弹出，也防用户点「立刻体验」跳进 App 后被后面的提醒盖住。
   const beforeBackupBlocked = beforeUpdateBlocked || showUpdateNotification || shouldShowUpdateNotification();
 
-  // 「该备份啦」提醒 — local-first 数据只在本机，隔 N 天（默认 7，可在设置里改）没导出就弹一次
+  // 自动备份：回到前台时到点就不出声地备份一份（iOS 包，docs/auto-backup.md）
+  useAutoBackup();
+
+  // 「该备份啦」提醒 — local-first 数据只在本机，隔 N 天（默认 7，可在设置里改）没导出就弹一次。
+  // iOS 包在这个位置先弹一次自动备份设置；之后自动备份每成功一次都算备份过，提醒只在它关着或一直失败时出现。
   const [showBackupReminder, setShowBackupReminder] = useState(false);
+  const [showAutoBackupSetup, setShowAutoBackupSetup] = useState(false);
+  useEffect(() => {
+    if (Capacitor.getPlatform() !== 'android') return;
+    const restored = CapApp.addListener('appRestoredResult', handleRestoredBackupShare)
+      .catch(error => { console.warn('[backup] 无法接收系统分享回执', error); });
+    return () => { void restored.then(listener => { if (listener) void listener.remove(); }); };
+  }, []);
   useEffect(() => {
     if (beforeBackupBlocked) return;
     if (!isDataLoaded || isLocked) return;
+    if (isAutoBackupSupported() && shouldShowAutoBackupSetup(readAutoBackupState())) {
+      setShowAutoBackupSetup(true);
+      trackEvent('弹出自动备份设置');
+      return;
+    }
     if (shouldShowBackupReminder()) {
       setShowBackupReminder(true);
       // 只报「从未备份 / 已过期」这一个二选一，不报具体天数、也不报用户设的提醒间隔。
       trackEvent('弹出该备份啦提醒', { state: daysSinceLastBackup() == null ? '从未备份' : '已过期' });
-    }
+    } else setShowBackupReminder(false);
+    return subscribeToBackupDone(() => {
+      if (!shouldShowBackupReminder()) setShowBackupReminder(false);
+    });
   }, [beforeBackupBlocked, isDataLoaded, isLocked]);
-  const beforeChangelogBlocked = beforeBackupBlocked || showBackupReminder;
+  const beforeChangelogBlocked = beforeBackupBlocked || showBackupReminder || showAutoBackupSetup;
 
   // canary 更新日志：排在启动提醒的最后，正式版里永远是空的（docs/canary-channel.md「更新日志」）。
   const [showCanaryChangelog, setShowCanaryChangelog] = useState(false);
@@ -755,6 +779,16 @@ const PhoneShell: React.FC = () => {
     setShowCanaryChangelog(true);
   }, [beforeChangelogBlocked, isDataLoaded, isLocked]);
   const invitationBlocked = beforeChangelogBlocked || showCanaryChangelog;
+
+  const confirmAutoBackupSetup = (settings: AutoBackupSettings) => {
+    updateAutoBackupSettings({ ...settings, setupDialogSeen: true });
+    setShowAutoBackupSetup(false);
+    trackEvent('确认自动备份设置', {
+      自动备份: settings.enabled ? '开' : '关',
+      频率: autoBackupIntervalEventLabel(settings),
+      保留份数: autoBackupKeepEventLabel(settings),
+    });
+  };
 
   const dismissBackupReminder = () => {
     markBackupReminderShown();
@@ -1241,6 +1275,9 @@ const PhoneShell: React.FC = () => {
          ready={isDataLoaded && !isLocked && (bootDone || !bootAnimationEnabled)}
          blocked={activeApp !== AppID.Launcher || !!suspendedCall || !!errorDialog || !sysIdle || invitationBlocked}
        />
+       {!beforeBackupBlocked && showAutoBackupSetup && (
+         <AutoBackupSetupDialog onConfirm={confirmAutoBackupSetup} />
+       )}
        {/* 「该备份啦」提醒（local-first 数据只在本机，隔 N 天没导出弹一次） */}
        {!beforeBackupBlocked && showBackupReminder && (
          <BackupReminderController

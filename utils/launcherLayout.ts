@@ -520,6 +520,22 @@ export function gridCellFromPoint(point: { x: number; y: number }, grid: Launche
  * 恢复不含坐标布局的旧备份走 updateTheme(data.theme)，这时应让备份里的图标顺序生效，
  * 而不是被本机已有的坐标布局盖住；桌面自己保存竖屏布局时两个键总是一起传，不受影响。
  */
+/** 底栏最多放几个 App。 */
+export const DOCK_CAPACITY = 4;
+
+/**
+ * 底栏上显示的 App。存过 launcherDockOrder 就照存的来：可以少于 4 个甚至一个不剩；存着的 App 在这里看不见时
+ * 不显示也不占位，但留在存储里（保存时由 keepHiddenEntries 放回原位）。没存过用默认的几个。
+ * 超出容量的只显示前几个，多出来的回到网格。
+ */
+export function resolveDockApps(saved: unknown, defaults: readonly string[], availableApps: readonly string[]): string[] {
+    const available = new Set(availableApps);
+    const list: readonly unknown[] = Array.isArray(saved) ? saved : defaults;
+    return list
+        .filter((id, index): id is string => typeof id === 'string' && available.has(id) && list.indexOf(id) === index)
+        .slice(0, DOCK_CAPACITY);
+}
+
 export function resetLayoutsForLegacyOrder<T extends Partial<OSTheme>>(updates: T): T {
     if (!('launcherAppOrder' in updates) || 'launcherLayouts' in updates) return updates;
     return { ...updates, launcherLayouts: undefined };
