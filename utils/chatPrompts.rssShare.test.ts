@@ -44,6 +44,16 @@ describe('愿闻分享卡片注入正文全文', () => {
         expect(payload).toContain('别假装看过链接里的原文');
     });
 
+    it('正文被截断时不声称已读完全文，并禁止编造未拿到的部分', () => {
+        const msg = shareMessage('文章开头部分');
+        (msg.metadata as any).rssShare.fullTextTruncated = true;
+        const { apiMessages } = ChatPrompts.buildMessageHistory([msg], 10, char, user, []);
+        const payload = JSON.stringify(apiMessages);
+        expect(payload).toContain('原文过长，以下为前面部分');
+        expect(payload).toContain('没拿到的内容不要编造');
+        expect(payload).not.toContain('你已读完全文');
+    });
+
     it('角色自己分享给用户的卡片也带着正文', () => {
         const body = '这是我读到的正文细节，关于旧书店的窗。';
         const { apiMessages } = ChatPrompts.buildMessageHistory([shareMessage(body, 'assistant')], 10, char, user, []);

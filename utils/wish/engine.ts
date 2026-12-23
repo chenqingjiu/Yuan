@@ -380,10 +380,10 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
             let feedback = new Map<string, { thought?: string; share?: boolean }>();
             if (selected.some((_, i) => fullList[i].fullText.length >= ARTICLE_MIN_BODY_CHARS)) {
                 const articlePrompts = selected.map(({ cand }, i) =>
-                    `【${i + 1}】id: ${cand.id}\n标题：${cand.title}\n来源：${cand.feed}\n正文：\n${fullList[i].fullText || `（没抓到正文，只有摘要：${cand.summary}）`}`).join('\n\n');
+                    `【${i + 1}】id: ${cand.id}\n标题：${cand.title}\n来源：${cand.feed}\n${fullList[i].fullText ? `正文：\n${fullList[i].fullText}` : `（没抓到正文，只有摘要：${cand.summary}）`}`).join('\n\n');
                 convo.push({
                     role: 'user',
-                    content: `你刚选中了下面 ${selected.length} 篇文章，下面是正文全文。请逐篇写一句你自己的感想（一两句，像写给自己，别整段复述），并决定要不要分享给${user.name}。只输出 JSON 数组：[{"id":"...","thought":"...","share":true/false}]。\n\n${articlePrompts}`,
+                    content: `你刚选中了下面 ${selected.length} 篇文章。有「正文」的按正文写；标了「没抓到正文」的只能依据摘要，信息不够就少写或直说没读到，不要编造文章里没有的内容，也别假装看过原文。请逐篇写一句你自己的感想（一两句，像写给自己，别整段复述），并决定要不要分享给${user.name}。只输出 JSON 数组：[{"id":"...","thought":"...","share":true/false}]。\n\n${articlePrompts}`,
                 });
                 try {
                     const readRaw = await callWakeModel(deps, convo);
