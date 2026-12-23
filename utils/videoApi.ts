@@ -38,8 +38,9 @@ const RATE_LIMIT_RETRY_DELAYS = [1_000, 2_000];
 
 const VIDEO_PROMPT = `请按时间顺序描述这段视频里实际发生的内容，供另一个看不到视频的对话模型理解。
 1. 画面怎么变：主体、动作、场景，按先后顺序说清楚；
-2. 有人说的话原样记下来，尽量标出大致时间（第几秒）；
-3. 画面里的文字、界面信息原样写出。
+2. 同一个物体在不同帧里位置不同，是它在移动，按先后描述运动过程，不要当成多个静止物体，也不要说「固定静态图像」；
+3. 有人说的话原样记下来，尽量标出大致时间（第几秒）；
+4. 画面里的文字、界面信息原样写出。
 不要猜测画面外的事，不要寒暄，不要总结意义，只描述看到的；看不清就写看不清。输出 200~400 字。`;
 
 /**
@@ -156,7 +157,7 @@ export async function describeVideoWithVideoApi(
         const text = truncated ? `${VIDEO_PROMPT}\n\n${VIDEO_TRUNCATED_PROMPT}` : VIDEO_PROMPT;
 
         const videoUrlPart = /siliconflow\.(cn|com)/i.test(baseUrl)
-            ? { url: dataUrl, detail: 'high', max_frames: 16, fps: 1 }
+            ? { url: dataUrl, detail: 'high', max_frames: 16, fps: 4 }
             : { url: dataUrl };
 
         const sendOnce = async (): Promise<string> => {

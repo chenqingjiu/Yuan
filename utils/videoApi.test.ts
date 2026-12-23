@@ -166,7 +166,7 @@ describe('describeVideoWithVideoApi', () => {
         expect(body.messages[0].content[0].video_url).toMatchObject({
             detail: 'high',
             max_frames: 16,
-            fps: 1,
+            fps: 4,
         });
     });
 });
