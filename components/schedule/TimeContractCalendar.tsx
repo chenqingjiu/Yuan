@@ -1,7 +1,7 @@
 import { BookOpen } from '@phosphor-icons/react';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type { Anniversary, CharacterProfile, Task } from '../../types';
-import { getDayFestival, prefetchFestivals, type DayFestivalInfo } from '../../utils/calendarFestivals';
+import { calendarFestivalMark, type CalendarFestivalMark } from '../../utils/calendarFestivals';
 import { AppID } from '../../types';
 import { useLocalDateKey } from '../../hooks/useLocalDateKey';
 import { parseLocalDateKey } from '../../utils/localDate';
@@ -33,7 +33,6 @@ export default function TimeContractCalendar({ contentColor, openApp, anniversar
     const [month, setMonth] = useState(() => today.slice(0, 7));
     const [selectedDate, setSelectedDate] = useState<string | null>(null);
     const [page, setPage] = useState(0);
-    const [festivalTick, setFestivalTick] = useState(0);
     const monthEntries = useMemo(() => calendarEntries(anniversaries, tasks, month), [anniversaries, tasks, month]);
     const [filter,setFilter] = useState<'all' | 'contract' | 'personal'>('all');
     const visibleEntries = monthEntries.filter(e => (!selectedDate || e.date === selectedDate)
@@ -43,24 +42,17 @@ export default function TimeContractCalendar({ contentColor, openApp, anniversar
     const first = parseLocalDateKey(`${month}-01`)!;
     const days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
     const monthLabel = `${first.getFullYear()}年${first.getMonth() + 1}月`;
-    const festivalYear = first.getFullYear();
     const monthFestivals = useMemo(() => {
-        const out: DayFestivalInfo[] = [];
+        const out: CalendarFestivalMark[] = [];
         for (let d = 1; d <= days; d++) {
-            const info = getDayFestival(`${month}-${String(d).padStart(2, '0')}`);
-            if (info) out.push(info);
+            const date = `${month}-${String(d).padStart(2, '0')}`;
+            const mark = calendarFestivalMark(date);
+            if (mark) out.push(mark);
         }
         return out;
-    }, [month, days, festivalTick]);
+    }, [month, days]);
     const festivalByDate = useMemo(() => new Map(monthFestivals.map(info => [info.date, info])), [monthFestivals]);
     const visibleFestivals = selectedDate ? monthFestivals.filter(info => info.date === selectedDate) : monthFestivals;
-    useEffect(() => {
-        let alive = true;
-        void prefetchFestivals(festivalYear).then(updated => {
-            if (alive && updated) setFestivalTick(v => v + 1);
-        });
-        return () => { alive = false; };
-    }, [festivalYear]);
     const undated = tasks.filter(t=>!t.isCompleted && !t.deadline);
     function openEntry(personal: boolean, anniversary = false, resourceId?: string, characterId?: string) {
         const appId = personal ? AppID.LifeRecord : AppID.Schedule;
@@ -91,13 +83,13 @@ export default function TimeContractCalendar({ contentColor, openApp, anniversar
                     const anniversary = monthEntries.some(e => e.date === date && e.kind === 'anniversary');
                     const task = monthEntries.some(e => e.date === date && e.kind === 'task');
                     const festival = festivalByDate.get(date);
-                    const festivalNames = festival?.names.join(' · ') || '';
-                    const shortFestival = festival ? (festival.type === 'workday' ? '补班' : festival.names[0].slice(0, 3)) : '';
+                    const festivalNames = festival?.name || '';
+                    const shortFestival = festival?.label || '';
                     return <button key={index} aria-label={`${date}${anniversary ? ' 纪念日' : ''}${task ? ' 待办' : ''}${festivalNames ? ` ${festivalNames}` : ''}`} aria-pressed={selectedDate === date}
                         title={festivalNames || undefined}
                         onClick={() => { setSelectedDate(selectedDate === date ? null : date); setPage(0); trackDiaryEvent('浏览时光契约日历', { action: 'select_day' }); }}
                         aria-current={today === date ? 'date' : undefined}
-                        className={`contract-day relative ${anniversary ? 'has-anniversary' : ''}${festival ? ` has-festival festival-${festival.type}` : ''}`}>
+                        className={`contract-day relative ${anniversary ? 'has-anniversary' : ''}${festival ? ' has-festival' : ''}`}>
                         <span className="contract-day-number">{day}</span>{shortFestival && <span aria-hidden className="contract-festival-label">{shortFestival}</span>}{task && <span aria-hidden className="contract-task-dot" />}
                     </button>;
                 })}
@@ -115,7 +107,7 @@ export default function TimeContractCalendar({ contentColor, openApp, anniversar
             <div key={`${month}-${selectedDate}-${filter}-${safePage}`} data-calendar-list className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain no-scrollbar">
                 {visibleFestivals.map(info => <div key={info.date} className="contract-festival-row flex gap-3 w-full py-3 text-left">
                     <span className="contract-entry-date shrink-0">{info.date.slice(5).replace('-', '/')}</span>
-                    <span className="min-w-0"><span className="block text-sm font-medium break-words">{info.names.join(' · ')}</span><span className="block text-[10px] mt-1 opacity-70">{info.type === 'holiday' ? '节庆 · 放假' : info.type === 'workday' ? '调休补班' : '节庆'}</span></span>
+                    <span className="min-w-0"><span className="block text-sm font-medium break-words">{info.name}</span><span className="block text-[10px] mt-1 opacity-70">节庆</span></span>
                 </div>)}
                 {visibleEntries.slice(safePage * 50, safePage * 50 + 50).map(entry => <button key={`${entry.kind}-${entry.id}`} onClick={() => openEntry(!!entry.personal,entry.kind === 'anniversary',entry.id,entry.characterId)} className="contract-record flex gap-3 w-full py-3 text-left">
                     <span className="contract-entry-date shrink-0">{entry.date.slice(5).replace('-', '/')}</span>

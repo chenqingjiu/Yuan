@@ -167,8 +167,7 @@
     font-weight: 700;
 }
 
-.contract-day.festival-holiday .contract-day-number,
-.contract-day.festival-normal .contract-day-number {
+.contract-day.has-festival .contract-day-number {
     color: var(--festival);
 }
 
@@ -198,10 +197,6 @@
     white-space: nowrap;
     max-width: 100%;
     overflow: hidden;
-}
-
-.contract-day.festival-workday .contract-festival-label {
-    color: var(--muted);
 }
 
 .contract-task-dot {

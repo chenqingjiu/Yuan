@@ -234,6 +234,20 @@ export async function prefetchFestivals(year: number): Promise<boolean> {
     }
 }
 
+export interface CalendarFestivalMark {
+    date: string;
+    label: string;
+    name: string;
+}
+
+export function calendarFestivalMark(dateStr: string): CalendarFestivalMark | null {
+    const parts = dateStr.split('-').map(Number);
+    const localDate = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
+    const specials = checkSpecialDates(undefined, localDate.getTime());
+    if (!specials.length) return null;
+    return { date: dateStr, label: specials[0].slice(0, 3), name: specials.join(' · ') };
+}
+
 /** 清除节假日缓存（测试/手动刷新用）。内存与 localStorage 一并清，避免内存副本继续生效。 */
 export function clearFestivalCache(): void {
     memory.clear();

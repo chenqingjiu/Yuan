@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearFestivalCache, getDayFestival, prefetchFestivals } from './calendarFestivals';
+import { calendarFestivalMark, clearFestivalCache, getDayFestival, prefetchFestivals } from './calendarFestivals';
 
 const CACHE_KEY = 'os_calendar_festivals';
 
@@ -138,5 +138,29 @@ describe('prefetchFestivals 联网策略', () => {
         const spy = vi.spyOn(globalThis, 'fetch');
         await expect(prefetchFestivals(2030)).resolves.toBe(false);
         expect(spy).not.toHaveBeenCalled();
+    });
+});
+
+describe('calendarFestivalMark 只标节日当天', () => {
+    it('春节假期只标除夕与正月初一，其余放假日与补班日不标', () => {
+        expect(calendarFestivalMark('2027-02-05')?.name).toBe('除夕');
+        expect(calendarFestivalMark('2027-02-06')?.name).toBe('春节');
+        for (const date of ['2027-02-07', '2027-02-10', '2027-02-13']) {
+            expect(calendarFestivalMark(date), date).toBeNull();
+        }
+        expect(calendarFestivalMark('2027-02-14')?.name).toBe('情人节');
+    });
+
+    it('公历节日与传统节日按当天显示', () => {
+        expect(calendarFestivalMark('2027-02-20')?.name).toBe('元宵节');
+        expect(calendarFestivalMark('2026-12-24')?.name).toBe('平安夜');
+        expect(calendarFestivalMark('2026-12-25')?.name).toBe('圣诞节');
+        expect(calendarFestivalMark('2026-12-31')?.name).toBe('跨年夜');
+        expect(calendarFestivalMark('2026-12-23')).toBeNull();
+    });
+
+    it('格内短名不超过三个字', () => {
+        expect(calendarFestivalMark('2026-12-25')?.label).toBe('圣诞节');
+        expect(calendarFestivalMark('2027-02-06')?.label).toBe('春节');
     });
 });
