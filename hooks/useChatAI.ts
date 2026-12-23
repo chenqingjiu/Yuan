@@ -42,6 +42,16 @@ import { hasUnansweredUserTurn, withChatContinuation } from '../utils/chatContin
 import { assertChatHasDialogue } from '../utils/chatRequestGuard';
 import { applyAssistantPostProcessing, type XhsCaches } from '../utils/applyAssistantPostProcessing';
 import {
+    SEEN_NO_REPLY_PROMPT,
+    SEEN_NO_REPLY_RESULT,
+    SEEN_NO_REPLY_TOOL,
+    SEEN_NO_REPLY_TOOL_NAME,
+    buildSeenNoReplyMetadata,
+    findSeenTargetMessageId,
+    isSeenSilentOutput,
+    parseSeenNoReplyArgs,
+} from '../utils/seenNoReply';
+import {
     computeStreamPreviewBubbles,
     extractStreamingEmbeddedThinking,
     findNewStreamPreviewHandoverIds,
@@ -1379,6 +1389,19 @@ export const useChatAI = ({
                 return;
             }
 
+            const seenTargetId = findSeenTargetMessageId(currentMsgs);
+            const seenTurnId = seenTargetId != null ? `turn_${seenTargetId}_${Date.now()}` : null;
+            let seenResult: { mood: string; reason: string; turnId: string; at: number } | null = null;
+            if (seenTurnId) {
+                baseReqBody.tools = [...(baseReqBody.tools || []), SEEN_NO_REPLY_TOOL];
+                if (!baseReqBody.tool_choice) baseReqBody.tool_choice = 'auto';
+                baseReqBody.messages = insertAmsg2TaskContextBlock(
+                    baseReqBody.messages,
+                    { role: 'system', content: SEEN_NO_REPLY_PROMPT },
+                    payload.volatileTailIndex,
+                );
+            }
+
             // 流式预览：仅在用户开了 stream、且非工具/双语模式时启用。
             // 工具模式的首轮响应可能是 tool_calls（无正文可预览）；双语模式正文包在
             // 跨行 <翻译> 标签里。这两类连正文/思考钩子都不挂，完整走原有整包路径。
@@ -1858,6 +1881,53 @@ export const useChatAI = ({
                 }
                 await rescueEmptyMiniAppReply(loopMessages);
                 toolLoopHistory = loopMessages;
+            }
+
+            const seenCalls = normalizeToolCallsForCompat(data.choices?.[0]?.message?.tool_calls, 'private_seen');
+            const seenCall = seenCalls?.find((tc: any) => tc.function?.name === SEEN_NO_REPLY_TOOL_NAME);
+            if (seenCall) {
+                const seenLeadText = (data.choices?.[0]?.message?.content || '').trim();
+                let seenArgs: { mood: string; reason: string } | null = null;
+                try {
+                    const raw = seenCall.function?.arguments ?? (seenCall as any).arguments;
+                    seenArgs = parseSeenNoReplyArgs(typeof raw === 'string' ? (raw ? JSON.parse(raw) : {}) : raw);
+                } catch { seenArgs = null; }
+                const seenAllowed = !seenLeadText && !!seenArgs && seenTargetId != null && !!seenTurnId;
+                const seenMessages = [
+                    ...baseReqBody.messages,
+                    {
+                        role: 'assistant',
+                        content: formatToolRoundHistoryContent(data.choices[0].message.content),
+                        tool_calls: seenCalls,
+                        ...toolTurnContinuation(data.choices[0].message),
+                    },
+                    buildToolResultMessage(
+                        seenCall,
+                        seenAllowed ? SEEN_NO_REPLY_RESULT : '这一轮不能只留已读：你已经写了正文，或参数不完整。请正常回复她。',
+                    ),
+                ];
+                const seenBody = { ...baseReqBody, messages: seenMessages };
+                delete seenBody.tools;
+                delete seenBody.tool_choice;
+                const seenFollow = await replyStep(async () => safeFetchJson(`${baseUrl}/chat/completions`, {
+                    signal: replyRun.signal,
+                    method: 'POST', headers,
+                    body: JSON.stringify(seenBody),
+                    __sullyAllowEmptyOutput: true,
+                }, 2, 0, { appId: 'chat', appName: '消息', charId: char.id, charName: char.name, purpose: '已读不回' }));
+                updateTokenUsage(seenFollow, historyMsgCount, 'seen-no-reply');
+                const seenFollowText = seenFollow.choices?.[0]?.message?.content || '';
+                if (seenAllowed && isSeenSilentOutput(seenFollowText)) {
+                    seenResult = { ...seenArgs!, turnId: seenTurnId!, at: Date.now() };
+                    await replyStep(async () => DB.updateMessageMetadata(seenTargetId!, (prev: any) => ({
+                        ...(prev || {}),
+                        ...buildSeenNoReplyMetadata(seenResult!.turnId, seenResult!.mood, seenResult!.reason, seenResult!.at),
+                    })));
+                    setMessages(await replyStep(readRefreshTail));
+                    return;
+                }
+                data = seenFollow;
+                baseReqBody.messages = seenMessages;
             }
 
             // 3.6 客户端工具循环 —— 两类共用一个循环骨架:
