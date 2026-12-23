@@ -214,15 +214,17 @@ export async function materializeXhsCardMediaDescriptions(
         const videoFailedAt = typeof note.videoMediaDescAt === 'number' ? note.videoMediaDescAt : 0;
         const videoCooling = !!note.videoMediaDescError && now - videoFailedAt < XHS_VIDEO_RETRY_COOLDOWN_MS;
         const needVideo = options.videoApi?.enabled === true && !!videoUrl && !hasVideoDesc && !videoCooling;
-        if (videoUrl || options.videoApi?.enabled === true) {
-            log.info('视频决策', {
-                hasVideoUrl: !!videoUrl,
-                videoApiEnabled: options.videoApi?.enabled === true,
-                hasVideoDesc,
-                videoCooling,
-                needVideo,
-            });
-        }
+        log.info('视频决策', {
+            noteId: note.noteId,
+            noteType: note.type,
+            imageCount: images.length,
+            hasVideoUrl: !!videoUrl,
+            videoApiEnabled: options.videoApi?.enabled === true,
+            hasImageDesc,
+            hasVideoDesc,
+            videoCooling,
+            needVideo,
+        });
         if (!needImages && !needVideo) {
             out.push(message);
             continue;
