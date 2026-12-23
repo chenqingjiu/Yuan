@@ -2,6 +2,9 @@ import type { Message, VisionApiConfig, VideoApiConfig } from '../types';
 import { describeImageWithVisionApi } from './visionApi';
 import { describeVideoWithVideoApi } from './videoApi';
 import { VIDEO_MAX_UPLOAD_BYTES } from './videoMessage';
+import { makeDebugLogger } from './devDebug';
+
+const log = makeDebugLogger('xhs-media', 'XHS 视频诊断');
 
 /**
  * 让角色"看见"小红书笔记的画面。
@@ -135,14 +138,14 @@ export async function describeXhsNoteVideo(
         const responseType = response.headers.get('content-type') || '';
         if (!response.ok) {
             const error = `视频下载 HTTP ${response.status} (${responseType || '无 Content-Type'})`;
-            console.warn('[XHS 视频诊断]', { via, host, path, error });
+            log.warn('HTTP 失败', { via, host, path, error });
             return { desc: '', error };
         }
         const blob = await response.blob();
         const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
         const magic = detectVideoMagic(head);
         const blobType = blob.type || '';
-        console.info('[XHS 视频诊断]', {
+        log.info('下载结果', {
             via,
             host,
             path,
@@ -153,17 +156,17 @@ export async function describeXhsNoteVideo(
         });
         if (responseType.startsWith('image/') || blobType.startsWith('image/') || magic === 'unknown') {
             const error = `拿到的不是视频 (Content-Type=${responseType || blobType || '空'}, magic=${magic})`;
-            console.warn('[XHS 视频诊断]', { via, host, path, error });
+            log.warn('非视频内容', { via, host, path, error });
             return { desc: '', error };
         }
         if (blob.size < 1024) {
             const error = `视频字节过小 (${blob.size})`;
-            console.warn('[XHS 视频诊断]', { via, host, path, error });
+            log.warn('字节过小', { via, host, path, error });
             return { desc: '', error };
         }
         if (!isVideoContentType(responseType) && !isVideoContentType(blobType)) {
             const error = `响应类型不是视频 (Content-Type=${responseType || '空'}, blob=${blobType || '空'})`;
-            console.warn('[XHS 视频诊断]', { via, host, path, error });
+            log.warn('响应类型不符', { via, host, path, error });
             return { desc: '', error };
         }
         const desc = await describeVideoWithVideoApi(blob, options.videoApi, {
@@ -173,13 +176,13 @@ export async function describeXhsNoteVideo(
         const trimmed = String(desc || '').trim();
         if (!trimmed) {
             const error = '视频理解 API 没有返回描述';
-            console.warn('[XHS 视频诊断]', { via, host, path, error });
+            log.warn('视频理解无描述', { via, host, path, error });
             return { desc: '', error };
         }
         return { desc: trimmed, error: '' };
     } catch (e: any) {
         const error = String(e?.message || e || '未知错误').slice(0, 240);
-        console.warn('[XHS 视频诊断]', { via, host, path, error });
+        log.warn('异常', { via, host, path, error });
         return { desc: '', error };
     }
 }
