@@ -43,6 +43,9 @@ import { cleanApiMessages, flattenImageContentParts } from './promptMessageClean
 import { fitChatImagesToBudget } from './chatImageBudget';
 import { materializeVisionDescriptions } from './visionApi';
 import { materializeVideoDescriptions } from './videoApi';
+import { materializeXhsCardMediaDescriptions } from './xhsMedia';
+import { DB } from './db';
+import { DEFAULT_PROXY_WORKER, getProxyWorkerUrl } from './proxyWorker';
 import type { RecallEntryPoint, RecallTrace } from './memoryPalace/trace';
 import { isChatConversationEntry } from './memoryPalace/trace';
 import { loadCollaborationFileCabinetBlock } from '../features/collaboration/chatLibrary';
@@ -324,7 +327,16 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
             input.visionApiConfig,
             { ...visionAppMeta, charId: char.id, charName: char.name, purpose: '识图' }, stickerVision,
         ));
-        const preparedById = new Map(prepared.map(message => [message.id, message]));
+        const preparedWithXhs = await prepare('vision', () => materializeXhsCardMediaDescriptions(
+            prepared,
+            {
+                proxyBase: (() => { const base = getProxyWorkerUrl(); return base === DEFAULT_PROXY_WORKER ? '' : base; })(),
+                visionApi: input.visionApiConfig,
+                videoApi: input.videoApiConfig,
+                updateMetadata: DB.updateMessageMetadata,
+            },
+        ));
+        const preparedById = new Map(preparedWithXhs.map(message => [message.id, message]));
         historyMsgsForPrompt = selectedHistory.map(message => preparedById.get(message.id) || message);
         recentMsgsHint = rawRecentMsgsHint.map(message => preparedById.get(message.id) || message);
     }

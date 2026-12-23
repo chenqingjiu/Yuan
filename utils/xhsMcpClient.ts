@@ -1044,11 +1044,22 @@ export const normalizeNote = (n: any): {
     url?: string;
     platform?: 'xhs' | 'rednote';
     coverUrl?: string;
+    imageUrls?: string[];
     type?: string;
 } => {
     const card = n.noteCard || n.note_card || n.notecard;
+    const rawImageList = firstArray(
+        n.image_list, card?.image_list, n.imageList, card?.imageList,
+        n.images, card?.images, n.imagelist, card?.imagelist,
+    ) || [];
+    const imageUrls = Array.from(new Set(rawImageList.map((item: any) => {
+        const raw = typeof item === 'string' ? item
+            : item?.urlDefault || item?.url_default || item?.url || item?.urlPre
+            || item?.info_list?.[0]?.url || item?.infoList?.[0]?.url || '';
+        return typeof raw === 'string' ? raw.replace(/^http:\/\//, 'https://').trim() : '';
+    }).filter(Boolean))).slice(0, 9);
     // 封面：cover 对象 / 字符串，或笔记图片列表首图（feed detail 返回 image_list）。
-    const coverObj = card?.cover || n.cover || n.image_list?.[0] || card?.image_list?.[0];
+    const coverObj = card?.cover || n.cover || n.image_list?.[0] || card?.image_list?.[0] || imageUrls[0];
     const rawCoverUrl = typeof coverObj === 'string' ? coverObj
         : coverObj?.urlDefault || coverObj?.url_default || coverObj?.url || coverObj?.urlPre
         || coverObj?.info_list?.[0]?.url || undefined;
@@ -1078,6 +1089,7 @@ export const normalizeNote = (n: any): {
         shareCount: parseXhsCount(shareCountRaw),
         xsecToken, xsecSource, url, platform,
         coverUrl,
+        ...(imageUrls.length ? { imageUrls } : {}),
         type: n.type || card?.type || undefined,
     };
 };

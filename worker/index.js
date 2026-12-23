@@ -3211,6 +3211,44 @@ export default {
       return jsonResponse({ error: "Unknown Feishu endpoint" }, { status: 404, origin });
     }
 
+    if (url.pathname === '/xhs-media') {
+      if (request.method !== 'GET') return jsonResponse({ error: 'Method not allowed. Use GET.' }, { status: 405, origin });
+      const raw = url.searchParams.get('url') || '';
+      let target;
+      try { target = new URL(raw); } catch { return jsonResponse({ error: 'Invalid url' }, { status: 400, origin }); }
+      const host = target.hostname.toLowerCase();
+      const allowedHost = host === 'xhscdn.com' || host.endsWith('.xhscdn.com');
+      if (target.protocol !== 'https:' || !allowedHost) {
+        return jsonResponse({ error: 'Only xhscdn.com images are allowed' }, { status: 403, origin });
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      try {
+        const upstream = await fetch(target.toString(), {
+          headers: {
+            'Referer': 'https://www.xiaohongshu.com/',
+            'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1',
+          },
+          signal: controller.signal,
+        });
+        if (!upstream.ok) return jsonResponse({ error: `Upstream HTTP ${upstream.status}` }, { status: upstream.status, origin });
+        const contentType = upstream.headers.get('content-type') || 'image/jpeg';
+        if (!contentType.startsWith('image/')) return jsonResponse({ error: 'Upstream did not return an image' }, { status: 502, origin });
+        return new Response(upstream.body, {
+          status: 200,
+          headers: {
+            'Content-Type': contentType,
+            'Cache-Control': 'public, max-age=86400',
+            ...corsHeaders(origin),
+          },
+        });
+      } catch (e) {
+        return jsonResponse({ error: `Image fetch failed: ${String((e && e.message) || e)}` }, { status: 502, origin });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     // ========== 小红书代理 ==========
     if (url.pathname.startsWith('/xhs/')) {
       const cookie = request.headers.get("X-Xhs-Cookie");

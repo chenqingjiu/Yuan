@@ -20143,7 +20143,21 @@ var normalizeXhsComments = (payload) => {
 };
 var normalizeNote = (n) => {
   const card = n.noteCard || n.note_card || n.notecard;
-  const coverObj = card?.cover || n.cover || n.image_list?.[0] || card?.image_list?.[0];
+  const rawImageList = firstArray(
+    n.image_list,
+    card?.image_list,
+    n.imageList,
+    card?.imageList,
+    n.images,
+    card?.images,
+    n.imagelist,
+    card?.imagelist
+  ) || [];
+  const imageUrls = Array.from(new Set(rawImageList.map((item) => {
+    const raw = typeof item === "string" ? item : item?.urlDefault || item?.url_default || item?.url || item?.urlPre || item?.info_list?.[0]?.url || item?.infoList?.[0]?.url || "";
+    return typeof raw === "string" ? raw.replace(/^http:\/\//, "https://").trim() : "";
+  }).filter(Boolean))).slice(0, 9);
+  const coverObj = card?.cover || n.cover || n.image_list?.[0] || card?.image_list?.[0] || imageUrls[0];
   const rawCoverUrl = typeof coverObj === "string" ? coverObj : coverObj?.urlDefault || coverObj?.url_default || coverObj?.url || coverObj?.urlPre || coverObj?.info_list?.[0]?.url || void 0;
   const coverUrl = rawCoverUrl?.replace(/^http:\/\//, "https://");
   const interact = n.interact_info || n.interactInfo || card?.interact_info || card?.interactInfo || {};
@@ -20178,6 +20192,7 @@ var normalizeNote = (n) => {
     url,
     platform,
     coverUrl,
+    ...imageUrls.length ? { imageUrls } : {},
     type: n.type || card?.type || void 0
   };
 };

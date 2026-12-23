@@ -1,4 +1,4 @@
-import type { VisionApiConfig, VideoApiConfig } from '../types';
+import type { Message, VisionApiConfig, VideoApiConfig } from '../types';
 import { describeImageWithVisionApi } from './visionApi';
 import { describeVideoWithVideoApi } from './videoApi';
 import { VIDEO_MAX_UPLOAD_BYTES } from './videoMessage';
@@ -61,15 +61,13 @@ export async function describeXhsNoteMedia(
     options: XhsMediaOptions,
 ): Promise<string> {
     const proxyBase = String(options.proxyBase || '').trim();
-    if (!proxyBase) return '';
 
     const parts: string[] = [];
     const images = Array.isArray(note.imageUrls) ? note.imageUrls.slice(0, MAX_IMAGES) : [];
 
     if (options.visionApi?.enabled === true && images.length > 0) {
         for (const image of images) {
-            const proxied = buildXhsMediaProxyUrl(proxyBase, image);
-            if (!proxied) continue;
+            const proxied = buildXhsMediaProxyUrl(proxyBase, image) || image;
             try {
                 const desc = await describeImageWithVisionApi(proxied, options.visionApi);
                 const trimmed = String(desc || '').trim();
@@ -81,8 +79,8 @@ export async function describeXhsNoteMedia(
     }
 
     if (options.videoApi?.enabled === true && note.videoUrl) {
-        const proxied = buildXhsMediaProxyUrl(proxyBase, note.videoUrl);
-        if (proxied) {
+        const proxied = buildXhsMediaProxyUrl(proxyBase, note.videoUrl) || note.videoUrl;
+        {
             try {
                 const response = await fetch(proxied);
                 if (response.ok) {
@@ -104,4 +102,59 @@ export async function describeXhsNoteMedia(
     }
 
     return parts.join('；').slice(0, 1200);
+}
+
+export interface XhsCardMediaMaterializeOptions extends XhsMediaOptions {
+    updateMetadata?: (id: number, updater: (prev: any) => any) => Promise<void>;
+}
+
+export async function materializeXhsCardMediaDescriptions(
+    messages: readonly Message[],
+    options: XhsCardMediaMaterializeOptions,
+): Promise<Message[]> {
+    if (options.visionApi?.enabled !== true && options.videoApi?.enabled !== true) return [...messages];
+    const out: Message[] = [];
+    for (const message of messages) {
+        if (message.type !== 'xhs_card') {
+            out.push(message);
+            continue;
+        }
+        const note: any = message.metadata?.xhsNote || {};
+        const hasDesc = typeof note.mediaDesc === 'string' && note.mediaDesc.trim().length > 0;
+        const images: string[] = Array.isArray(note.imageUrls) ? note.imageUrls : [];
+        if (hasDesc || (!images.length && !note.videoUrl)) {
+            out.push(message);
+            continue;
+        }
+        let desc = '';
+        try {
+            desc = await describeXhsNoteMedia({ imageUrls: images, videoUrl: note.videoUrl }, options);
+        } catch {
+            desc = '';
+        }
+        if (!desc) {
+            out.push(message);
+            continue;
+        }
+        const mediaDescAt = Date.now();
+        if (options.updateMetadata) {
+            try {
+                await options.updateMetadata(message.id, prev => ({
+                    ...(prev || {}),
+                    xhsNote: { ...(prev?.xhsNote || {}), mediaDesc: desc, mediaDescAt },
+                }));
+            } catch {
+                out.push(message);
+                continue;
+            }
+        }
+        out.push({
+            ...message,
+            metadata: {
+                ...message.metadata,
+                xhsNote: { ...note, mediaDesc: desc, mediaDescAt },
+            },
+        });
+    }
+    return out;
 }
