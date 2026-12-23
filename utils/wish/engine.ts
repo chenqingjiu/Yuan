@@ -546,9 +546,6 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
                 resultText = '保存失败：你交上来的代码里一个尖括号标签都没有，像是被通道当成 HTML 过滤掉了。请把代码里所有 "<" 写成 \\u003c、所有 ">" 写成 \\u003e（JSON 转义写法）后重新输出这件作品，别省略任何标签。';
             } else if (bytes > WISH_WORK_MAX_BYTES) {
                 resultText = `代码有 ${formatBytes(bytes)}，超过 64KB 上限，没有保存。把代码精简到 64KB 以内再试。`;
-            } else if (syntaxError) {
-                actions.push('作品没存上（脚本语法错误）');
-                resultText = `保存失败：脚本语法错误（${syntaxError}）。请检查代码里的赋值和比较符号、括号、引号，修正后把完整代码重新输出。`;
             } else {
                 const target = action.targetId ? works.find(w => w.id === action.targetId) : undefined;
                 const others = works.filter(w => w.id !== target?.id);
@@ -572,9 +569,12 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
                     try {
                         await DB.saveWishWork(rec);
                         works = [rec, ...others];
-                        actions.push(`${target ? '改了' : '做了'}作品《${title}》`);
+                        actions.push(`${target ? '改了' : '做了'}作品《${title}》${syntaxError ? '（脚本语法错误）' : ''}`);
                         await remember(`我在愿造所${target ? '改了' : '做了'}件小作品《${title}》（${kind}）${action.note ? `：${memExcerpt(action.note, 100)}` : ''}`);
-                        resultText = `${target ? '已更新' : '已保存'}《${title}》（${kind}，${formatBytes(bytes)}）`;
+                        const savedSummary = `${target ? '已更新' : '已保存'}《${title}》（${kind}，${formatBytes(bytes)}）`;
+                        resultText = syntaxError
+                            ? `${savedSummary}，但脚本有语法错误（${syntaxError}），预览可能无法运行。作品已经保存下来了，不用重试；之后可以修，或者导出代码手动修。`
+                            : savedSummary;
                     } catch {
                         resultText = '作品没存上';
                     }

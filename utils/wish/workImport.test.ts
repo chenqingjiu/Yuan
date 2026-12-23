@@ -42,14 +42,21 @@ describe('wish work import', () => {
                 updatedAt: 1000,
             });
             expect(result.work.id.startsWith('wk_1000_')).toBe(true);
+            expect(result.syntaxError).toBeNull();
         }
     });
 
-    it('rejects empty, broken, oversized and over-quota files', () => {
+    it('keeps importing files with syntax errors and reports them', () => {
+        const broken = buildImportedWork({ fileName: '坏作品.html', code: '<script>var x2=0;var y=x2%36=0?3:-3;</script>', existing: [], now: 1000 });
+        expect(broken.ok).toBe(true);
+        if (broken.ok) {
+            expect(broken.work.title).toBe('坏作品');
+            expect(broken.syntaxError).toContain('Invalid left-hand side');
+        }
+    });
+
+    it('rejects empty, oversized and over-quota files', () => {
         expect(buildImportedWork({ fileName: 'a.html', code: '  ', existing: [] }).ok).toBe(false);
-        const broken = buildImportedWork({ fileName: 'a.html', code: '<script>var x2=0;var y=x2%36=0?3:-3;</script>', existing: [] });
-        expect(broken.ok).toBe(false);
-        if (!broken.ok) expect(broken.error).toContain('脚本语法错误');
         expect(buildImportedWork({ fileName: 'big.txt', code: 'x'.repeat(70 * 1024), existing: [] }).ok).toBe(false);
         const full: WishWorkRecord[] = Array.from({ length: WISH_WORK_MAX_COUNT }, (_, i) => ({
             id: `w${i}`, charId: 'c', title: 't', kind: 'js', code: '1', createdAt: 1, updatedAt: 1,

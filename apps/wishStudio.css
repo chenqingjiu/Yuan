@@ -277,6 +277,10 @@
   background: linear-gradient(90deg, #ff5fdd, #ff3ea5);
   box-shadow: 0 0 10px rgba(255, 60, 190, 0.55);
 }
+.studio-badge.warn {
+  background: linear-gradient(90deg, #ffbf5a, #ff8a3d);
+  box-shadow: 0 0 10px rgba(255, 150, 60, 0.55);
+}
 .studio-size {
   margin-left: auto;
   flex: none;
@@ -294,6 +298,14 @@
   color: #9fc2cf;
   word-break: break-word;
   white-space: pre-wrap;
+}
+.studio-syntax-line {
+  margin-top: 7px;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: #ffb37a;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  word-break: break-word;
 }
 .studio-meta {
   margin-top: 11px;
@@ -468,4 +480,16 @@
   color: #7fa8b8;
   font-size: 10px;
   line-height: 1.6;
+}
+.studio-syntax-warning {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  padding: 8px 12px;
+  background: rgba(96, 42, 10, 0.88);
+  border-bottom: 1px solid rgba(255, 164, 80, 0.45);
+  color: #ffd2a6;
+  font-size: 10.5px;
+  line-height: 1.55;
+  word-break: break-word;
 }

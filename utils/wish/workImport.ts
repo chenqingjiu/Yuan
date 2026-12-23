@@ -59,7 +59,7 @@ export interface ImportWishWorkInput {
     now?: number;
 }
 
-export type ImportWishWorkResult = { ok: true; work: WishWorkRecord } | { ok: false; error: string };
+export type ImportWishWorkResult = { ok: true; work: WishWorkRecord; syntaxError: string | null } | { ok: false; error: string };
 
 export function buildImportedWork(input: ImportWishWorkInput): ImportWishWorkResult {
     const code = String(input.code || '').replace(/^\uFEFF/, '');
@@ -78,12 +78,10 @@ export function buildImportedWork(input: ImportWishWorkInput): ImportWishWorkRes
         return { ok: false, error: `愿造所空间不足（上限 ${formatBytes(WISH_WORK_MAX_TOTAL_BYTES)}），先删几件再导入` };
     }
     const syntaxError = findWorkScriptSyntaxError(kind, code);
-    if (syntaxError) {
-        return { ok: false, error: `脚本语法错误：${syntaxError}` };
-    }
     const now = input.now ?? Date.now();
     return {
         ok: true,
+        syntaxError,
         work: {
             id: `wk_${now}_${Math.random().toString(36).slice(2, 6)}`,
             charId: input.charId || 'user',

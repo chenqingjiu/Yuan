@@ -6,7 +6,7 @@ import { formatBytes, utf8Bytes } from '../utils/wish/protocol';
 import { buildWorkExport, buildWorkSrcDoc } from '../utils/wish/workRender';
 import { shareOrDownloadBlob } from '../utils/shareExport';
 import { WISH_WORK_MAX_COUNT, WISH_WORK_MAX_TOTAL_BYTES, type WishWorkRecord } from '../utils/wish/types';
-import { buildImportedWork } from '../utils/wish/workImport';
+import { buildImportedWork, findWorkScriptSyntaxError } from '../utils/wish/workImport';
 import './wishStudio.css';
 
 function fmtDate(ts: number): string {
@@ -153,7 +153,11 @@ const WishStudioApp: React.FC = () => {
             }
             await DB.saveWishWork(result.work);
             await load();
-            addToast(`已导入《${result.work.title}》`, 'success');
+            if (result.syntaxError) {
+                addToast(`已导入《${result.work.title}》，脚本语法错误：${result.syntaxError}`, 'error');
+            } else {
+                addToast(`已导入《${result.work.title}》`, 'success');
+            }
         } catch {
             addToast('导入失败，文件读不出来', 'error');
         }
@@ -171,6 +175,7 @@ const WishStudioApp: React.FC = () => {
     };
 
     if (selected) {
+        const selectedSyntaxError = findWorkScriptSyntaxError(selected.kind, selected.code);
         return (
             <div className="studio-root">
                 <div className="studio-bg" aria-hidden="true">
@@ -201,6 +206,11 @@ const WishStudioApp: React.FC = () => {
                         <DownloadSimple size={14} weight="bold" /> 导出
                     </button>
                 </div>
+                {selectedSyntaxError && (
+                    <div className="studio-syntax-warning">
+                        脚本语法错误：{selectedSyntaxError}。预览可能无法运行，可导出或复制代码修复。
+                    </div>
+                )}
                 <iframe
                     key={selected.id + selected.updatedAt}
                     title={selected.title || '作品预览'}
@@ -272,7 +282,9 @@ const WishStudioApp: React.FC = () => {
                         </button>
                     </div>
                 )}
-                {works.map((w, i) => (
+                {works.map((w, i) => {
+                    const syntaxError = findWorkScriptSyntaxError(w.kind, w.code);
+                    return (
                     <div key={w.id} className="studio-card">
                         <button
                             type="button"
@@ -282,9 +294,11 @@ const WishStudioApp: React.FC = () => {
                             <div className="studio-card-top">
                                 <span className="studio-card-title">{w.title || '无题'}</span>
                                 <span className={`studio-badge${i % 2 === 1 ? ' mag' : ''}`}>{kindLabel[w.kind] || w.kind}</span>
+                                {syntaxError && <span className="studio-badge warn">语法错误</span>}
                                 <span className="studio-size">{formatBytes(utf8Bytes(w.code))}</span>
                             </div>
                             {w.note && <p className="studio-desc">{w.note}</p>}
+                            {syntaxError && <p className="studio-syntax-line">脚本语法错误：{syntaxError}</p>}
                             <div className="studio-meta">
                                 <span>{fmtDate(w.updatedAt)}</span>
                                 {authorName(w.charId) && <><span>·</span><span className="char">{authorName(w.charId)}</span></>}
@@ -318,7 +332,8 @@ const WishStudioApp: React.FC = () => {
                             </button>
                         </div>
                     </div>
-                ))}
+                    );
+                })}
                 <div className="studio-footer">
                     <div className="studio-footer-line">STUDIO TERMINAL · 001</div>
                     <StudioCircuits />
