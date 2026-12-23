@@ -20,7 +20,7 @@ export const XHS_MEDIA_DESC_KEY = 'mediaDesc';
 export const XHS_MEDIA_DESC_AT_KEY = 'mediaDescAt';
 
 /** 最多看几张图。4 张足够判断"这篇笔记在讲什么"，再多多半是同一组内容的重复构图。 */
-const MAX_IMAGES = 4;
+const MAX_IMAGES = 9;
 
 /**
  * 代理地址一律取 origin。
@@ -71,7 +71,7 @@ export async function describeXhsNoteMedia(
             try {
                 const desc = await describeImageWithVisionApi(proxied, options.visionApi);
                 const trimmed = String(desc || '').trim();
-                if (trimmed) parts.push(trimmed.slice(0, 300));
+                if (trimmed) parts.push(trimmed.slice(0, 350));
             } catch {
                 // 单张图失败跳过：其余图仍能给出画面感。
             }
@@ -101,7 +101,7 @@ export async function describeXhsNoteMedia(
         }
     }
 
-    return parts.join('；').slice(0, 1200);
+    return parts.join('；').slice(0, 2400);
 }
 
 export interface XhsCardMediaMaterializeOptions extends XhsMediaOptions {

@@ -20160,6 +20160,23 @@ var normalizeNote = (n) => {
   const coverObj = card?.cover || n.cover || n.image_list?.[0] || card?.image_list?.[0] || imageUrls[0];
   const rawCoverUrl = typeof coverObj === "string" ? coverObj : coverObj?.urlDefault || coverObj?.url_default || coverObj?.url || coverObj?.urlPre || coverObj?.info_list?.[0]?.url || void 0;
   const coverUrl = rawCoverUrl?.replace(/^http:\/\//, "https://");
+  const videoCandidates = [
+    n.video_url,
+    n.videoUrl,
+    card?.video_url,
+    card?.videoUrl,
+    typeof n.video === "string" ? n.video : "",
+    n.video?.url,
+    n.video?.play_url,
+    n.video?.master_url,
+    n.video?.media?.video_url,
+    n.video?.media?.url,
+    n.video?.media?.stream?.h264?.[0]?.master_url,
+    n.video?.stream?.h264?.[0]?.master_url,
+    n.video?.media?.stream?.h265?.[0]?.master_url,
+    n.video?.stream?.h265?.[0]?.master_url
+  ];
+  const videoUrl = videoCandidates.find((v) => typeof v === "string" && /^https?:\/\//i.test(v))?.replace(/^http:\/\//, "https://");
   const interact = n.interact_info || n.interactInfo || card?.interact_info || card?.interactInfo || {};
   const likesRaw = n.likes ?? n.liked_count ?? interact.liked_count ?? interact.likedCount ?? 0;
   const collectsRaw = n.collects ?? n.collected_count ?? interact.collected_count ?? interact.collectedCount ?? 0;
@@ -20193,6 +20210,7 @@ var normalizeNote = (n) => {
     platform,
     coverUrl,
     ...imageUrls.length ? { imageUrls } : {},
+    ...videoUrl ? { videoUrl } : {},
     type: n.type || card?.type || void 0
   };
 };
@@ -20665,6 +20683,19 @@ async function runXhsDetail(args, ctx) {
 
 \u6B63\u6587:
 ${noteDesc}`;
+      if (ctx.describeXhsMedia) {
+        try {
+          const mediaDesc = await ctx.describeXhsMedia({
+            imageUrls: normalizedNote.imageUrls,
+            videoUrl: normalizedNote.videoUrl
+          });
+          if (mediaDesc) noteSection += `
+
+\u753B\u9762\u5185\u5BB9:
+${mediaDesc}`;
+        } catch {
+        }
+      }
       const commentArr = normalizeXhsComments(detailData);
       const commentsStatus = innerData?.comments_status || detailData.comments_status || innerData?.comment_read_status || detailData.comment_read_status;
       commentsUnavailable = commentsStatus === "unavailable" || !!innerData?.comments_error || !!detailData.comments_error;

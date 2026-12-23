@@ -1045,6 +1045,7 @@ export const normalizeNote = (n: any): {
     platform?: 'xhs' | 'rednote';
     coverUrl?: string;
     imageUrls?: string[];
+    videoUrl?: string;
     type?: string;
 } => {
     const card = n.noteCard || n.note_card || n.notecard;
@@ -1064,6 +1065,19 @@ export const normalizeNote = (n: any): {
         : coverObj?.urlDefault || coverObj?.url_default || coverObj?.url || coverObj?.urlPre
         || coverObj?.info_list?.[0]?.url || undefined;
     const coverUrl = rawCoverUrl?.replace(/^http:\/\//, 'https://');
+    const videoCandidates = [
+        n.video_url, n.videoUrl, card?.video_url, card?.videoUrl,
+        typeof n.video === 'string' ? n.video : '',
+        n.video?.url, n.video?.play_url, n.video?.master_url,
+        n.video?.media?.video_url, n.video?.media?.url,
+        n.video?.media?.stream?.h264?.[0]?.master_url,
+        n.video?.stream?.h264?.[0]?.master_url,
+        n.video?.media?.stream?.h265?.[0]?.master_url,
+        n.video?.stream?.h265?.[0]?.master_url,
+    ];
+    const videoUrl = videoCandidates
+        .find((v: unknown) => typeof v === 'string' && /^https?:\/\//i.test(v))
+        ?.replace(/^http:\/\//, 'https://');
     // 点赞数：支持 interactInfo.likedCount (profile notes) 和 interact_info.liked_count (search results)
     const interact = n.interact_info || n.interactInfo
         || card?.interact_info || card?.interactInfo || {};
@@ -1090,6 +1104,7 @@ export const normalizeNote = (n: any): {
         xsecToken, xsecSource, url, platform,
         coverUrl,
         ...(imageUrls.length ? { imageUrls } : {}),
+        ...(videoUrl ? { videoUrl } : {}),
         type: n.type || card?.type || undefined,
     };
 };

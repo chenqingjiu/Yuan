@@ -94,6 +94,8 @@ import { isEmotionEvalSkipped } from '../utils/devDebug';
 import {prepareHomeSecretTask,failHomeSecretTask} from '../utils/homeSecrets';
 import type {SecretNoteOriginPromise} from '../utils/secretNote';
 import type { WorldbookSceneId } from '../utils/worldbookScenes';
+import { describeXhsNoteMedia } from '../utils/xhsMedia';
+import { DEFAULT_PROXY_WORKER, getProxyWorkerUrl } from '../utils/proxyWorker';
 import {
     computeContextRangeSnapshot,
     getMemoryPalaceHighWaterMarkForContext,
@@ -2426,6 +2428,14 @@ export const useChatAI = ({
                     baseUrl,
                     headers,
                     effectiveApi,
+                },
+                describeXhsMedia: async (note) => {
+                    const base = getProxyWorkerUrl();
+                    return describeXhsNoteMedia(note, {
+                        proxyBase: base === DEFAULT_PROXY_WORKER ? '' : base,
+                        visionApi: apiConfig.visionApi,
+                        videoApi: apiConfig.videoApi,
+                    });
                 },
                 hooks: {
                     setMessages: setMessagesWithPreviewHandover,

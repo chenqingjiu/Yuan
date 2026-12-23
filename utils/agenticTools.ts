@@ -136,6 +136,7 @@ export interface AgenticToolCtx {
     lastXhsNotesRef?: { current: XhsNote[] };
     /** 工具内部多步操作 (XHS_DETAIL retry / XHS_MY_PROFILE fallback / DIARY read-loop) 透传状态文案 给调用方 UI. 不传则 noop. */
     onProgress?: (channel: 'xhs' | 'diary', text: string) => void;
+    describeXhsMedia?: (note: { imageUrls?: string[]; videoUrl?: string }) => Promise<string>;
 }
 
 // ─── RECALL ─────────────────────────────────────────────────────────────────
@@ -745,6 +746,16 @@ export async function runXhsDetail(
                 if (noteIp) noteSection += `\n IP: ${noteIp}`;
                 noteSection += `\n互动: ${noteLikes}赞 ${noteCollects}收藏 ${noteCommentCount}评论 ${noteShareCount}分享`;
                 noteSection += `\n\n正文:\n${noteDesc}`;
+                if (ctx.describeXhsMedia) {
+                    try {
+                        const mediaDesc = await ctx.describeXhsMedia({
+                            imageUrls: normalizedNote.imageUrls,
+                            videoUrl: normalizedNote.videoUrl,
+                        });
+                        if (mediaDesc) noteSection += `\n\n画面内容:\n${mediaDesc}`;
+                    } catch {
+                    }
+                }
 
                 const commentArr = normalizeXhsComments(detailData);
                 const commentsStatus = innerData?.comments_status

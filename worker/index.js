@@ -3222,7 +3222,7 @@ export default {
         return jsonResponse({ error: 'Only xhscdn.com images are allowed' }, { status: 403, origin });
       }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12000);
+      const timer = setTimeout(() => controller.abort(), 20000);
       try {
         const upstream = await fetch(target.toString(), {
           headers: {
@@ -3232,12 +3232,16 @@ export default {
           signal: controller.signal,
         });
         if (!upstream.ok) return jsonResponse({ error: `Upstream HTTP ${upstream.status}` }, { status: upstream.status, origin });
-        const contentType = upstream.headers.get('content-type') || 'image/jpeg';
-        if (!contentType.startsWith('image/')) return jsonResponse({ error: 'Upstream did not return an image' }, { status: 502, origin });
+        const contentType = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+        const isImage = contentType.startsWith('image/');
+        const isVideo = contentType.startsWith('video/');
+        if (!isImage && !isVideo) return jsonResponse({ error: 'Upstream did not return an image or video' }, { status: 502, origin });
+        const contentLength = Number(upstream.headers.get('content-length') || '0');
+        if (contentLength > 67108864) return jsonResponse({ error: 'Media too large' }, { status: 413, origin });
         return new Response(upstream.body, {
           status: 200,
           headers: {
-            'Content-Type': contentType,
+            'Content-Type': contentType || 'image/jpeg',
             'Cache-Control': 'public, max-age=86400',
             ...corsHeaders(origin),
           },

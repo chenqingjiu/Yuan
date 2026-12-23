@@ -45,6 +45,15 @@ describe('小红书笔记图片字段', () => {
         const normalized = normalizeNote({ note_id: 'abc', title: '纯文字' });
         expect(normalized.imageUrls).toBeUndefined();
     });
+
+    it('从详情视频字段解析出 videoUrl', () => {
+        const normalized = normalizeNote({
+            note_id: 'abc',
+            title: '视频笔记',
+            video: { media: { stream: { h264: [{ master_url: 'http://sns-video.xhscdn.com/stream/1' }] } } },
+        });
+        expect(normalized.videoUrl).toBe('https://sns-video.xhscdn.com/stream/1');
+    });
 });
 
 describe('buildXhsMediaProxyUrl', () => {
@@ -75,6 +84,21 @@ describe('materializeXhsCardMediaDescriptions', () => {
         expect(describeMock).toHaveBeenCalledTimes(2);
         expect(result[0].metadata?.xhsNote.mediaDesc).toBe('一张猫咪头像；一张猫咪头像');
         expect(updateMetadata).toHaveBeenCalledTimes(1);
+    });
+
+    it('六张图全部识图且单张描述放宽到 350 字', async () => {
+        describeMock.mockResolvedValueOnce('甲'.repeat(400));
+        describeMock.mockResolvedValue('短描述');
+        const images = Array.from({ length: 6 }, (_, i) => `https://sns-img-hw.xhscdn.com/${i}`);
+        const msg = cardMessage({ noteId: 'abc', title: '六图', imageUrls: images });
+        const result = await materializeXhsCardMediaDescriptions([msg], {
+            proxyBase: 'https://my.worker.dev',
+            visionApi: visionConfig,
+        });
+        expect(describeMock).toHaveBeenCalledTimes(6);
+        const desc = result[0].metadata?.xhsNote.mediaDesc as string;
+        expect(desc.split('甲').length - 1).toBe(350);
+        expect(desc).toContain('短描述');
     });
 
     it('已有 mediaDesc 时不重复识图', async () => {

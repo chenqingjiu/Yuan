@@ -579,6 +579,7 @@ export interface PostProcessCtx {
     lastXhsNotesRef?: { current: XhsNote[] };
     /** API 调用配置 */
     api: PostProcessApiCall;
+    describeXhsMedia?: (note: { imageUrls?: string[]; videoUrl?: string }) => Promise<string>;
     /** UI / 业务钩子 */
     hooks: PostProcessHooks;
     /**
@@ -811,6 +812,7 @@ export async function applyAssistantPostProcessing(
             if (channel === 'xhs') setXhsStatus(text);
             else if (channel === 'diary') setDiaryStatus(text);
         },
+        describeXhsMedia: ctx.describeXhsMedia,
     };
     const initialRawMessage = initialData?.choices?.[0]?.message || {content:rawAiContent};
 

@@ -46,7 +46,7 @@ import { buildSARMemoryBoundaryInstruction, formatMessageWithTime, normalizeMess
 import { getRoomLabel } from '../utils/memoryPalace/types';
 import { XhsMcpClient, extractNotesFromMcpData, normalizeXhsLiteDetail } from '../utils/xhsMcpClient';
 import { extractWebpageContent, detectFirstUrl, detectXhsShortUrl, extractXhsShareTitle, isXhsUrl, extractXhsNoteLink, expandShortUrl, type ExtractedWebpage } from '../utils/webpageExtractor';
-import { isVideoShareUrl, parseVideoShareUrl } from '../utils/videoParser';
+import { isVideoShareUrl, parseVideoShareUrl, parseXhsNoteFromShareUrl } from '../utils/videoParser';
 import { isDevDebugAvailable } from '../utils/devDebug';
 import { isImageValue, migrateDataUrlToRef, putImageBlob, putImageBlobDeduped, useBlobRefUrl } from '../utils/blobRef';
 import { buildReplySnapshotContent } from '../utils/applyAssistantPostProcessing';
@@ -1776,6 +1776,22 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                         } catch (e) {
                             console.warn('XHS link fetch via MCP failed (已用文案兜底):', e);
                             addToast('小红书正文读取失败，已发送基础卡片。请尝试开启/关闭科学上网、切换 Wi‑Fi/流量，或检查 Lite 配置。', 'info');
+                        }
+                    }
+
+                    if (!note.desc && !(note.imageUrls?.length) && !note.videoUrl) {
+                        try {
+                            const parseUrl = sourceLink?.url || xhsShortUrl
+                                || `https://www.xiaohongshu.com/explore/${noteId}${xsecToken ? `?xsec_token=${encodeURIComponent(xsecToken)}&xsec_source=pc_share` : ''}`;
+                            const parsed = await parseXhsNoteFromShareUrl(parseUrl);
+                            note = {
+                                ...note,
+                                ...parsed,
+                                noteId: (parsed as any).noteId || note.noteId,
+                                title: titleFromText || (parsed as any).title || note.title,
+                                xsecToken,
+                            };
+                        } catch {
                         }
                     }
 

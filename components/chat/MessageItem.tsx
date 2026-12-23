@@ -23,6 +23,8 @@ import { Message, ChatTheme, type OSTheme, type LetterRecord, type LetterPaperTh
 import { VALID_INTERJECTION_TAGS, cleanVoiceMarkupForDisplay } from '../../utils/minimaxTts';
 import { stripFishCuesForDisplay } from '../../utils/fishAudioTts';
 import { formatStatCount } from '../../utils/videoParser';
+import { buildXhsMediaProxyUrl } from '../../utils/xhsMedia';
+import { DEFAULT_PROXY_WORKER, getProxyWorkerUrl } from '../../utils/proxyWorker';
 import { buildXhsNoteLink } from '../../utils/xhsNoteLink';
 import { trackEvent } from '../../utils/analytics';
 import { resolveBubbleCornerRadii, shouldHideBubbleTail } from '../../utils/bubbleAppearance';
@@ -2305,10 +2307,18 @@ const MessageItem = React.memo(({
                             referrerPolicy="no-referrer"
                             crossOrigin="anonymous"
                             onError={(e: any) => {
-                                // 图片加载失败时显示占位图（保持卡片高度）
                                 const img = e.target;
                                 const container = img.parentElement;
                                 if (!container) return;
+                                if (!img.dataset.xhsProxyTried) {
+                                    img.dataset.xhsProxyTried = '1';
+                                    const base = getProxyWorkerUrl();
+                                    const proxied = base === DEFAULT_PROXY_WORKER ? '' : buildXhsMediaProxyUrl(base, note.coverUrl);
+                                    if (proxied) {
+                                        img.src = proxied;
+                                        return;
+                                    }
+                                }
                                 img.style.display = 'none';
                                 // 避免重复插入占位
                                 if (container.querySelector('.xhs-cover-fallback')) return;
