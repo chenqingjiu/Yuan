@@ -6,6 +6,7 @@ import { ArrowSquareOut, RssSimple, Lightning, PaperPlaneTilt, X } from '@phosph
 import { WishScheduler } from '../utils/wish/scheduler';
 import { loadWishConfig, loadWishRuntime, localDateKey, saveWishConfig } from '../utils/wish/config';
 import { rssArticleExpired, type RssArticleRecord } from '../utils/wish/types';
+import { fetchArticleFullText } from '../utils/wish/articleFullText';
 import { AppID, type CharacterProfile } from '../types';
 import WishWakePanel from '../components/wish/WishWakePanel';
 
@@ -31,6 +32,7 @@ const WishNewsApp: React.FC = () => {
     const [showSettings, setShowSettings] = useState(false);
     const [rt, setRt] = useState(() => loadWishRuntime());
     const [shareArticle, setShareArticle] = useState<RssArticleRecord | null>(null);
+    const [shareLoading, setShareLoading] = useState(false);
 
     const load = useCallback(async () => {
         const cfg = loadWishConfig();
@@ -76,7 +78,17 @@ const WishNewsApp: React.FC = () => {
 
 
     const shareTo = async (role: CharacterProfile, article: RssArticleRecord) => {
+        if (shareLoading) return;
+        setShareLoading(true);
         try {
+            const full = article.fullText
+                ? { fullText: article.fullText, truncated: !!article.fullTextTruncated }
+                : await fetchArticleFullText({ link: article.link }).catch(() => ({ fullText: '', truncated: false }));
+            if (full.fullText && full.fullText !== article.fullText) {
+                const updated = { ...article, fullText: full.fullText, fullTextTruncated: full.truncated };
+                setArticles(prev => prev.map(a => a.id === updated.id ? updated : a));
+                await DB.saveRssArticles([updated]).catch(() => undefined);
+            }
             await DB.saveMessage({
                 charId: role.id,
                 role: 'user',
@@ -90,6 +102,8 @@ const WishNewsApp: React.FC = () => {
                         kind: article.kind,
                         link: article.link,
                         summary: article.summary,
+                        fullText: full.fullText || '',
+                        fullTextTruncated: !!full.truncated,
                         thought: article.thought || '',
                         sharedByUser: true,
                     },
@@ -98,9 +112,13 @@ const WishNewsApp: React.FC = () => {
             setShareArticle(null);
             setActiveCharacterId(role.id);
             openApp(AppID.Chat);
-            addToast(`已分享给 ${role.name}，让 ta 给你讲讲`, 'success');
+            addToast(full.fullText
+                ? `已分享给 ${role.name}，正文全文一起送出，让 ta 给你讲讲`
+                : `已分享给 ${role.name}，没抓到正文，只带了摘要`, 'success');
         } catch {
             addToast('分享失败，再试一次', 'error');
+        } finally {
+            setShareLoading(false);
         }
     };
 
@@ -246,7 +264,7 @@ const WishNewsApp: React.FC = () => {
                     <div className="w-full max-h-[80%] overflow-y-auto rounded-t-3xl bg-[#fbfaf6] border-t border-stone-200 px-4 pt-4" style={{ paddingBottom: 'calc(1.5rem + var(--safe-bottom, 0px))' }} onClick={e => e.stopPropagation()}>
                         <div className="flex items-start gap-3 mb-3">
                             <div className="min-w-0 flex-1">
-                                <h3 className="text-sm font-bold text-stone-800" style={{ fontFamily: "'Noto Serif SC',serif" }}>分享给谁，让 ta 给你讲解？</h3>
+                                <h3 className="text-sm font-bold text-stone-800" style={{ fontFamily: "'Noto Serif SC',serif" }}>{shareLoading ? '正在抓取文章正文…' : '分享给谁，让 ta 给你讲解？'}</h3>
                                 <p className="mt-1 text-[10px] text-stone-500 truncate">《{shareArticle.title}》</p>
                             </div>
                             <button type="button" onClick={() => setShareArticle(null)} className="shrink-0 p-1.5 rounded-full bg-stone-200/70 text-stone-500 active:scale-95 transition-transform" aria-label="关闭">
@@ -259,8 +277,9 @@ const WishNewsApp: React.FC = () => {
                                 <button
                                     key={role.id}
                                     type="button"
+                                    disabled={shareLoading}
                                     onClick={() => void shareTo(role, shareArticle)}
-                                    className="w-full flex items-center gap-3 rounded-2xl bg-white border border-stone-200/80 px-3 py-2.5 text-left active:scale-[0.99] transition-transform"
+                                    className="w-full flex items-center gap-3 rounded-2xl bg-white border border-stone-200/80 px-3 py-2.5 text-left active:scale-[0.99] transition-transform disabled:opacity-50"
                                 >
                                     {role.avatar
                                         ? <img src={role.avatar} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" />

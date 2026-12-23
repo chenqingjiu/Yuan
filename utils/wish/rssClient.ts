@@ -9,6 +9,7 @@ export interface FeedCandidate {
     title: string;
     link: string;
     summary: string;
+    fullText?: string;
     pubAt?: number;
     duration?: string;
 }
@@ -18,11 +19,14 @@ interface RawItem {
     link?: string;
     guid?: string;
     description?: string;
+    content?: string;
     pubDate?: string;
     duration?: string;
 }
 
 const FETCH_TIMEOUT_MS = 15000;
+export const ARTICLE_FULL_TEXT_MAX = 8000;
+export const ARTICLE_MIN_BODY_CHARS = 600;
 
 export function decodeEntities(input: string): string {
     return input
@@ -45,6 +49,26 @@ export function decodeEntities(input: string): string {
 export function stripHtml(input: string): string {
     const withoutTags = input.replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ');
     return decodeEntities(withoutTags).replace(/\s+/g, ' ').trim();
+}
+
+export function normalizeArticleText(input: string): string {
+    const text = String(input || '')
+        .replace(/<(script|style|noscript)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+        .replace(/<\/(p|div|li|h[1-6]|blockquote|section|article)\s*>|<br\s*\/?>/gi, '\n')
+        .replace(/<[^>]+>/g, ' ');
+    return decodeEntities(text)
+        .split('\n')
+        .map(line => line.replace(/\s+/g, ' ').trim())
+        .filter(Boolean)
+        .join('\n')
+        .slice(0, ARTICLE_FULL_TEXT_MAX)
+        .trim();
+}
+
+export function longestArticleBody(...parts: (string | undefined)[]): string {
+    return parts
+        .map(part => normalizeArticleText(part || ''))
+        .sort((a, b) => b.length - a.length)[0] || '';
 }
 
 function unwrapCdata(input: string): string {
@@ -77,7 +101,8 @@ export function parseFeedXml(xml: string): RawItem[] {
             title: pickTag(block, 'title'),
             link: extractLink(block),
             guid: pickTag(block, 'guid') || pickTag(block, 'id') || enclosure?.[1] || '',
-            description: pickTag(block, 'description') || pickTag(block, 'summary') || pickTag(block, 'content:encoded') || pickTag(block, 'content'),
+            description: pickTag(block, 'description') || pickTag(block, 'summary'),
+            content: pickTag(block, 'content:encoded') || pickTag(block, 'content'),
             pubDate: pickTag(block, 'pubDate') || pickTag(block, 'published') || pickTag(block, 'updated'),
             duration: pickTag(block, 'itunes:duration'),
         };
@@ -90,7 +115,8 @@ function parseRss2Json(data: any): RawItem[] {
         title: String(it.title || ''),
         link: String(it.link || ''),
         guid: String(it.guid || it.link || ''),
-        description: String(it.description || it.content || ''),
+        description: String(it.description || ''),
+        content: String(it.content || ''),
         pubDate: String(it.pubDate || ''),
         duration: it.duration ? String(it.duration) : '',
     }));
@@ -107,6 +133,8 @@ function toCandidate(feed: RssFeedSource, item: RawItem): FeedCandidate | null {
     const link = String(item.link || '').trim();
     if (!title || !link) return null;
     const summary = stripHtml(String(item.description || '')).slice(0, 600);
+    const rssBody = longestArticleBody(item.content, item.description);
+    const fullText = rssBody.length >= ARTICLE_MIN_BODY_CHARS ? rssBody : undefined;
     const dedupKey = `${feed.url}|${item.guid || link || title}`;
     const duration = item.duration ? String(item.duration).trim().slice(0, 24) : undefined;
     return {
@@ -118,6 +146,7 @@ function toCandidate(feed: RssFeedSource, item: RawItem): FeedCandidate | null {
         title: title.slice(0, 140),
         link,
         summary,
+        fullText,
         pubAt: parsePubDate(item.pubDate),
         duration: duration || undefined,
     };

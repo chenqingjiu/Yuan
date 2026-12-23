@@ -6,8 +6,9 @@ import { resolveDialogueApi } from '../characterApi';
 import { DB } from '../db';
 import { XhsFreeRoamEngine } from '../xhsFreeRoam';
 import { clampWishBudget } from './config';
-import { fetchAllFeedCandidates, pickFreshCandidates, type FeedCandidate } from './rssClient';
-import { formatBytes, normalizeWorkKind, parseWakeAction, utf8Bytes, type WakeAction } from './protocol';
+import { ARTICLE_MIN_BODY_CHARS, fetchAllFeedCandidates, pickFreshCandidates, type FeedCandidate } from './rssClient';
+import { fetchArticleFullText } from './articleFullText';
+import { formatBytes, normalizeWorkKind, parseWakeAction, utf8Bytes, type WakeReadItem } from './protocol';
 import {
     RSS_FEEDS,
     WISH_SHARE_MAX_PER_WAKE,
@@ -155,7 +156,7 @@ ${user.name} 此刻正在听${title}。如果你也被这首歌打动、想把�
 
     const canAnnotate = essays.length > 0;
     const actionLines = [
-        `- read：从【还没看过的新内容】里挑 1~2 篇读，写下你自己的感想（一两句，像写给自己，不必复述原文）；想给${user.name}看的标 share=true，一次活动最多分享 ${WISH_SHARE_MAX_PER_WAKE} 篇。`,
+        `- read：从【还没看过的新内容】里挑 1~2 篇读，先只给编号；选中后会把文章正文全文交给你，你再据此写感想（一两句，像写给自己，不必复述原文）、决定要不要分享给${user.name}，一次活动最多分享 ${WISH_SHARE_MAX_PER_WAKE} 篇。`,
         `- essay：写点东西放进你的「随笔」，标题自定，内容不限，用什么语言、暗号、自创文字都可以。`,
         ...(canAnnotate ? [`- annotate：给【随笔本】里某篇随笔贴一张便签（批注）。essayId 用方括号里的编号，content 写一两句话（最多 300 字）；可以回应正文，也可以回应已有的便签。`] : []),
         ...(canOfferSong ? [`- song：把${user.name} 此刻正在听的歌收进你自己的歌单（具体写法见【正在听的歌】）。`] : []),
@@ -167,7 +168,7 @@ ${user.name} 此刻正在听${title}。如果你也被这首歌打动、想把�
     ].join('\n');
 
     const exampleLines = [
-        `{"action":"read","articles":[{"id":"site:xxx","thought":"……","share":true}]}`,
+        `{"action":"read","articles":[{"id":"site:xxx"}]}`,
         `{"action":"essay","title":"……","content":"……"}`,
         ...(canAnnotate ? [`{"action":"annotate","essayId":"es_xxx","content":"……"}`] : []),
         ...(canOfferSong ? [`{"action":"song","playlist":"……"}`] : []),
@@ -197,6 +198,26 @@ ${essaySummary}
 ${workSummary}${musicSection}
 只输出一个 JSON 对象，不要输出解释、不要用 markdown 代码块。格式示例：
 ${exampleLines}`;
+}
+
+function parseReadFeedback(raw: string): Map<string, { thought?: string; share?: boolean }> {
+    const map = new Map<string, { thought?: string; share?: boolean }>();
+    const start = raw.indexOf('[');
+    const end = raw.lastIndexOf(']');
+    if (start < 0 || end <= start) return map;
+    let list: any;
+    try { list = JSON.parse(raw.slice(start, end + 1)); } catch { return map; }
+    if (!Array.isArray(list)) return map;
+    for (const item of list) {
+        if (!item || typeof item !== 'object') continue;
+        const id = String(item.id || '').trim();
+        if (!id) continue;
+        map.set(id, {
+            thought: typeof item.thought === 'string' ? item.thought.trim().slice(0, 600) : undefined,
+            share: item.share === true,
+        });
+    }
+    return map;
 }
 
 async function callWakeModel(deps: WishWakeDeps, convo: { role: 'user' | 'assistant'; content: string }[]): Promise<string> {
@@ -242,6 +263,8 @@ async function sendShareCard(char: CharacterProfile, rec: RssArticleRecord): Pro
                 kind: rec.kind,
                 link: rec.link,
                 summary: rec.summary,
+                fullText: rec.fullText || '',
+                fullTextTruncated: !!rec.fullTextTruncated,
                 thought: rec.thought || '',
             },
         },
@@ -339,14 +362,42 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
             const records: RssArticleRecord[] = [];
             const readLocalIds: string[] = [];
             const lines: string[] = [];
+            const selected: { cand: FeedCandidate; item: WakeReadItem }[] = [];
+            const seenIds = new Set<string>();
             for (const item of action.articles) {
                 const cand = candidates.find(c => c.id === item.id);
                 if (!cand) {
                     lines.push(`${item.id} 找不到或者已经读过了`);
                     continue;
                 }
-                if (readLocalIds.includes(cand.id)) continue;
-                const share = item.share && sharedCount < WISH_SHARE_MAX_PER_WAKE;
+                if (seenIds.has(cand.id)) continue;
+                seenIds.add(cand.id);
+                selected.push({ cand, item });
+            }
+            const fullList = await Promise.all(selected.map(({ cand }) =>
+                fetchArticleFullText({ link: cand.link, rssBody: cand.fullText })
+                    .catch(() => ({ fullText: '', truncated: false }))));
+            let feedback = new Map<string, { thought?: string; share?: boolean }>();
+            if (selected.some((_, i) => fullList[i].fullText.length >= ARTICLE_MIN_BODY_CHARS)) {
+                const articlePrompts = selected.map(({ cand }, i) =>
+                    `【${i + 1}】id: ${cand.id}\n标题：${cand.title}\n来源：${cand.feed}\n正文：\n${fullList[i].fullText || `（没抓到正文，只有摘要：${cand.summary}）`}`).join('\n\n');
+                convo.push({
+                    role: 'user',
+                    content: `你刚选中了下面 ${selected.length} 篇文章，下面是正文全文。请逐篇写一句你自己的感想（一两句，像写给自己，别整段复述），并决定要不要分享给${user.name}。只输出 JSON 数组：[{"id":"...","thought":"...","share":true/false}]。\n\n${articlePrompts}`,
+                });
+                try {
+                    const readRaw = await callWakeModel(deps, convo);
+                    calls++;
+                    convo.push({ role: 'assistant', content: readRaw.slice(0, 20000) });
+                    feedback = parseReadFeedback(readRaw);
+                } catch { /* ignore */ }
+            }
+            for (let i = 0; i < selected.length; i++) {
+                const { cand, item } = selected[i];
+                const fb = feedback.get(cand.id);
+                const thought = fb?.thought ?? item.thought;
+                const share = (fb?.share ?? item.share) && sharedCount < WISH_SHARE_MAX_PER_WAKE;
+                const full = fullList[i];
                 const rec: RssArticleRecord = {
                     id: `${char.id}:${cand.id}`,
                     charId: char.id,
@@ -355,11 +406,13 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
                     kind: cand.kind,
                     title: cand.title,
                     summary: cand.summary,
+                    fullText: full.fullText || undefined,
+                    fullTextTruncated: full.truncated || undefined,
                     link: cand.link,
                     pubAt: cand.pubAt,
                     duration: cand.duration,
                     readAt: wakeAt,
-                    thought: item.thought || undefined,
+                    thought: thought || undefined,
                     shared: share,
                     sharedAt: share ? wakeAt : undefined,
                     wokeAt: wakeAt,

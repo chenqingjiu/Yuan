@@ -33,6 +33,8 @@ export interface RssArticleRecord {
     kind: RssFeedKind;
     title: string;
     summary: string;
+    fullText?: string;
+    fullTextTruncated?: boolean;
     link: string;
     pubAt?: number;
     duration?: string;

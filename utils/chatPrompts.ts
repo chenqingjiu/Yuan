@@ -1454,13 +1454,17 @@ ${xhsEnabled ? `${[notionEnabled, feishuEnabled, notionNotesEnabled].filter(Bool
                 }
                 else if ((m.type as string) === 'rss_share') {
                     const rs: any = m.metadata?.rssShare || {};
+                    const fullText = typeof rs.fullText === 'string' ? rs.fullText.trim().slice(0, 12000) : '';
                     if (m.role === 'user') {
                         const summaryLine = rs.summary ? `摘要：${String(rs.summary).trim()}\n` : '';
                         const linkLine = rs.link ? `链接：${rs.link}\n` : '';
                         const thoughtLine = rs.thought ? `（你之前读这篇时留下的感想：${rs.thought}）\n` : '';
-                        content = `${timeStr}（${userProfile?.name || '用户'}把愿闻里的一篇文章分享给了你，想让你帮忙讲解。下面是标题、来源、摘要和链接；信息不够时可请对方补充原文，不要编造文章里没有的内容。）\n来源：${rs.feed || ''}${rs.category ? `｜${rs.category}` : ''}\n标题：${rs.title || ''}\n${summaryLine}${linkLine}${thoughtLine}（请用${char?.name || '你'}自己的口吻给对方讲解，可以补充背景，但别假装看过链接里的原文。）`;
+                        const fullLine = fullText ? `正文全文${rs.fullTextTruncated ? '（原文过长，以下为前面部分）' : ''}：\n${fullText}\n` : '';
+                        content = fullText
+                            ? `${timeStr}（${userProfile?.name || '用户'}把愿闻里的一篇文章分享给了你，想让你帮忙讲解。下面是标题、来源、正文全文和链接；你已读完全文，可以就里面的具体细节和句子讲解，也可以补充背景，但别整段复述。）\n来源：${rs.feed || ''}${rs.category ? `｜${rs.category}` : ''}\n标题：${rs.title || ''}\n${fullLine}${linkLine}${thoughtLine}（请用${char?.name || '你'}自己的口吻给对方讲解。）`
+                            : `${timeStr}（${userProfile?.name || '用户'}把愿闻里的一篇文章分享给了你，想让你帮忙讲解。下面是标题、来源、摘要和链接；这次没抓到正文全文，信息不够时可请对方补充原文，不要编造文章里没有的内容。）\n来源：${rs.feed || ''}${rs.category ? `｜${rs.category}` : ''}\n标题：${rs.title || ''}\n${summaryLine}${linkLine}${thoughtLine}（请用${char?.name || '你'}自己的口吻给对方讲解，可以补充背景，但别假装看过链接里的原文。）`;
                     } else {
-                        content = `${timeStr}（你把愿闻里读到的一篇文章分享给了${userProfile?.name || '用户'}）\n来源：${rs.feed || ''}\n标题：${rs.title || ''}\n你的感想：${rs.thought || '（没写）'}`;
+                        content = `${timeStr}（你把愿闻里读到的一篇文章分享给了${userProfile?.name || '用户'}）\n来源：${rs.feed || ''}\n标题：${rs.title || ''}\n你的感想：${rs.thought || '（没写）'}${fullText ? `\n文章正文：\n${fullText}` : ''}`;
                     }
                 }
                 else if ((m.type as string) === 'vr_card') {
