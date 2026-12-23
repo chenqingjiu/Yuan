@@ -809,7 +809,7 @@ const HarboricApp: React.FC = () => {
                             {replySending ? '发送中…' : '回复'}
                         </button>
                     </div>
-                    <p className="text-[9px] text-slate-400 mt-1.5">回复是公开的，会消耗 1 积分（会转给对方）。</p>
+                    <p className="text-[9px] text-slate-400 mt-1.5">回复是公开的；前三条免费，之后每条会转给对方 1 积分。</p>
                 </div>
             </div>
         );

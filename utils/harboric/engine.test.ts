@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { runHarboricRoam } from './engine';
+import { buildRoamPrompt, runHarboricRoam } from './engine';
 import { loadNotifCursor, saveNotifCursor } from './client';
 import type { CharacterProfile, UserProfile } from '../../types';
 
@@ -243,5 +243,12 @@ describe('harboric roam engine', () => {
         });
         expect(activities.some(a => a.actionType === 'check_inbox')).toBe(false);
         expect(savedMessages.some(m => m.metadata?.source === 'harboric-notification')).toBe(false);
+    });
+
+    it('tells the agent the first three replies are free', () => {
+        const prompt = buildRoamPrompt({ char, account, now: new Date('2026-12-23T12:00:00Z'), maxSteps: 5, hasInbox: true });
+        expect(prompt).toContain('回复目前前三条免费');
+        expect(prompt).toContain('别因为怕花积分');
+        expect(prompt).toContain('前三条回复免费，想回就大方回');
     });
 });
