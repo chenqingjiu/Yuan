@@ -155,6 +155,10 @@ export async function describeVideoWithVideoApi(
         const baseUrl = config.baseUrl.trim().replace(/\/+$/, '');
         const text = truncated ? `${VIDEO_PROMPT}\n\n${VIDEO_TRUNCATED_PROMPT}` : VIDEO_PROMPT;
 
+        const videoUrlPart = /siliconflow\.(cn|com)/i.test(baseUrl)
+            ? { url: dataUrl, detail: 'high', max_frames: 16, fps: 1 }
+            : { url: dataUrl };
+
         const sendOnce = async (): Promise<string> => {
             const data = await safeFetchJson(`${baseUrl}/chat/completions`, {
                 method: 'POST',
@@ -167,7 +171,7 @@ export async function describeVideoWithVideoApi(
                     messages: [{
                         role: 'user',
                         content: [
-                            { type: 'video_url', video_url: { url: dataUrl } },
+                            { type: 'video_url', video_url: videoUrlPart },
                             { type: 'text', text },
                         ],
                     }],

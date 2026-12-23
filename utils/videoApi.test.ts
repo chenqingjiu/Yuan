@@ -147,5 +147,26 @@ describe('describeVideoWithVideoApi', () => {
         expect(body.model).toBe('video-model');
         expect(body.messages[0].content[0].type).toBe('video_url');
         expect(String(body.messages[0].content[0].video_url.url)).toMatch(/^data:video\/mp4;base64,/);
+        expect(body.messages[0].content[0].video_url.max_frames).toBeUndefined();
+    });
+
+    it('SiliconFlow 通道带上抽帧参数，避免只抽一帧', async () => {
+        const fetchMock = vi.fn().mockResolvedValue(okResponse('紫色方块从左向右移动'));
+        vi.stubGlobal('fetch', fetchMock);
+
+        await describeVideoWithVideoApi(new Blob([new Uint8Array([9])], { type: 'video/mp4' }), {
+            enabled: true,
+            baseUrl: 'https://api.siliconflow.cn/v1',
+            apiKey: 'sk-test',
+            model: 'Qwen/Qwen3-VL-8B-Instruct',
+        });
+
+        const [, init] = fetchMock.mock.calls[0];
+        const body = JSON.parse(init.body as string);
+        expect(body.messages[0].content[0].video_url).toMatchObject({
+            detail: 'high',
+            max_frames: 16,
+            fps: 1,
+        });
     });
 });
