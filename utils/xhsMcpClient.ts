@@ -1068,12 +1068,21 @@ export const normalizeNote = (n: any): {
     const videoCandidates = [
         n.video_url, n.videoUrl, card?.video_url, card?.videoUrl,
         typeof n.video === 'string' ? n.video : '',
+        typeof card?.video === 'string' ? card.video : '',
         n.video?.url, n.video?.play_url, n.video?.master_url,
+        card?.video?.url, card?.video?.play_url, card?.video?.master_url,
         n.video?.media?.video_url, n.video?.media?.url,
+        card?.video?.media?.video_url, card?.video?.media?.url,
         n.video?.media?.stream?.h264?.[0]?.master_url,
+        n.video?.media?.stream?.h264?.[0]?.backup_urls?.[0],
         n.video?.stream?.h264?.[0]?.master_url,
         n.video?.media?.stream?.h265?.[0]?.master_url,
         n.video?.stream?.h265?.[0]?.master_url,
+        card?.video?.media?.stream?.h264?.[0]?.master_url,
+        card?.video?.media?.stream?.h264?.[0]?.backup_urls?.[0],
+        card?.video?.stream?.h264?.[0]?.master_url,
+        card?.video?.media?.stream?.h265?.[0]?.master_url,
+        card?.video?.stream?.h265?.[0]?.master_url,
     ];
     const videoUrl = videoCandidates
         .find((v: unknown) => typeof v === 'string' && /^https?:\/\//i.test(v))

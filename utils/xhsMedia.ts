@@ -103,6 +103,8 @@ export async function describeXhsNoteMedia(
     if (options.videoApi?.enabled === true && note.videoUrl) {
         const result = await describeXhsNoteVideo(note, options);
         if (result.desc) parts.push(`视频：${result.desc.slice(0, 400)}`);
+    } else if (options.videoApi?.enabled === true && images.length > 0) {
+        log.info('无视频地址', { imageCount: images.length });
     }
 
     return parts.join('；').slice(0, 2400);
@@ -212,6 +214,15 @@ export async function materializeXhsCardMediaDescriptions(
         const videoFailedAt = typeof note.videoMediaDescAt === 'number' ? note.videoMediaDescAt : 0;
         const videoCooling = !!note.videoMediaDescError && now - videoFailedAt < XHS_VIDEO_RETRY_COOLDOWN_MS;
         const needVideo = options.videoApi?.enabled === true && !!videoUrl && !hasVideoDesc && !videoCooling;
+        if (videoUrl || options.videoApi?.enabled === true) {
+            log.info('视频决策', {
+                hasVideoUrl: !!videoUrl,
+                videoApiEnabled: options.videoApi?.enabled === true,
+                hasVideoDesc,
+                videoCooling,
+                needVideo,
+            });
+        }
         if (!needImages && !needVideo) {
             out.push(message);
             continue;

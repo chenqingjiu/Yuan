@@ -85,6 +85,33 @@ describe('XHS Lite response normalization', () => {
             },
         ]);
     });
+
+    it('reads video stream url from nested note_card.video', () => {
+        const masterUrl = 'https://sns-video.xhscdn.com/stream/1?test=1';
+        const payload = {
+            data: {
+                note: {
+                    note_id: 'video-note-1',
+                    note_card: {
+                        type: 'video',
+                        image_list: [{ urlDefault: 'https://sns-webpic-qc.xhscdn.com/cover' }],
+                        video: {
+                            media: {
+                                stream: {
+                                    h264: [{ master_url: masterUrl }],
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        };
+        expect(normalizeXhsLiteDetail(payload)).toMatchObject({
+            noteId: 'video-note-1',
+            videoUrl: masterUrl,
+            imageUrls: ['https://sns-webpic-qc.xhscdn.com/cover'],
+        });
+    });
 });
 
 describe('XHS Lite platform affinity', () => {
