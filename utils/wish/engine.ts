@@ -3,6 +3,7 @@ import { getLocalDateKey } from '../localDate';
 import { ContextBuilder, canCharSeeUserListening } from '../context';
 import { canAddSongToCharPlaylist, loadMusicHooks, loadMusicPlaybackSnapshot, type MusicPlaybackSnapshot } from '../../context/MusicContext';
 import { resolveDialogueApi } from '../characterApi';
+import { injectMemoryPalace } from '../memoryPalace/pipeline';
 import { DB } from '../db';
 import { XhsFreeRoamEngine } from '../xhsFreeRoam';
 import { clampWishBudget } from './config';
@@ -282,6 +283,13 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
     const status = (s: string) => { try { deps.onStatus?.(s); } catch { /* ignore */ } };
     const actions: string[] = [];
     const memories: MemoryFragment[] = [];
+    const recallChar: CharacterProfile = { ...char, memoryPalaceInjection: '', roomPlatesInjection: '' };
+    try {
+        await injectMemoryPalace(recallChar, undefined, '自由活动 随笔 想起我们之间值得写下来的往事', user?.name);
+    } catch (e) {
+        console.warn('[Wish] memory palace recall failed:', e);
+    }
+    const wakeDeps: WishWakeDeps = { ...deps, char: recallChar };
     const remember = async (summary: string) => {
         const memory: MemoryFragment = {
             id: `mem-wish-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -340,7 +348,7 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
         status(step === 0 ? '想想这会儿做什么…' : '接着折腾…');
         let raw = '';
         try {
-            raw = await callWakeModel(deps, convo);
+            raw = await callWakeModel(wakeDeps, convo);
         } catch (e: any) {
             return { ok: false, calls, summary: '', actions, memories, error: e?.message ? String(e.message) : '模型没回上来' };
         }
@@ -387,7 +395,7 @@ export async function runWishWake(deps: WishWakeDeps): Promise<WishWakeResult> {
                     content: `你刚选中了下面 ${selected.length} 篇文章。有「正文」的按正文写；标了「没抓到正文」的只能依据摘要，信息不够就少写或直说没读到，不要编造文章里没有的内容，也别假装看过原文。请逐篇写一句你自己的感想（一两句，像写给自己，别整段复述），并决定要不要分享给${user.name}。只输出 JSON 数组：[{"id":"...","thought":"...","share":true/false}]。\n\n${articlePrompts}`,
                 });
                 try {
-                    const readRaw = await callWakeModel(deps, convo);
+                    const readRaw = await callWakeModel(wakeDeps, convo);
                     calls++;
                     convo.push({ role: 'assistant', content: readRaw.slice(0, 20000) });
                     feedback = parseReadFeedback(readRaw);

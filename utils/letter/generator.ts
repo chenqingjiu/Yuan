@@ -13,7 +13,6 @@
  *   - 篇幅观：不给数字，长度由角色性格 + 记忆决定（设计稿 §4.3）
  *   - 硬约束：至少一个只属于你们俩的具体细节 / 严禁暴露工具 / 落款齐全（§4.2）
  *
- * v1 边界：不做记忆宫殿召回、不做往期防重复召回、不做迟到信——后续版本再加。
  */
 
 import type {
@@ -24,6 +23,7 @@ import type {
     LetterToneId,
 } from '../../types';
 import { callFanwaiLLM, type SubApiConfig } from '../fanwaiGenerator';
+import { injectMemoryPalace } from '../memoryPalace/pipeline';
 import { normalizeUserImpression } from '../impression';
 import { getLetterTone, resolveLetterTone } from './tonePresets';
 import { resolvePaperTheme } from './paperThemes';
@@ -53,6 +53,7 @@ export interface GenerateLetterOptions {
     lateFor?: string;
     /** 防重复：上次在同一节日写过的开头句（有则要求换角度）。 */
     previousOpening?: string;
+    memoryRecall?: string;
 }
 
 /**
@@ -114,6 +115,11 @@ export function buildLetterPrompt(
     }
     if (memoryLines.length > 0) {
         sections.push(`## 你们之间的过往（只作底色，不是当下事实）\n${memoryLines.join('\n')}`);
+    }
+
+    const recall = String(opts.memoryRecall || '').trim();
+    if (recall) {
+        sections.push(`## 记忆宫殿里翻出来的往事（写信时自然取用，别照抄）\n${recall.slice(0, 4000)}`);
     }
 
     const baseContext = sections.join('\n\n');
@@ -213,7 +219,26 @@ export async function generateLetter(
         return { ok: false, reason: 'no_sub_api' };
     }
 
-    const prompt = buildLetterPrompt(char, user, opts);
+    const recallChar = { ...char, memoryPalaceInjection: '', roomPlatesInjection: '' };
+    let memoryRecall = '';
+    try {
+        await injectMemoryPalace(
+            recallChar,
+            undefined,
+            `${opts.occasion.name} ${opts.occasion.label || ''} 写信 回想和${user?.name || 'ta'}之间值得写进信里的具体往事`,
+            user?.name,
+        );
+        if (recallChar.memoryPalaceEnabled) {
+            memoryRecall = [recallChar.roomPlatesInjection, recallChar.memoryPalaceInjection]
+                .filter(Boolean)
+                .join('\n')
+                .trim();
+        }
+    } catch (e) {
+        console.error('[Letter] palace recall failed:', e);
+    }
+
+    const prompt = buildLetterPrompt(char, user, { ...opts, memoryRecall });
     try {
         const raw = await callFanwaiLLM(prompt, subApi, {
             // 0.85~0.9：信要有温度、有个人色彩，但别飘到跑题。
