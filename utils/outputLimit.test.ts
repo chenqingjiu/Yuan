@@ -133,6 +133,7 @@ describe('写死的输出上限', () => {
         'apps/games/DoudizhuApp.tsx': [96],
         'components/chat/ImageGenPanel.tsx': [600],
         'components/group/MemberModelList.tsx': [5],
+        'utils/christmas2026/nightQueue.ts': [2400],
     };
 
     const walk = (dir: string, out: string[] = []): string[] => {
