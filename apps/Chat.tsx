@@ -4450,7 +4450,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             && windowedFocusMsgId === null && activeCharacterId === char?.id
             ? activeCharacterId : undefined,
         isTyping || (instantChatPending && activeCharIdRef.current === activeCharacterId),
-        lastNonSystemRenderedMessage && lastNonSystemRenderedMessage.charId === activeCharacterId && isModelReply(lastNonSystemRenderedMessage)
+        lastNonSystemRenderedMessage && lastNonSystemRenderedMessage.charId === activeCharacterId && lastNonSystemRenderedMessage.role === 'assistant'
             ? lastNonSystemRenderedMessage.id : undefined,
     );
 
