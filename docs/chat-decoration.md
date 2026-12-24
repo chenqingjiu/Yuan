@@ -51,10 +51,7 @@
 - 全局布局继续写 OSTheme；角色整套布局存 `chatAppearance`（运行时只读取白名单），原有 `chatFineTune` 为可视化微调层。关闭角色布局开关会停用布局覆盖并保留数据。
 <<<<<<< ours
 - `theme.chatDefaultBubbleStyle` 与 `theme.chatBackground` 为全局默认；角色的 `bubbleStyle`、`chatBackground` 优先。角色背景 undefined 表示继承，空字符串表示明确无图片，避免“预设无背景”被接收方旧背景覆盖。
-=======
-- `theme.chatDefaultBubbleStyle` 与 `theme.chatBackground` 为全局默认；角色的 `bubbleStyle`、`chatBackground` 优先。群没有背景字段，群聊直接铺 `theme.chatBackground`，有图时不叠底纹，和私聊一样。角色背景 undefined 表示继承，空字符串表示明确无图片，避免“预设无背景”被接收方旧背景覆盖。
-- `chatWhiteboxBackground` 在角色或全局主题内保留白框原配的图片引用、底纹和背景 CSS，供清除单独壁纸时使用。整合备份可带走原图，角色媒体包按角色恢复。分享当前搭配时只导出生效的外观。旧版已经剪掉的壁纸，仅在能匹配原版作品时从收藏恢复。
->>>>>>> upstream
+
 - 全套导出会将生效的全局 CSS 与角色 CSS 合成。导入到角色后设置 `chatDecorationCssIsolated`，防止接收方全局 CSS 再次混入；普通已有角色仍维持原叠加关系。还原角色 CSS 后恢复全局继承。
 - CSS 与声音拆分保存。声音 null 在应用时转成 `{src:'none'}`（明确静音），而缺少 sound 是保留原声音。仅替换 CSS 时先保留当前声音；手动编辑 CSS 删除旧 `@sully-sound` 注释时也转存到独立声音字段。
 - 解码和所有资源准备完成后，先保存新气泡，再一次更新目标角色/全局设置。保存错误会展示，不声称成功。旧主题不删除，避免破坏别的角色。可能尚未引用的新素材交由既有 GC 处理。
@@ -107,8 +104,10 @@ CSS 编辑器的旧预设及分享格式不迁移。CSS 分类保留 body portal
 
 - `utils/chatWhitebox.ts`：固定选择器分组、卡片种类、CSS 作用域和完整设计要求的唯一来源。白框编辑器复制给 AI 的提示词与协同工作白框制作共用；协同验证器同样接受 `.sully-psyche*`。
 - `components/chat/ChatCardSurface.tsx`：私聊/群聊共用的卡片边界。外层 `.sully-chat-card`，包含 `.sully-chat-card-surface` 和 `.sully-chat-card-content`。`data-card-kind` 对应 MessageType，`data-card-variant` 标识结算/日记等子类型，`data-role` 区分 user/assistant/system。旧卡片业务组件、操作回调和元数据继续保留，未写新 CSS 时保留原样。
+
 - `utils/psycheAppearance.ts`：心象样式目录、解析和外观字段白名单。旧 `thinkingChainStyle/CustomColors/CustomCss` 继续读取；全局默认是 `OSTheme.chatPsyche`。角色设置优先于全局。心象设置保留显示开关、手动翻译 API 和可按用户空间共用或角色覆盖的自定义心象提示词（默认留空，心象直接显示模型原生思考）；内置风格位于个性装扮「心象」，自定义颜色/CSS 在聊天装扮「心象」。翻译凭据、原文及译文不进入装扮分享。
 - 导出格式仍是 `sullyos-chat-decoration` v1，新增可选 `parts.psyche={styleId,customColors?,customCss?}`。旧文件没有这个字段则不改变现有心象；整套导出包含它；显示开关、心象提示词、角色资料和聊天记录绝不导出。领取并应用心象外观不会开启模型推理。
+
 - 样式顺序：布局基础 → 心象外观 CSS → 全局白框 → 角色白框 → 气泡 CSS → 关键操作保护。已有气泡 CSS 的覆盖顺序不变，白框现在可以明确覆盖旧心象 CSS。
 
 ### 预览与验收

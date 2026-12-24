@@ -15,6 +15,7 @@ import { ContextBuilder, canCharSeeUserListening } from './context';
 import { BUILTIN_SULLY_ID, SULLY_CHAT_HANDOFF } from './sullyIdentity';
 import { DB } from './db';
 import { formatQixiEventCardForContext, tryParseQixiEventChatCard } from './qixiChatCard';
+import { christmasWishTag, formatChristmasEventCardForContext, tryParseChristmasEventChatCard } from './christmasChatCard';
 import { normalizeMessageContent, stickerNameFromUrl, theaterWhenPhrase } from './messageFormat';
 import { shouldAttachMainVisionImages } from './mainVisionCapability';
 import { buildXhsMediaProxyUrl } from './xhsMedia';
@@ -1307,6 +1308,7 @@ ${xhsEnabled ? `${[notionEnabled, feishuEnabled, notionNotesEnabled].filter(Bool
                 const timeStr = timeAwarenessOn && hasReliableMessageTimestamp(m) ? `[${ChatPrompts.formatDate(m.timestamp, charTz)}]` : '';
                 const sourceTag = (() => {
                     const source = m.metadata?.source;
+                    if (source === 'christmas') return christmasWishTag(m) || '[聊天]';
                     if (source === 'call') return '[通话]';
                     if (source === 'home') return '[家园]';
                     return '[聊天]';
@@ -1613,12 +1615,15 @@ ${xhsEnabled ? `${[notionEnabled, feishuEnabled, notionNotesEnabled].filter(Bool
                     try {
                         const card = m.metadata?.scoreCard || JSON.parse(m.content);
                         const qixiCard = tryParseQixiEventChatCard(card);
+                        const christmasCard = tryParseChristmasEventChatCard(card);
                         if (card?.type === 'pet_sticker_pack') {
                             content = timeStr + ' [用户寄来了一份桌宠专属动态表情' + (card.received ? '，已收下' : '') + ']';
                         } else if (card?.type === 'pet_view_card' || card?.type === 'pet_postcard') {
                             content=timeStr+' ['+(card.type==='pet_view_card'?'你借桌宠看了':'用户分享了桌宠旅行明信片')+' · '+card.title+'] '+card.text;
                         } else if (qixiCard) {
                             content = `${timeStr} ${formatQixiEventCardForContext(qixiCard, 'char')}`;
+                        } else if (christmasCard) {
+                            content = `${timeStr} ${formatChristmasEventCardForContext(christmasCard, 'char')}`;
                         } else if (card?.type === 'diary_card') {
                             const uName = card.userName || userProfile?.name || '用户';
                             const userText = (card.userText || '').trim();

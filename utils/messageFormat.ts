@@ -14,6 +14,7 @@
 import { formatContractCardForContext } from './contractCard';
 import type { Message, Emoji } from '../types';
 import { formatQixiEventCardForContext, tryParseQixiEventChatCard } from './qixiChatCard';
+import { christmasWishTag, formatChristmasEventCardForContext, tryParseChristmasEventChatCard } from './christmasChatCard';
 import { formatTransferRecord } from './transferFormat';
 import { formatStatCount } from './videoParser';
 import {secretNoteContext} from './secretNote';
@@ -161,6 +162,8 @@ export function normalizeMessageContent(
             if(card?.type==='pet_sticker_pack')return '[用户寄来了桌宠专属动态表情'+(card.received?'，已收下':'')+']';
             const qixiCard = tryParseQixiEventChatCard(card);
             if (qixiCard) return formatQixiEventCardForContext(qixiCard, 'archive');
+            const christmasCard = tryParseChristmasEventChatCard(card);
+            if (christmasCard) return formatChristmasEventCardForContext(christmasCard, 'archive');
             if (card?.type === 'whiteday_card') {
                 const passedStr = card.passed ? `通过测验，解锁了DIY巧克力` : `未通过测验`;
                 const questionsText = (card.questions as any[])?.map((q: any, i: number) =>
@@ -365,6 +368,9 @@ export function normalizeMessageContent(
             `[SAR判定边界] 「${title}」造成的外显是实际发生、可以记住和回应的经历；但外显措辞不代表真实内心、事实、永久人格、长期偏好或关系变化。`,
         ].filter(Boolean).join('\n');
     }
+
+    const wishTag = christmasWishTag(msg);
+    if (wishTag && msg.content) return `${wishTag} ${msg.content}`;
 
     // 默认：text / 未知类型 → 用 content
     return msg.content || '';

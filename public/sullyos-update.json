@@ -1,15 +1,14 @@
 {
   "schemaVersion": 1,
-  "versionCode": 30534,
-  "versionName": "3.5.34",
-  "apkUrl": "https://github.com/qegj567-cloud/SullyOS/releases/download/android-v3.5.34/SullyOS-Android-v3.5.34.apk",
-  "sha256": "da4cbf624a85e5d93839e2b4da55ec7e73834a282558f31194575e6c709059d8",
-  "sizeBytes": 113855325,
-  "publishedAt": "2026-12-03T17:16:34Z",
+  "versionCode": 30549,
+  "versionName": "3.5.49",
+  "apkUrl": "https://github.com/qegj567-cloud/SullyOS/releases/download/android-v3.5.49/SullyOS-Android-v3.5.49.apk",
+  "sha256": "44805d2fd3265cb13dec6a4041582febc8e877e413e9865b8579d0f5f79268e1",
+  "sizeBytes": 135847222,
+  "publishedAt": "2026-12-24T02:02:12Z",
   "releaseNotes": [
-    "Game Night 转正。群聊新增默契避雷、谁最懂 TA、你画我猜，战报和手绘图可以发回群里。私聊支持按住说话、回听和查看转写。",
-    "桌面支持自由摆放图标和组件，横竖屏分别保存布局，并可添加三十多种新组件。",
-    "同行支持镜头与语音互动，生活记录和时光契约加入角色分册、习惯打卡与时光胶囊。",
-    "可以按角色开启应用锁，允许角色临时锁定选定的 App 或聊天窗口。"
+    "特别时光上线圣诞夜《第五分钟》活动，新增四轨圣诞配乐、雾窗手写签名、静态票根卡与 12 月 24–25 日首登弹窗。",
+    "随行桌宠补齐私聊等待与新回复互动、连戳炸毛、打盹点醒、打工/学习敲电脑、投喂后开心蹦跳及同伴相遇打招呼，并同步安卓系统桌面悬浮窗的单人互动与扩展台词。",
+    "补齐虚构剧场分支归档与独立向量归档修复、彼方读书卡与家园造型体验，优化本机存储诊断与断线重试。"
   ]
 }
