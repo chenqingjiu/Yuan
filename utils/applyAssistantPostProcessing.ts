@@ -2104,6 +2104,8 @@ export async function applyAssistantPostProcessing(
         aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, detachContracts(roundContent))));
         // 首轮在 Step 1 剥过的，后面几轮同样要剥；历史里的占位符偶尔会被模型照抄进正文。
         aiContent = stripDisabledMonthlyRecall(aiContent, char).split(TOOL_ROUND_PLACEHOLDER).join('').trim();
+        // 回连轮里新写的快捷方式标签一样要取走并落卡片；复述本轮已落过的发起由 seenShortcutCalls 去重。
+        aiContent = detachShortcuts(aiContent);
         if (diaryCarry) {
             aiContent = `${diaryCarry}\n${aiContent}`;
             diaryCarry = '';

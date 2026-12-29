@@ -49,3 +49,57 @@ for (const [name, value] of Object.entries(BUILD_DEFINES)) {
     (globalThis as any)[name] = value;
   }
 }
+
+// Node 22 不提供 Web Locks；补一份跨 vi.resetModules() 共享的实现，供多页面运行锁测试使用。
+if (typeof (globalThis as any).navigator === 'object' && !(globalThis as any).navigator.locks) {
+  type LockMode = 'exclusive' | 'shared';
+  type HeldLock = { name: string; mode: LockMode };
+  type Pending = { name: string; mode: LockMode; grant: (lock: HeldLock) => void };
+  const held = new Map<string, HeldLock>();
+  const queue: Pending[] = [];
+
+  const canGrant = (name: string, mode: LockMode): boolean => {
+    const current = held.get(name);
+    return !current || (mode === 'shared' && current.mode === 'shared');
+  };
+  const pump = () => {
+    for (let i = 0; i < queue.length; i++) {
+      const req = queue[i];
+      if (!canGrant(req.name, req.mode)) continue;
+      queue.splice(i, 1);
+      i--;
+      const lock: HeldLock = { name: req.name, mode: req.mode };
+      held.set(req.name, lock);
+      req.grant(lock);
+    }
+  };
+
+  (globalThis as any).navigator.locks = {
+    request(name: string, optionsOrCallback: any, maybeCallback?: any) {
+      const options = typeof optionsOrCallback === 'function' ? {} : (optionsOrCallback || {});
+      const callback = typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback;
+      const mode: LockMode = options.mode === 'shared' ? 'shared' : 'exclusive';
+      const ifAvailable = options.ifAvailable === true;
+      return new Promise((resolve, reject) => {
+        const grant = (lock: HeldLock | null) => {
+          Promise.resolve().then(() => callback(lock)).then(
+            (value) => { if (lock && held.get(name) === lock) { held.delete(name); pump(); } resolve(value); },
+            (error) => { if (lock && held.get(name) === lock) { held.delete(name); pump(); } reject(error); },
+          );
+        };
+        if (canGrant(name, mode)) {
+          const lock: HeldLock = { name, mode };
+          held.set(name, lock);
+          grant(lock);
+        } else if (ifAvailable) {
+          grant(null);
+        } else {
+          queue.push({ name, mode, grant });
+        }
+      });
+    },
+    async query() {
+      return { held: [...held.values()], pending: queue.map(({ name, mode }) => ({ name, mode })) };
+    },
+  };
+}

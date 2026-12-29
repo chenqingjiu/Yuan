@@ -4,9 +4,9 @@ import { DISABLEABLE_APP_IDS, readDisabledApps, writeDisabledApps } from './disa
 
 /** 上报用的固定名字，不从应用清单取：清单里的名字将来可能变成用户能改的。 */
 const ANALYTICS_NAMES: Partial<Record<string, string>> = {
-    [AppID.FriendFeed]: '哔哔', [AppID.VRWorld]: '彼方', [AppID.DesktopPet]: '随行桌宠', [AppID.Social]: 'Spark',
-    [AppID.Study]: '自习室', [AppID.Game]: 'TRPG', [AppID.Novel]: '笔友会', [AppID.Songwriting]: '写歌', [AppID.HotNews]: '热点',
-    [AppID.Guidebook]: '攻略本', [AppID.LifeSim]: '都市人生', [AppID.Journal]: '交换日记', [AppID.SpecialMoments]: '特别时光', [AppID.AppMarket]: '应用市场',
+    [AppID.VRWorld]: '彼方', [AppID.DesktopPet]: '随行桌宠', [AppID.Social]: 'Spark',
+    [AppID.Game]: 'TRPG', [AppID.Songwriting]: '写歌', [AppID.HotNews]: '热点',
+    [AppID.Journal]: '交换日记', [AppID.SpecialMoments]: '特别时光', [AppID.AppMarket]: '应用市场',
 };
 
 /**

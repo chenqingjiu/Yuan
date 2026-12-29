@@ -12,19 +12,15 @@ const PHONE_PAGE_OF_TYPE: Record<string, string> = { order: 'taobao', delivery: 
 
 /** 应用被停用或上锁时照样切过去，由外壳换成停用提示页或遮罩页（components/PhoneShell.tsx）。 */
 export function openNoticeTarget(target: Exclude<NoticeTarget, { kind: 'date' | 'schedule' }>, openApp: OpenApp): void {
-  if (target.kind === 'friend-feed') {
-    requestFriendInbox(target.postId ? { postId: target.postId } : { list: true });
-    openApp(AppID.FriendFeed);
-    return;
-  }
+  if (target.kind === 'friend-feed') return;
   if (target.kind === 'dream') {
     // 剧场自己决定演什么：有还没看的就播，看过了停在入口页
     roomLaunch.request({ tab: 'room', charId: target.charId, openDream: true, stayInRoom: true });
     openApp(AppID.Room);
     return;
   }
-  appShortcutLaunch.request({ appId: AppID.CheckPhone, characterId: target.charId, entryId: PHONE_PAGE_OF_TYPE[target.type] ?? target.type });
-  openApp(AppID.CheckPhone);
+  // 查手机已移除：旧通知不再跳转。
+  void target.charId;
 }
 
 /**

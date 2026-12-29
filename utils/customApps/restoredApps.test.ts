@@ -152,8 +152,6 @@ describe('迁入为独立用户时改写入记录里的编号', () => {
       { kind: 'bank_transaction', id: 'tx-1' },
       { kind: 'life_record', id: 'life-1' },
       { kind: 'anniversary', id: 'anni-1' },
-      { kind: 'friend_post', id: 'post-1' },
-      { kind: 'friend_comment', id: JSON.stringify(['post-1', 'c1']) },
     ];
     const [migrated] = remapMigratedCustomAppWrites([record(effects)], reference);
     expect(migrated).toEqual(record([
@@ -164,8 +162,6 @@ describe('迁入为独立用户时改写入记录里的编号', () => {
       { kind: 'bank_transaction', id: 'tx-1' },
       { kind: 'life_record', id: 'life-1' },
       { kind: 'anniversary', id: 'anni-1' },
-      { kind: 'friend_post', id: 'post-1' },
-      { kind: 'friend_comment', id: JSON.stringify(['post-1', 'c1-new']) },
     ], { characterId: 'c1-new' }));
   });
 

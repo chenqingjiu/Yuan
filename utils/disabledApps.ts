@@ -14,9 +14,9 @@ export const DISABLED_APPS_CHANGED_EVENT = 'sullyos:disabled-apps-changed';
  * 把停止逻辑补齐再加进来（docs/builtin-app-toggle.md「加一个可停用的应用」）。
  */
 export const DISABLEABLE_APP_IDS: ReadonlySet<string> = new Set<string>([
-    AppID.FriendFeed, AppID.VRWorld, AppID.DesktopPet,
-    AppID.Social, AppID.Study, AppID.Game, AppID.Novel, AppID.Songwriting, AppID.HotNews,
-    AppID.Guidebook, AppID.LifeSim, AppID.Journal, AppID.SpecialMoments, AppID.AppMarket,
+    AppID.VRWorld, AppID.DesktopPet,
+    AppID.Social, AppID.Game, AppID.Songwriting, AppID.HotNews,
+    AppID.Journal, AppID.SpecialMoments, AppID.AppMarket,
 ]);
 
 const readRaw = (): string | null => {

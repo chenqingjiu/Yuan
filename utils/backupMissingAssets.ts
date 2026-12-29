@@ -1,3 +1,4 @@
+import type { ZipFileWriter } from './backupFormat';
 import type { NativeBackupFileTarget } from './backupArchiveWriter';
 
 export interface BackupMissingAsset {

@@ -366,6 +366,28 @@ const transactionDone = (tx: IDBTransaction, label: string) => new Promise<void>
     tx.onabort = () => reject(tx.error || new Error(`${label} aborted`));
 });
 
+
+/** 长时间等待之后的写回：同一事务里读库中最新的一行再合并。 */
+const updateStoredRow = async <T,>(storeName: string, id: string, update: (current: T) => T | null, label: string): Promise<T | null> => {
+    const db = await openDB();
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    const request = store.get(id);
+    let updated: T | null = null;
+    let failure: unknown;
+    request.onsuccess = () => {
+        try {
+            updated = request.result ? update(request.result) : null;
+            if (updated) store.put(updated);
+        } catch (error) {
+            failure = error;
+            tx.abort();
+        }
+    };
+    await transactionDone(tx, label).catch(error => { throw failure ?? error; });
+    return updated;
+};
+
 /** watchLoss：只有本页所在空间的主库参与「被清空重建」的识别，跨空间打开别人的库不算。 */
 function makeSpaceOpener(DB_NAME: string, watchLoss: boolean) {
  let dbPromise: Promise<IDBDatabase> | null = null;
@@ -3972,6 +3994,8 @@ export const DB = {
           request.onerror = () => resolve([]);
       });
   },
+  updateVRScript: (id: string, update: (current: VRScript) => VRScript | null): Promise<VRScript | null> =>
+      updateStoredRow<VRScript>(STORE_VR_SCRIPTS, id, update, 'updateVRScript'),
   saveVRScript: async (script: VRScript): Promise<void> => {
       const db = await openDB();
       const tx = db.transaction(STORE_VR_SCRIPTS, 'readwrite');
@@ -4039,6 +4063,8 @@ export const DB = {
       return letters.sort((a, b) => b.createdAt - a.createdAt);
   },
 
+  updateVRLetter: (id: string, update: (current: VRLetter) => VRLetter | null): Promise<VRLetter | null> =>
+      updateStoredRow<VRLetter>(STORE_VR_LETTERS, id, update, 'updateVRLetter'),
   saveVRLetter: async (letter: VRLetter): Promise<void> => {
       const db = await openDB();
       const transaction = db.transaction(STORE_VR_LETTERS, 'readwrite');
@@ -4650,7 +4676,8 @@ export const DB = {
           STORE_WISH_RSS_ARTICLES, STORE_WISH_RSS_SEEN, STORE_WISH_ESSAYS, STORE_WISH_WORKS,
           'memory_nodes', 'memory_vectors', 'memory_links', 'topic_boxes', 'anticipations', 'event_boxes',
           'room_plates', 'digest_reports',
-          'memory_batches', 'pixel_home_assets', 'pixel_home_layouts'
+          'memory_batches', 'pixel_home_assets', 'pixel_home_layouts',
+          STORE_CUSTOM_APPS, STORE_CUSTOM_APP_DATA, STORE_CUSTOM_APP_WRITES
       ].filter(name => db.objectStoreNames.contains(name));
 
       const hasStore = (storeName: string) => availableStores.includes(storeName);
@@ -4748,6 +4775,9 @@ export const DB = {
           data.mcdLocal !== undefined,
           data.pixelHomeAssets !== undefined,
           data.pixelHomeLayouts !== undefined,
+          data.customApps !== undefined,
+          data.customAppData !== undefined,
+          data.customAppWrites !== undefined,
           data.userProfile !== undefined || (mediaOnly && data.userProfileMedia !== undefined),
           data.bankState !== undefined || data.bankDollhouse !== undefined,
       ];
@@ -5384,6 +5414,19 @@ export const DB = {
           data.pixelHomeLayouts = undefined;
       }, data.pixelHomeLayouts?.length || 0);
 
+      await runSection('自定义 App', data.customApps !== undefined, async () => {
+          await clearAndAdd(STORE_CUSTOM_APPS, data.customApps, '自定义 App', true);
+          data.customApps = undefined;
+      }, data.customApps?.length || 0);
+      await runSection('自定义 App 数据', data.customAppData !== undefined, async () => {
+          await clearAndAdd(STORE_CUSTOM_APP_DATA, data.customAppData, '自定义 App 数据', false);
+          data.customAppData = undefined;
+      }, data.customAppData?.length || 0);
+      await runSection('自定义 App 写入记录', data.customAppWrites !== undefined, async () => {
+          await clearAndAdd(STORE_CUSTOM_APP_WRITES, data.customAppWrites, '自定义 App 写入记录', false);
+          data.customAppWrites = undefined;
+      }, data.customAppWrites?.length || 0);
+
       const profile = mediaOnly ? data.userProfileMedia ?? data.userProfile : data.userProfile;
       await runSection('用户资料', profile !== undefined, async () => {
           if (!hasStore(STORE_USER)) return;
@@ -5544,6 +5587,12 @@ export const DB = {
           request.onerror = () => reject(request.error);
       });
   },
+
+  getLuckinCards: async (charId: string): Promise<Message[]> =>
+    readLocalCursor<Message>(await openDB(), STORE_MESSAGES, { index: 'charId_type', query: IDBKeyRange.only([charId, 'luckin_card']) }),
+
+  getBlobPicture: async (id: string): Promise<{ blob: Blob; hash?: string } | null> =>
+    (await import('./sharedBlobPool')).readSharedPicture(id),
 
   getAssetsByPrefix: async (prefix: string): Promise<{id: string, data: string}[]> => {
     const db = await openDB();

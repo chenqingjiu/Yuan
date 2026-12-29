@@ -496,11 +496,11 @@ export const runLocalProactiveTurn = async (char: CharacterProfile, turn: LocalP
       await applyAssistantPostProcessing(text, {
         char, userProfile, emojis, categories, realtimeConfig, groups,
         spokenAt: at,
-        contextMsgs,
+        contextMsgs: messages,
         fullMessages: secondPassMessages,
         // 思考链只挂在第一段：整轮只有一份推理。
         initialData: i === 0 ? data : null,
-        historyMsgCount: contextMsgs.length,
+        historyMsgCount: messages.length,
         mcdInheritMeta: turn.meta,
         xhsCaches: {
           xsecTokenCache: new Map(), noteTitleCache: new Map(), commentUserIdCache: new Map(),

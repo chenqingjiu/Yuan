@@ -17,6 +17,18 @@ export interface TurnPreview {
 }
 const editable = (m: Message) => isVisibleChatMessage(m) && m.role === 'assistant'
     && ['text', 'emoji', 'html_card'].includes(m.type);
+const isReplyFailureNotice = (m: Message) => m.role === 'system' && m.metadata?.replyFailure === true;
+
+/** 私聊末尾模型最后一轮的消息；末尾是用户或自定义 App 写入的消息时为空。 */
+export function trailingModelReply(messages: Message[]): Message[] {
+    const isFailure = (m: Message) => m.role === 'system' && m.metadata?.replyFailure === true;
+    const isModel = (m: Message) => m.role === 'assistant';
+    let end = messages.length;
+    while (end > 0 && isFailure(messages[end - 1])) end--;
+    let start = end;
+    while (start > 0 && isModel(messages[start - 1])) start--;
+    return messages.slice(start, end);
+}
 function turnKey(m: Message): string {
     const cloud = m.metadata?.activeMsg2;
     if (cloud) return String(cloud.messageId || cloud.taskUuid).replace(/_hook_\d+$/, '');

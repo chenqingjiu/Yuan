@@ -317,6 +317,13 @@ export const SCENARIOS: Record<string, ScenarioDef> = {
     ...Object.fromEntries(Object.entries(LOCK_TAGS).map(([name, tag]) => [`tag-${name}`, {
         describe: `${tag.describe}；角色没开应用锁时不写标签`, build: (ctx: Ctx) => reply(ctx, tag.line(ctx)),
     }])),
+    'tag-app-shortcut': {
+        describe: '单个应用快捷方式：照提示词教学里的第一行标签发起一次',
+        build: (ctx: Ctx) => {
+            const tag = ctx.requestText.match(/\[\[APP:[^\]\n]+\]\]/)?.[0];
+            return reply(ctx, tag ? `我帮你点开这个。\n${tag}` : '我帮你点开这个。');
+        },
+    },
     'multi-part': { describe: '多句、多段、空行、--- 分隔、长短混合，切出多条气泡和推送', build: ctx => reply(ctx, MULTI_PART) },
     delay: {
         describe: '先等一段时间再回多句回复；等待期间吐保活字节。例：delay-30s、delay-6m（超过定时主动消息的 4 分钟总时长）、delay-11m（超过即时对话和云端生成的 10 分钟上限）',

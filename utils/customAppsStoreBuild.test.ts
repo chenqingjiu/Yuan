@@ -82,7 +82,7 @@ describe('App Store 构建不带自定义 App', () => {
         expect(INSTALLED_APPS.map(app => app.id)).toContain(AppID.AppManager);
         expect(isAppInPackage(AppID.AppManager)).toBe(true);
         const html = renderToStaticMarkup(createElement(AppManagerApp));
-        expect(html).toContain('启用哔哔');
+        expect(html).toContain('启用随笔');
         expect(html).not.toMatch(/应用市场|链接安装|导入 App 包|开发文档|未经审核|暂无已安装/);
     });
 

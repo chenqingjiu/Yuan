@@ -4,6 +4,8 @@ import { SAR_GACHA_STORAGE_KEY } from './sarGacha';
 import { SAR_MODULE_SHOP_STORAGE_KEY } from './sarModuleShop';
 import { FISHING_MARKET_STORAGE_KEY, readFishingMarketState, type FishingMarketState } from './fishingMarket';
 import { updateMarketRaw } from './marketStore';
+import { stripBackupImages } from '../backupExport';
+import { isChristmasPhotoRef } from './kanataChristmasMedia';
 
 // 与 sarSimulation.ts 的公开键保持一致。这里故意不反向 import 推演执行器，
 // 避免 OSContext 的备份入口把整条聊天 Prompt / LLM 管线提前拉进启动包。
@@ -117,8 +119,34 @@ export async function restoreSARBackup(
 
 
 
+export function collectSARLocalBackup(storage: StorageLike): SARLocalBackup {
+    const read = <T,>(key: string): T | undefined => {
+        const raw = storage.getItem(key);
+        if (raw === null) return undefined;
+        try { return JSON.parse(raw) as T; } catch { return undefined; }
+    };
+    const preferences: Record<string, string> = {};
+    for (const key of Object.keys(SAR_PREFERENCES)) {
+        const value = storage.getItem(key);
+        if (value !== null) preferences[key] = value;
+    }
+    const marketRaw = storage.getItem(FISHING_MARKET_STORAGE_KEY);
+    let fishingMarket: FishingMarketState | undefined;
+    try { fishingMarket = marketRaw ? JSON.parse(marketRaw) : undefined; } catch {}
+    return {
+        version: 1,
+        club: read(SAR_CLUB_STORAGE_KEY),
+        gacha: read(SAR_GACHA_STORAGE_KEY),
+        simulations: read(SAR_SIMULATION_STORAGE_KEY),
+        moduleShop: read(SAR_MODULE_SHOP_STORAGE_KEY),
+        fishingMarket,
+        ...(marketRaw !== null ? { fishingMarketRaw: marketRaw } : {}),
+        preferences,
+    };
+}
+
 export async function collectSARBackup(): Promise<SARLocalBackup> {
-    const raw = await readMarketForBackup();
+    const raw = localStorage.getItem(FISHING_MARKET_STORAGE_KEY);
     return collectSARLocalBackup({
         getItem: key => key === FISHING_MARKET_STORAGE_KEY ? raw : localStorage.getItem(key),
         setItem: () => { throw new Error('备份期间不能修改活动室存档'); },

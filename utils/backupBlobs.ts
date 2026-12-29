@@ -7,7 +7,7 @@
 
 import { extractRefs, DEFAULT_PREFIX } from '@rei-standard/blob-store';
 import { indexSizeMatches } from './blobBytes';
-import { createDamagedPictureGuard, type ZipFileReader } from './backupFormat';
+import { createDamagedPictureGuard, type ZipFileReader, type ZipFileWriter } from './backupFormat';
 
 /** blob 旁路索引在 zip 里的固定文件名。v2 老包没有这个文件（读端以此区分，无需看版本号）。 */
 export const BLOBS_INDEX_FILE = 'blobs/index.json';

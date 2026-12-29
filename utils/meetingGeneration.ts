@@ -1,4 +1,4 @@
-import { trackDateGeneration } from './dateAnalytics';
+const trackDateGeneration = (_purpose: string, _result: unknown) => {};
 import { GenerationTurn } from './generationRuns';
 import { bindLlmRetryNotice } from './llmRetryNotice';
 

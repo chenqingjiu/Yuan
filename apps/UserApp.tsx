@@ -23,18 +23,11 @@ const UserApp: React.FC = () => {
         openApp(AppID.LifeRecord);
     });
 
-    const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (file) {
-            try {
-                const base64 = await processImage(file);
-                const avatar = await migrateDataUrlToRef(base64);
-                updateUserProfile({ avatar }).then(() => addToast('头像已更新', 'success'));
-            } catch (err: any) {
-                addToast(err.message, 'error');
-            }
-        }
-    };
+    const avatarPicker = useCropPicker('我的头像', async blob => {
+        const { token: avatar } = await putImageBlobDeduped(blob);
+        await updateUserProfile({ avatar });
+        addToast('头像已更新', 'success');
+    }, { round: true });
 
     if (showFigures) return <HomeFigureStudio onClose={() => setShowFigures(false)} />;
     return (

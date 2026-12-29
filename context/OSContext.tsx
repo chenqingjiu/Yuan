@@ -31,7 +31,7 @@ import { initializeFirstUseGuide } from '../utils/firstUseGuide';
 import { startBeautyUsage, stopBeautyUsage, stopBeautyForThemeChange } from '../utils/beautyUsage';
 import { FEEDBACK_INVITATION_KEY, hasPriorFeedbackInstallEvidence, initializeFeedbackInvitation, suppressFeedbackInvitation } from '../utils/feedbackInvitation';
 import { decorationSelection } from '../utils/decorationPriority';
-import { resetLayoutsForLegacyOrder, resolveDockApps } from '../utils/launcherLayout';
+import { resetLayoutsForLegacyOrder, resolveDockApps, withoutCustomAppWidgets } from '../utils/launcherLayout';
 import { needsSquareImageMigration, squareImageMigrationPatch } from '../utils/launcherSquareImageMigration';
 import { isDevDebugAvailable } from '../utils/devDebug';
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from 'react';
@@ -93,6 +93,7 @@ import { gateXhsForPackage } from '../utils/xhsMcpConfig';
 import { IS_IOS_PACKAGE, packageHas } from '../utils/iosPackage';
 import type { CustomAppLaunch, CustomAppPackage } from '../utils/customApps/types';
 import { customAppPlaysSound, primeCustomAppAudio } from '../utils/customApps/hostAudio';
+import { customAppWidgetKeeper } from '../utils/customApps/widgets';
 import { getInstalledCustomAppsSnapshot } from '../utils/customApps/installed';
 import { CUSTOM_APP_UNSUPPORTED_MESSAGE } from '../utils/customApps/review';
 import {
@@ -5718,9 +5719,14 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if (data.chatInputPreferences !== undefined) saveChatInputPreferences(data.chatInputPreferences);
           if (typeof data.usageReminderEnabled === 'boolean') setUsageReminderEnabled(data.usageReminderEnabled);
           if (data.appLockSettings && typeof data.appLockSettings === 'object') writeAppLockSettings(data.appLockSettings);
-          if (data.theme) {
-              await restoreAssetsInPlace(data.theme, '系统主题');
-              await updateTheme(data.theme);
+          const installedRows = await DB.getCustomApps();
+          let restoredTheme = data.theme;
+          if (restoredTheme) {
+              restoredTheme = withoutCustomAppWidgets(restoredTheme, customAppWidgetKeeper(
+                  installedRows,
+              ));
+              await restoreAssetsInPlace(restoredTheme, '系统主题');
+              await updateTheme(restoredTheme);
           }
           if (data.apiConfig) updateApiConfig(data.apiConfig);
           if (data.apiPresets) savePresets(data.apiPresets);

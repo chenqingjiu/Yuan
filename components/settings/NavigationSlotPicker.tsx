@@ -1,11 +1,11 @@
 import { searchTerms } from '../../utils/textSearch';
 import React, { useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, CaretRight, X } from '@phosphor-icons/react';
+import { ArrowLeft, CaretRight, MagnifyingGlass, X } from '@phosphor-icons/react';
 import TokenImg from '../os/TokenImg';
 import { Icons } from '../../constants';
 import { AppID } from '../../types';
 import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
-import { normalizeShortcutSearchText, shortcutSearchTerms, NAVIGATION_SLOT_APPS, ROOM_SHORTCUT_MODES, APP_SHORTCUT_ENTRIES, RESOURCE_SHORTCUT_APPS, hasShortcutChildren, getShortcutEntry, type NavigationShortcut, type ShortcutCharacter, type ShortcutResources } from '../../utils/navigationShortcuts';
+import { normalizeShortcutSearchText, NAVIGATION_SLOT_APPS, ROOM_SHORTCUT_MODES, APP_SHORTCUT_ENTRIES, RESOURCE_SHORTCUT_APPS, hasShortcutChildren, getShortcutEntry, type NavigationShortcut, type ShortcutCharacter, type ShortcutResources } from '../../utils/navigationShortcuts';
 import './NavigationSlotPicker.css';
 import { setNavigationPickerOpen } from '../../utils/navigationBall';
 import { isAppDisabled } from '../../utils/disabledApps';

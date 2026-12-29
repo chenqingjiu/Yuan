@@ -467,6 +467,7 @@ interface SessionCtx {
 
 /** 一次 fire 的跨轮状态：工具执行上下文 + 旁白累积。挂在 ctx.scratch.fire 上。 */
 interface FireStash {
+  lifeReminder?: boolean;
   /** 用户的执行许可，与是否声明原生 tools 分开。 */
   selfScheduleAllowed?: boolean;
   thinkingChainEnabled?: boolean;

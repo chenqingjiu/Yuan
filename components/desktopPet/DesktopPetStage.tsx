@@ -310,6 +310,8 @@ export default function Stage({state: saved}: {state: PetState}) {
     usePetSettlement(locked ? null : saved);
 
     const menuAnchor=useRef<HTMLButtonElement|null>(null);
+    const [looking, setLooking] = useState<{ id: string; mode: PetViewMode; advice?: ErrorAdvice }>();
+    useEffect(() => setLooking(now => now?.advice ? undefined : now), [os.activeApp, locked]);
     const [androidMenu, setAndroidMenu] = useState<{id:string;tab?:PetMenuTab|'chat'}>();
     const [menuTarget,setMenuTarget]=useState<{tab?:PetMenuTab}>();
     const [shot,setShot]=useState<{id:string;source:'recent'|'pick';expires:number}>();

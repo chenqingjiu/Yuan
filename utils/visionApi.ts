@@ -92,6 +92,7 @@ export async function describeImageWithVisionApi(
   imageUrl: string,
   config: VisionApiConfig,
   meta?: ApiCallMeta,
+  options?: { prompt?: string; signal?: AbortSignal },
 ): Promise<string> {
   const endpoint = resolveVisionApiEndpoint(config);
   if (!endpoint) {
@@ -101,7 +102,10 @@ export async function describeImageWithVisionApi(
     throw new Error('图片数据不可用，无法调用识图 API');
   }
 
-  const existing = inFlightDescriptions.get(imageUrl);
+  // 自定义 App 可以带自己的提问；不同提问不能复用同一张图的默认描述缓存
+  const prompt = options?.prompt?.trim() ? options.prompt.trim() : VISION_PROMPT;
+  const cacheKey = prompt === VISION_PROMPT ? imageUrl : `${imageUrl}\0${prompt}`;
+  const existing = inFlightDescriptions.get(cacheKey);
   if (existing) return existing;
 
   const ambient = getApiCallAmbientContext();
@@ -126,7 +130,7 @@ export async function describeImageWithVisionApi(
         messages: [{
           role: 'user',
           content: [
-            { type: 'text', text: VISION_PROMPT },
+            { type: 'text', text: prompt },
             { type: 'image_url', image_url: { url: imageUrl } },
           ],
         }],
@@ -134,6 +138,7 @@ export async function describeImageWithVisionApi(
         max_tokens: MIN_FIXED_OUTPUT_TOKENS,
         stream: endpoint.stream ?? false,
       }, endpoint)),
+      ...(options?.signal ? { signal: options.signal } : {}),
       __sullyMeta: { ...callMeta, slotStream: endpoint.stream ?? false },
       // 识图的上限是写死的，设置里调不了：自己报，用短版文案
       __sullyAllowEmptyOutput: true,
@@ -145,11 +150,11 @@ export async function describeImageWithVisionApi(
     return description;
   })();
 
-  inFlightDescriptions.set(imageUrl, request);
+  inFlightDescriptions.set(cacheKey, request);
   try {
     return await request;
   } finally {
-    inFlightDescriptions.delete(imageUrl);
+    inFlightDescriptions.delete(cacheKey);
   }
 }
 

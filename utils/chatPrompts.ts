@@ -1659,7 +1659,9 @@ ${xhsEnabled ? `${[notionEnabled, feishuEnabled, notionNotesEnabled].filter(Bool
                     // 复用 normalizeMessageContent 翻成完整文本，让角色"记得"一起玩过。
                     content = `${timeStr} ${normalizeMessageContent(m, char?.name || '你', userProfile?.name || '用户')}`;
                 }
-                else content = `${timeStr} ${sourceTag} ${content}`;
+                else content = m.type === 'app_shortcut_card'
+                    ? `${timeStr} ${content}`
+                    : `${timeStr} ${sourceTag} ${content}`;
 
                 return { role: m.role, content: typeof content === 'string' ? content.trimStart() : content };
             }),

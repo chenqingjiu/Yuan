@@ -161,7 +161,8 @@ const LAST_DIGEST_KEY = (charId: string) => `mp_lastDigest_${charId}`;
 /** 获取当前已累积的轮数 */
 export function getDigestRoundCount(charId: string): number {
     try {
-        return parseInt(localStorage.getItem(ROUND_KEY(charId)) || '0', 10);
+        const count = parseInt(localStorage.getItem(ROUND_KEY(charId)) || '0', 10);
+        return Number.isFinite(count) && count >= 0 ? count : 0;
     } catch { return 0; }
 }
 

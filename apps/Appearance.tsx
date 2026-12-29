@@ -1,3 +1,4 @@
+import { CaretRight } from '@phosphor-icons/react';
 import { CARD_CLASS, ROW_CLASS, ROW_TITLE_CLASS } from '../components/os/fieldStyles';
 import { ElementPickOrigin, usePickReopen } from '../utils/elementPickSession';
 import { resolveTimeContractTheme, TIME_CONTRACT_THEMES } from '../utils/timeContract';

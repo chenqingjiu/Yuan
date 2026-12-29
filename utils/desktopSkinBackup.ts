@@ -7,7 +7,7 @@
 // blobs/* 旁路走、导入端按原 id 写回（见 utils/backupBlobs.ts）。这里只负责一件事：
 // 图已丢的死令牌不带，恢复端拿到的键要么可解析、要么干脆没有。
 
-import { migrateDataUrlToRef } from './blobRef';
+import { migrateDataUrlToRef, isBlobRef, getBlobForRef } from './blobRef';
 
 // 纯字符串偏好键（原样带走）
 const PLAIN_KEYS = [

@@ -41,7 +41,9 @@ const DaySummaryStatus: React.FC<{ charId: string; date: string; onRetry: (date:
     return <GenerationStatus layout="inline" className="mb-2" generation={useGeneration(key)} onRetry={() => onRetry(date, recallRunInput(key))} />;
 };
 
-const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ charId, memories, refinedMemories, activeMemoryMonths, charName, userName, onRefine, onDeleteMemories, onUpdateMemory, linkedMemoryEnabled, onToggleActiveMonth, onUpdateRefinedMemory, onDeleteRefinedMemory, onForceArchiveDate, forceArchiveTemplates, forceArchiveDefaultPromptId }) => {
+const MemoryArchivist: React.FC<MemoryArchivistProps> = ({
+    charId, memories, refinedMemories, activeMemoryMonths, charName, userName, onRefine, onDeleteMemories, onUpdateMemory, linkedMemoryEnabled, onToggleActiveMonth, onUpdateRefinedMemory, onDeleteRefinedMemory, onForceArchiveDate, forceArchiveTemplates, forceArchiveDefaultPromptId }) => {
+    const [isRefining, setIsRefining] = useState(false);
     const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
     // 重总结前弹出模板选择器：把 date 存起来打开 modal
     const [forcePickerDate, setForcePickerDate] = useState<string | null>(null);

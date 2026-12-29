@@ -61,6 +61,7 @@ const INITIAL_STATE: BankFullState = {
 };
 
 const BankApp: React.FC = () => {
+    const staffImageInputRef = useRef<HTMLInputElement>(null);
     const { closeApp, characters, addToast, apiConfig, userProfile } = useOS();
     const { requestConfirm, confirmDialog } = useConfirmDialog();
     const localDateKey = useLocalDateKey();

@@ -6,7 +6,7 @@ import type { useOS } from '../../context/OSContext';
 import { CollaborationStore, openCollaborationSpace } from '../../features/collaboration/store';
 import type { CharacterProfile, FullBackupData, OSTheme } from '../../types';
 import { exportAmsg2GlobalConfig } from '../../utils/activeMsgStore';
-import { collectFriendFeedMedia, isActivityTextAsset, withoutPetObservation } from '../../utils/activityBackup';
+import { isActivityTextAsset, withoutPetObservation } from '../../utils/activityBackup';
 import { openBackupArchiveWriter } from '../../utils/backupArchiveWriter';
 import { blobEntryPath, BLOBS_INDEX_FILE, collectBlobRefs, type BackupBlobIndexEntry } from '../../utils/backupBlobs';
 import { deepCloneForExport, stripBackupImages, VOICE_BACKUP_MARKER } from '../../utils/backupExport';
@@ -384,7 +384,7 @@ export async function externalizeVoiceMessageBlobs(
     return written;
 }
 
-export function exportActivityTextAsset(item: { id: string; data: unknown }): ActivityTextAsset | undefined {
+export function exportActivityTextAsset(item: { id: string; data: unknown }): { id: string; data: unknown } | undefined {
     // The feed has its own typed section, including its text-only image stripping.
     // 字体库（font_library_*）是媒体：跟整合备份和媒体包走，不进纯文字备份，见 docs/font-library.md。
     if (!isActivityTextAsset(item.id) || item.id === 'friend_feed_v1') return undefined;

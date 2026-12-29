@@ -14203,7 +14203,7 @@ var extractTranslationOriginal = (t) => {
   return result;
 };
 function sanitizeForNotification(text2) {
-  let result = text2;
+  let result = stripCustomAppShortcutText(text2);
   result = stripLiteralBackslashN(result);
   result = stripThinkBlocks(result);
   result = replaceHtmlBlocks(result);
@@ -14230,7 +14230,7 @@ function sanitizeForNotification(text2) {
   return result;
 }
 function sanitizeForBubble(text2, options) {
-  let result = text2;
+  let result = stripCustomAppShortcutText(text2);
   result = stripLiteralBackslashN(result);
   result = normalizeVoiceTags(result);
   result = normalizeTranslationTags(result);
@@ -14273,7 +14273,7 @@ var isBlankReply = (text2) => {
 };
 var BLANK_REPLY_FALLBACK = "\u55EF...";
 function sanitizeIntoSegments(text2) {
-  let cleaned = stripLiteralBackslashN(text2);
+  let cleaned = stripCustomAppShortcutText(stripLiteralBackslashN(text2));
   cleaned = stripThinkBlocks(cleaned);
   cleaned = deduplicateVoiceText(normalizeVoiceTags(cleaned));
   cleaned = normalizeTranslationTags(cleaned);

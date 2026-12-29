@@ -12,7 +12,7 @@ export async function visitPrivateMessages(
     db: IDBDatabase, charId: string, waterline: number, visit: (message: Message) => void, signal?: AbortSignal,
 ): Promise<void> {
     if (signal?.aborted) return;
-    await ensureStoryTimelineRepair(db);
+    // 剧情时间线修复已随虚构剧场剧情记忆移除。
     let before: number | undefined;
     while (!signal?.aborted) {
         const next: number | undefined = await new Promise((resolve, reject) => {

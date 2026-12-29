@@ -12,7 +12,8 @@ import type {
 } from '../../types';
 import { JOURNAL_CSS_SCOPE_HINT, JOURNAL_CSS_SCOPE_REGEX, JOURNAL_CUSTOM_CSS_SELECTOR_GROUPS } from '../../utils/journalAppearance';
 import { SCHEDULE_CSS_SCOPE_HINT, SCHEDULE_CSS_SCOPE_REGEX, SCHEDULE_CUSTOM_CSS_SELECTOR_GROUPS } from '../../utils/scheduleAppearance';
-import { INSTALLED_APPS, LAUNCHER_WIDGET_ALLOWED_APPS } from '../../constants';
+import { INSTALLED_APPS, LAUNCHER_WIDGET_ALLOWED_APPS, LAUNCHER_WIDGET_OMITTED_APPS } from '../../constants';
+import { IS_IOS_PACKAGE, packageHas } from '../../utils/iosPackage';
 import { LAUNCHER_WIDGET_CSS_SELECTOR_GROUPS, validateLauncherWidgetCss } from '../../utils/launcherWidgetCss';
 import { SAMPLE_CUSTOM_WIDGET, validateCustomWidget, WIDGET_TEMPLATE_BANNED_TAGS, WIDGET_TEMPLATE_FIELDS } from '../../utils/launcherWidgetTemplate';
 import { validateScopedCss } from '../../utils/scopedCss';
@@ -209,13 +210,19 @@ const ALL_COLLABORATION_MAKERS: CollaborationMakerDefinition[] = [
   } }
 }`, '每个作品块代表一个分组。category 是安装到糯米机时的分组名。新作使用糯米机 v1 JSON，将条目写在 worldbook.entries。新建条目省略 uid，comment 作为本机标题。改编导入作品时保留原有的 uid，使原注释仅用于编辑。position 的 0 至 6 依次表示角色设定前、角色设定后、作者注释顶部、作者注释底部、聊天记录指定深度、示例消息前、示例消息后。只有 position=4 时 role 才使用 0/System、1/User、2/Assistant。常驻条目 constant=true 且 key=[]，关键词条目 constant=false 并填写 key。'),
   },
+  {
+    kind: 'custom-app', label: 'App 制作', shortLabel: 'App', target: 'global', accent: '#8b5cf6',
+    description: '制作一个可在糯米机上安装运行的自定义 App 包。',
+    prompt: protocol('custom-app', '{ "manifest": { "id": "com.example.app", "name": "应用名", "version": "1.0.0", "author": "作者", "description": "简介", "api": 4, "permissions": [], "modelPurposes": [] }, "code": "sully.storage.get(\\"k\\");" }', 'manifest 的 id 用反域名写法，code 是一段不能在应用外联网或读取凭据的沙箱脚本。'),
+  },
 ];
 
 // The all-in-one appearance preset overpromises what one generated artifact can
 // safely control. Keep its definition only so older saved works still preview,
 // validate and install; do not expose it as a new-work maker.
+// custom-app 制作器只在 iOS TestFlight 等带自定义 App 的包里开放，这里只留作旧作品预览与校验。
 export const COLLABORATION_MAKERS = ALL_COLLABORATION_MAKERS.filter(
-  definition => definition.kind !== 'appearance-preset',
+  definition => definition.kind !== 'appearance-preset' && definition.kind !== 'custom-app',
 );
 
 export const COLLABORATION_MAKER_MAP = Object.fromEntries(
@@ -311,8 +318,15 @@ export const validateInstallableArtifact = (artifact: CollaborationInstallableAr
     if (!css.trim()) errors.push('作品里没有可用的 CSS。');
     else errors.push(...validateLauncherWidgetCss(css).errors);
   } else if (artifact.kind === 'launcher-widget') {
-    const result = validateCustomWidget(artifact.payload, { allowedApps: LAUNCHER_WIDGET_ALLOWED_APPS });
+    const result = validateCustomWidget(artifact.payload, { allowedApps: LAUNCHER_WIDGET_ALLOWED_APPS, omittedApps: LAUNCHER_WIDGET_OMITTED_APPS });
     if (!result.ok) errors.push(result.error);
+  } else if (artifact.kind === 'custom-app') {
+    if (!packageHas('customApps')) { errors.push('此版本不支持自定义应用'); return errors; }
+    if (IS_IOS_PACKAGE) { errors.push('此版本仅支持安装通过审核的应用'); return errors; }
+    const manifestResult = validateManifest((artifact.payload as { manifest?: unknown })?.manifest);
+    if (!manifestResult.ok) errors.push(manifestResult.error);
+    const codeError = validateCustomAppCode(String((artifact.payload as { code?: unknown })?.code ?? ''));
+    if (codeError) errors.push(codeError);
   }
   else if (artifact.kind === 'appearance-preset' && (!artifact.payload.theme || typeof artifact.payload.theme !== 'object')) errors.push('外观预设缺少 theme 配置。');
   else if (artifact.kind === 'character-card') {
@@ -412,7 +426,7 @@ export const installableToWorldbooks = (artifact: CollaborationInstallableArtifa
 
 /** 桌面组件作品 → 校验后的干净模板对象；不合格时抛出给用户看的报错。 */
 export const installableToLauncherWidget = (artifact: CollaborationInstallableArtifact): LauncherCustomWidget => {
-  const result = validateCustomWidget(artifact.payload, { allowedApps: LAUNCHER_WIDGET_ALLOWED_APPS });
+  const result = validateCustomWidget(artifact.payload, { allowedApps: LAUNCHER_WIDGET_ALLOWED_APPS, omittedApps: LAUNCHER_WIDGET_OMITTED_APPS });
   if (!result.ok) throw new Error(result.error);
   return result.widget;
 };

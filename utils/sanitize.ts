@@ -388,7 +388,7 @@ const extractTranslationOriginal = (t: string): string => {
  * 顺序很重要 — 见处理顺序注释.
  */
 export function sanitizeForNotification(text: string): string {
-  let result = text;
+  let result = stripCustomAppShortcutText(text);
   // 1. 字面 \n 还原 — 否则后续 ^ 锚定失效
   result = stripLiteralBackslashN(result);
   // 2. think 块最早剥 — 里面可能含其他 tag 影响后续匹配
@@ -440,7 +440,7 @@ export function sanitizeForBubble(
   text: string,
   options?: { keepCitations?: boolean },
 ): string {
-  let result = text;
+  let result = stripCustomAppShortcutText(text);
   // 1. 字面 \n 还原
   result = stripLiteralBackslashN(result);
   // 1.5. 语音/翻译标签自愈 — 必须在 chunkText 之前 (下游原子块保护 /
@@ -592,7 +592,7 @@ interface ProtectedAtomSegment {
  */
 export function sanitizeIntoSegments(text: string): Segment[] {
   // Phase 1: 全文 suppress
-  let cleaned = stripLiteralBackslashN(text);
+  let cleaned = stripCustomAppShortcutText(stripLiteralBackslashN(text));
   cleaned = stripThinkBlocks(cleaned);
   cleaned = deduplicateVoiceText(normalizeVoiceTags(cleaned)); // 语音标签自愈 — Phase 1.5 的配对保护靠它兜底
   cleaned = normalizeTranslationTags(cleaned); // 翻译标签自愈 — 同上, Phase 1.5 的 <翻译> 原子保护靠它命中

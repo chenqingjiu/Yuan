@@ -9,7 +9,6 @@
 import type { CharacterProfile, Message } from '../types';
 import { DB } from './db';
 import { addLocalDays, getLocalDateKey } from './localDate';
-import { FRIEND_FEED_KEY, parseFriendFeed } from './friendFeed';
 
 // ─── 规模计数（年度报告排名用的数法） ───
 
@@ -489,20 +488,18 @@ async function tableByYear(storeName: string, field: string): Promise<FeatureCou
  * 相册的行可能直接带着图片数据、又没有时间索引，纪念日只有纪念的日子没有创建时间，这两张只给总数。
  */
 export async function readFeatureCounts(): Promise<FeatureCounts> {
-    const [palaceMemories, diaries, bankTransactions, songs, galleryTotal, anniversaryTotal, feedRaw] = await Promise.all([
+    const [palaceMemories, diaries, bankTransactions, songs, galleryTotal, anniversaryTotal] = await Promise.all([
         tableByYear('memory_nodes', 'createdAt'),
         tableByYear('diaries', 'timestamp'),
         tableByYear('bank_transactions', 'timestamp'),
         tableByYear('songs', 'createdAt'),
         DB.countStoreRows('gallery'),
         DB.countStoreRows('anniversaries'),
-        DB.getAsset(FRIEND_FEED_KEY),
     ]);
-    const posts = parseFriendFeed(feedRaw).posts;
     return {
         palaceMemories, diaries, bankTransactions, songs,
         gallery: { total: galleryTotal, byYear: null },
         anniversaries: { total: anniversaryTotal, byYear: null },
-        friendFeedPosts: { total: posts.length, byYear: countByYear(posts.map(p => p.createdAt)) },
+        friendFeedPosts: { total: 0, byYear: null },
     };
 }

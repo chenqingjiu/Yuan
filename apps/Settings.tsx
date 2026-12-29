@@ -1,3 +1,4 @@
+import { ELEVENLABS_MODEL_OPTIONS } from '../utils/elevenLabsModels';
 import { SelfHarmHelpSection } from '../components/chat/SelfHarmNoticeCard';
 import BackupProgressDialog from '../components/settings/BackupProgressDialog';
 import { ApiInput, ApiTextarea, ApiSecretInput } from '../components/settings/ApiInput';
@@ -660,7 +661,7 @@ const Settings: React.FC = () => {
       cloudBackupToWebDAV, cloudRestoreFromWebDAV, listCloudBackups,
       openApp,
   } = useOS();
-  const { requestConfirm, confirmDialog } = useConfirmDialog();
+  const { requestConfirm, requestChoice, confirmDialog } = useConfirmDialog();
   
   const [localKey, setLocalKey] = useState(apiConfig.apiKey);
   const [localUrl, setLocalUrl] = useState(apiConfig.baseUrl);
@@ -2113,7 +2114,7 @@ const Settings: React.FC = () => {
       message: (
           <div className="space-y-2">
               <p>这份备份里带着一个主动消息 2.0 的后端连接：</p>
-              <p className="font-mono text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 break-all text-slate-700">{workerUrl}</p>
+              <p className="font-mono text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 break-all text-slate-700">{addresses[0]}</p>
               <p>如果这是你自己导出的备份，点「连上后端」。</p>
               <p>如果是别人给你的，点「不连，仅导数据」——连上去的话，你的 API 密钥和聊天记录会被写进对方那台服务器。</p>
               <p className="text-xs text-slate-400">（不连也不影响其它数据导入，之后可以在设置里手动填。）</p>

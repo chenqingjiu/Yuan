@@ -239,6 +239,18 @@ export const toMountedWorldbook = (book: Worldbook): MountedWorldbook => ({
  * Install a complete worldbook group into one character cache. Existing entries
  * with the same ids are replaced, so retrying an install cannot create duplicates.
  */
+/**
+ * 库和角色挂载在一个事务里改完之后，把改过的角色的挂载并进内存里的角色列表。
+ * 只换 mountedWorldbooks，内存里比库新的别的改动也不丢。
+ */
+export const mergeMountedWorldbooks = <T extends { id: string; mountedWorldbooks?: MountedWorldbook[] }>(
+    characters: T[],
+    changed: readonly { id: string; mountedWorldbooks?: MountedWorldbook[] }[],
+): T[] => {
+    const mounted = new Map(changed.map(char => [char.id, char.mountedWorldbooks]));
+    return characters.map(char => mounted.has(char.id) ? { ...char, mountedWorldbooks: mounted.get(char.id) } : char);
+};
+
 export const upsertMountedWorldbooks = (
     current: MountedWorldbook[] = [],
     books: Worldbook[] = [],

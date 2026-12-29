@@ -11,7 +11,7 @@
  * 总开关关掉时例外，所有行一律标红——这是用户主动暂停，表要一眼说明「现在什么都不会发」。
  */
 
-import { CLOUD_GEN_SWITCHES, type CloudGenSwitchKey } from './cloudGen/types';
+import { CLOUD_GEN_SWITCHES, type CloudGenSwitchKey, type CloudGenPurpose } from './cloudGen/types';
 
 export type AmsgCapabilityState = 'ok' | 'bad' | 'off' | 'checking';
 /** instant 是私聊的云端生成（全局即时对话开关），cloudGen 是日程、梦境的云端生成。 */

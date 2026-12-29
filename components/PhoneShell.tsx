@@ -82,6 +82,7 @@ const CustomAppRunner = lazyApp(() => import('../apps/CustomAppRunner'));
 const AppManagerApp = lazyApp(() => import('../apps/AppManagerApp'));
 const AppMarketApp = lazyApp(() => import('../apps/AppMarketApp'));
 const DesktopPetOverlay = React.lazy(() => import('./desktopPet/DesktopPetOverlay'));
+const YearReviewIntro = React.lazy(() => import('./yearReview/YearReviewIntro'));
 
 // 仅供「桌面稳定后的空闲串行预热」。严格 await 前一个再取下一个，且任何用户操作都会停止队列。
 // 高频 App 在前；低端设备/省流量/2G 由 shouldUseIdleAppPreload 整体跳过。
@@ -512,6 +513,7 @@ const AppEnterStage: React.FC<{
 const TOP_BANNER_REM = 1.75;
 
 const PhoneShell: React.FC = () => {
+  const disabledApps = useDisabledApps();
   const { theme, isLocked, unlock, activeApp, closeApp, openApp, virtualTime, isDataLoaded, unreadMessages, characters, groups, handleBack, suspendedCall, resumeCall, activeCharacterId, dismissError, activeCustomAppId, openAppManagerToInstallLink } = useOS();
   const toasts = useOSStatus(s => s.toasts);
   const errorDialog = useOSStatus(s => s.errorDialog);
@@ -759,8 +761,27 @@ const PhoneShell: React.FC = () => {
       setShowUpdateNotification(true);
     }
   }, [beforeUpdateBlocked, showUpdateNotification, isDataLoaded, isLocked]);
+  const beforeYearReviewBlocked = beforeUpdateBlocked || showUpdateNotification || (!updateNoticeAsked.current && shouldShowUpdateNotification());
+  const [showYearReviewIntro, setShowYearReviewIntro] = useState(false);
+  const yearReviewAvailable = !disabledApps.has(AppID.SpecialMoments);
+  const pendingYearReviewIntro = useMemo(() => yearReviewAvailable && !showYearReviewIntro && shouldShowYearReviewIntro(),
+    [yearReviewAvailable, showYearReviewIntro, beforeYearReviewBlocked, isDataLoaded, isLocked, activeApp]);
+  useEffect(() => {
+    if (beforeYearReviewBlocked || !pendingYearReviewIntro) return;
+    if (!isDataLoaded || isLocked || activeApp !== AppID.Launcher || hasCustomAppInstallParam()) return;
+    setShowYearReviewIntro(true);
+  }, [beforeYearReviewBlocked, pendingYearReviewIntro, isDataLoaded, isLocked, activeApp]);
+  const closeYearReviewIntro = (go: boolean) => {
+    markYearReviewIntroSeen();
+    setShowYearReviewIntro(false);
+    trackEvent('年度报告开场页', { 操作: go ? '去看看' : '以后再说' });
+    if (!go) return;
+    trackEvent('打开年度报告', { 入口: '开场页' });
+    appShortcutLaunch.request({ appId: AppID.SpecialMoments, entryId: 'yearReview' });
+    openApp(AppID.SpecialMoments);
+  };
   // 还有没看的公告就整轮让位：既防同一轮 effects 里抢先弹出，也防用户点「立刻体验」跳进 App 后被后面的提醒盖住。
-  const beforeBackupBlocked = beforeUpdateBlocked || showUpdateNotification || shouldShowUpdateNotification();
+  const beforeBackupBlocked = beforeUpdateBlocked || showUpdateNotification || shouldShowUpdateNotification() || showYearReviewIntro || pendingYearReviewIntro;
 
   // 自动备份：回到前台时到点就不出声地备份一份（iOS 包，docs/auto-backup.md）
   useAutoBackup();

@@ -234,6 +234,8 @@ const Character: React.FC<{ profileCharacterId?: string }> = ({ profileCharacter
   const importLengthInfo = useMemo(() => getExternalMemoryLengthInfo(importText), [importText]);
 
   // Batch Summarize State
+  const [isBatchProcessing, setIsBatchProcessing] = useState(false);
+  const [batchProgress, setBatchProgress] = useState('');
   const [batchRange, setBatchRange] = useState({ start: '', end: '' });
   const batchRun = useGeneration(memoryRunKey.summarizeRange(editingId || ''), {
       onSettled: outcome => { if (outcome === 'done') setShowBatchModal(false); },

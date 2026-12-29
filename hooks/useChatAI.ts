@@ -2624,7 +2624,7 @@ export const useChatAI = ({
             // chat 段）传上去了，这里再打脏就是同样的内容再走一趟网络。
             if (!instantChatAccepted) {
                 markAmsgStateDirty({
-                    char: { ...latestChar, activeMsg2Config: amsg2Session.getConfig() },
+                    char: { ...char, activeMsg2Config: amsg2Session.getConfig() },
                     userProfile, groups, realtimeConfig,
                 });
             }

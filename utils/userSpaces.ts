@@ -90,6 +90,8 @@ const sharedKeys = new Set([
     'sully_proxy_worker_url', 'sully_proxy_worker_url_v1', 'push_vapid_v1',
     'sully_music_cfg_v1', 'os_first_use_memory_guide_v1', 'os_first_use_skip_vector_v1', 'os_first_use_main_api_for_memory_v1', 'sullyos_backup_reminder', 'os_thinking_help_seen_v1',
     'sully_firecrawl_api_key',
+    // 自定义 App 联网代理的地址与密钥：各用户空间共用一份，密钥由 backupSecrets.ts 登记
+    'sullyos_custom_app_proxy_v1',
     'aetheros.mcp.servers', 'aetheros.mcp.useNativeTools', 'aetheros.mcp.allowCloudDestructive', 'aetheros.luckin.mcpToken',
     'aetheros.luckin.mcpEnabled', 'aetheros.mcd.mcpToken', 'aetheros.mcd.mcpEnabled',
     'sullyos_disclaimer_accepted', 'sullyos_chat_input_preferences_v1',

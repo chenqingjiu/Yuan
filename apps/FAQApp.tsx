@@ -1,3 +1,4 @@
+import { IS_IOS_PACKAGE } from '../utils/iosPackage';
 import { MEMORY_GUIDE_SECTIONS } from '../utils/memoryGuide';
 import { twemojiUrl } from '../utils/twemoji';
 import { SAR_CHANGELOG } from '../utils/sarUpdate';

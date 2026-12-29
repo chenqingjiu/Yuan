@@ -158,3 +158,5 @@ export function externalizeVoiceMessageBlob(
     writeBlob(path, blob);
     asset.data.blob = { [VOICE_BACKUP_MARKER]: true, path, mimeType: blob.type || 'audio/mpeg', size: blob.size } satisfies VoiceBackupBlobMarker;
 }
+
+const safeVoiceFilename = (id: string, index: number) => `voice-${index}-${id.replace(/[^a-zA-Z0-9._-]/g, '_')}`;

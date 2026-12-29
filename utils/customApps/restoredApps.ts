@@ -133,8 +133,6 @@ export const MIGRATED_EFFECT_IDS: Record<string, (id: string, reference: Referen
   bank_transaction: (id, reference) => reference(id),
   life_record: (id, reference) => reference(id),
   anniversary: (id, reference) => reference(id),
-  friend_post: (id, reference) => reference(id),
-  friend_comment: remapPair,
 };
 
 /**

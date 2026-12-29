@@ -62,6 +62,7 @@ export interface ExternalMemoryBatchResult {
     extracted: number;
     ok: boolean;
     error?: string;
+    cause?: string;
 }
 
 export interface ExternalMemoryExtractionResult {

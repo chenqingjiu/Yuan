@@ -25,3 +25,5 @@
   Cache-Control: public, max-age=86400
 /vendor/*
   Cache-Control: public, max-age=86400
+/.well-known/apple-app-site-association
+  Content-Type: application/json

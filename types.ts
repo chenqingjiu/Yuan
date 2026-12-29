@@ -913,7 +913,8 @@ export interface MemoryFragment {
   mood?: string;
   /** Only new automatic archives carry a palace link; summary remains an offline/legacy fallback. */
   palaceMemoryId?: string;
-}
+
+    initiatedBy?: import('./utils/customApps/types').CustomAppWriteOrigin;}
 
 export interface SpriteConfig {
   scale: number;
@@ -1241,6 +1242,7 @@ export interface Worldbook extends WorldbookEntryConfig {
     category: string; 
     createdAt: number;
     updatedAt: number;
+    initiatedBy?: import('./utils/customApps/types').CustomAppWriteOrigin;
 }
 
 // =====================================================================
@@ -1423,7 +1425,7 @@ export interface VRCardMeta {
     /** 本次写下的批注摘要（保留正文，原文省略） */
     annotationExcerpts?: string[];
     /** 带段落锚点的批注引用（用于从动态点回原文跳转） */
-    annotationRefs?: { id?: string; segIdx: number; text: string }[];
+    annotationRefs?: { id?: string; segIdx: number; text: string; sourceQuote?: string; segmentExcerpt?: string }[];
     // --- 听歌房专用 ---
     /** 本次评/听的当前歌（名 - 歌手） */
     songLabel?: string;
@@ -1482,6 +1484,9 @@ export interface VRCardMeta {
         sale?: { amount: number; at: number; replyIndex: number; reply: string; expression: string; sellerWords?: string };
         exactWords?: string;
     };
+    readingTotalSegments?: number;
+    readingSummary?: string;
+    readingExcerpt?: string;
 }
 
 // ============================================================
@@ -1937,7 +1942,8 @@ export interface BankTransaction {
     note: string;
     timestamp: number;
     dateStr: string; // YYYY-MM-DD
-}
+
+    initiatedBy?: import('./utils/customApps/types').CustomAppWriteOrigin;}
 
 export interface SavingsGoal {
     id: string;
@@ -3179,7 +3185,8 @@ export interface LifeRecord {
     /** expense 专用：对应 bank_transactions 里的流水 id（否决时回滚删除） */
     bankTxId?: string;
     note?: string;
-}
+
+    initiatedBy?: import('./utils/customApps/types').CustomAppWriteOrigin;}
 
 /**
  * 药盒「计划」：像设长期闹钟一样只写一次，每天按频率派生"今日待服"
@@ -3305,7 +3312,8 @@ export interface Anniversary {
     charId: string;
     aiThought?: string;
     lastThoughtGeneratedAt?: number;
-}
+
+    initiatedBy?: import('./utils/customApps/types').CustomAppWriteOrigin;}
 
 export interface SocialComment {
     id: string;

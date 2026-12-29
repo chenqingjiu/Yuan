@@ -38,6 +38,20 @@ export function iconAppearance(theme: OSTheme, reducedBlur: boolean) {
 
 export type IconAppearance = ReturnType<typeof iconAppearance>;
 
+/** 图标下面那一行名字。桌面上自定义 App 组件下面的名字（components/launcher/widgets/CustomAppWidget.tsx）也用它，字体、字号、颜色、阴影、截断和图标的名字完全一样。 */
+export function AppIconLabel({ name, appearance, size = 'md', contentColor, className = '' }: {
+  name: string;
+  appearance: Pick<IconAppearance, 'isNook' | 'isPaperDesktop'>;
+  size?: 'sm' | 'md' | 'lg';
+  contentColor: string;
+  className?: string;
+}) {
+  const text = appearance.isNook
+    ? `${size === 'sm' ? 'text-[9px] tracking-wide' : 'text-[10.5px] tracking-wide'} font-bold`
+    : `${size === 'sm' ? 'text-[8.5px]' : 'text-[10px]'} ${appearance.isPaperDesktop ? 'tracking-[0.08em] font-semibold opacity-75' : 'tracking-widest font-bold uppercase opacity-80 text-shadow-md'} transition-opacity`;
+  return <span className={`sully-app-icon-label ${text} max-w-full truncate ${className}`} style={{ color: contentColor }}>{name}</span>;
+}
+
 // 网格和底栏由桌面统一读外观。图标本身不订阅整个 OS，消息、时钟等变化就不会唤醒每个图标。
 export const AppIconView = React.memo(({ app, onClick, size = 'md', hideLabel = false, variant = 'default', contentColorOverride, customIcon, appearance, inactive }: AppIconProps & {
   customIcon?: string;

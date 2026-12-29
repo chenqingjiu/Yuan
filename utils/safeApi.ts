@@ -740,6 +740,7 @@ export async function safeFetchJson(
         }
         const attemptStartedAt = Date.now();
         let response: Response | undefined;
+        let onBodyChunk: (() => void) | undefined;
         let failedAfterMs = 0;
         let failureBody: string | undefined;
         try {

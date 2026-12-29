@@ -8,8 +8,9 @@ beforeEach(() => localStorage.clear());
 
 // 测试跑在 Node 里，自带符合规范的 navigator.locks；这一组藏掉它，测没有 Web Locks 时只看标记的行为。
 describe('自定义 App 的运行中标记（没有 Web Locks 的环境）', () => {
+  const nativeLocks = (navigator as any).locks;
   beforeEach(() => { Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true }); });
-  afterEach(() => { delete (navigator as any).locks; });
+  afterEach(() => { Object.defineProperty(navigator, 'locks', { value: nativeLocks, configurable: true }); });
 
   it('写入后能读出，读一次就清掉', async () => {
     markCustomAppRunning({ id: 'demo.app', name: '小明的计数器' });

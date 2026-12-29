@@ -206,14 +206,14 @@ describe('写入入口和图片地址', () => {
     expect(errorOf(writeRaw({ requiredPermissions: ['write'] }))).toContain('不能标记为必需');
   });
 
-  it('target 只能是十个固定值；私聊必须写 as，别的目标不能写', () => {
+  it('target 只能是当前保留的固定值；私聊必须写 as，别的目标不能写', () => {
     const one = (purpose: Record<string, unknown>) => writeRaw({ writePurposes: [{ id: 'a', label: '入口', trigger: 'user', ...purpose }] });
     for (const target of ['chat.text', 'chat.html']) {
       expect(errorOf(one({ target }))).toContain('as');
       expect(errorOf(one({ target, as: 'assistant' }))).toContain('as');
       expect(validateManifest(one({ target, as: 'character' })).ok).toBe(true);
     }
-    for (const target of ['worldbook.entry', 'worldbook.character', 'memory.daily', 'memory.palace', 'bank.transaction', 'life.record', 'calendar.anniversary', 'feed.post']) {
+    for (const target of ['worldbook.entry', 'worldbook.character', 'memory.daily', 'memory.palace', 'bank.transaction', 'life.record', 'calendar.anniversary']) {
       expect(validateManifest(one({ target })).ok).toBe(true);
       expect(errorOf(one({ target, as: 'user' }))).toContain('不能包含 as');
     }
@@ -237,7 +237,7 @@ describe('写入入口和图片地址', () => {
       const off = validateManifest(one({ target, as: 'character', openButton: false }));
       expect(off.ok && 'openButton' in off.manifest.writePurposes![0]).toBe(false);
     }
-    for (const target of ['worldbook.entry', 'worldbook.character', 'memory.daily', 'memory.palace', 'bank.transaction', 'life.record', 'calendar.anniversary', 'feed.post']) {
+    for (const target of ['worldbook.entry', 'worldbook.character', 'memory.daily', 'memory.palace', 'bank.transaction', 'life.record', 'calendar.anniversary']) {
       expect(errorOf(one({ target, openButton: true }))).toContain('不能包含 openButton');
     }
     expect(errorOf(one({ target: 'chat.text', as: 'user', openButton: 'yes' }))).toContain('openButton');
@@ -476,7 +476,7 @@ describe('快捷方式', () => {
 describe('接口版本：从版本 2 起才有的东西', () => {
   // 版本 1 的全部权限和写入目标，定死在这里。之后新加的权限、目标没登记进 API_VERSION_FEATURES 的话，下面会挂。
   const V1_PERMISSIONS = ['characters', 'user.profile', 'chat.read', 'memory.recall', 'model', 'write'];
-  const V1_WRITE_TARGETS = ['chat.text', 'chat.html', 'worldbook.entry', 'memory.daily', 'bank.transaction', 'life.record', 'calendar.anniversary', 'feed.post'];
+  const V1_WRITE_TARGETS = ['chat.text', 'chat.html', 'worldbook.entry', 'memory.daily', 'bank.transaction', 'life.record', 'calendar.anniversary'];
   const base = { id: 'com.example.new', name: '小明的新玩意', version: '1.0.0', author: '小明', description: '', permissions: [] as string[] };
   // 用到某一项新权限的最小合规包（另需登记的东西一起带上）
   const permissionUse: Record<string, Record<string, unknown>> = {

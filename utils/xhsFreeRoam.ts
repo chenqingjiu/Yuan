@@ -903,6 +903,8 @@ export const trackFreeRoam = (charId: string, signal: AbortSignal): FreeRoamCall
         onThinking: thinking => update({ thinking }),
         // 停止之后才返回的那一步（如已经发出的评论）也已落库：换一个新数组，页面据此重读记录
         onActivity: activity => setFreeRoamProgress({ activities: currentRoam === signal ? [...progress.activities, activity] : [...progress.activities] }),
+        onComplete: () => { if (currentRoam === signal) currentRoam = null; },
+        onError: () => { if (currentRoam === signal) currentRoam = null; },
     };
 };
 

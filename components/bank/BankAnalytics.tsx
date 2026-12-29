@@ -39,7 +39,9 @@ const CATEGORIES: Record<string, { icon: string; label: string; color: string; g
     other: { icon: '📦', label: '其他', color: '#78909C', gradient: 'from-gray-400 to-slate-500' }
 };
 
-const BankAnalytics: React.FC<Props> = ({ transactions, goals, currency, onDeleteTx, apiConfig, dailyBudget = 100 }) => {
+const BankAnalytics: React.FC<Props> = ({
+    transactions, goals, currency, onDeleteTx, apiConfig, dailyBudget = 100 }) => {
+    const [isAnalyzing, setIsAnalyzing] = useState(false);
     const [viewMode, setViewMode] = useState<'today' | 'week' | 'month' | 'all'>('today');
     const [selectedMonth, setSelectedMonth] = useState(() => getLocalDateKey().slice(0, 7));
     const [exportBusy, setExportBusy] = useState(false);

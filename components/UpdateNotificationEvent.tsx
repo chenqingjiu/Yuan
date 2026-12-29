@@ -127,8 +127,7 @@ const WinterAnnouncement: React.FC<UpdatePopupProps> = ({ onExit }) => {
         openApp(AppID.FAQ);
     }} onVisit={() => {
         onExit();
-        appShortcutLaunch.request({ appId: AppID.Date, entryId: 'story' });
-        openApp(AppID.Date);
+        // 见面功能已移除，旧公告访问按钮不再跳转。
     }} />;
 };
 

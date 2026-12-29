@@ -78,7 +78,7 @@ export function createIndependentUserRemap(blobIds: Map<string, string>) {
     const walk = (value: any, key = ''): any => {
         // World keys are authored names. An object called "char_1" is not an ID.
         if (['initialWorld', 'theaterWorld', 'theaterWorldManual'].includes(key) && Array.isArray(value)) return structuredClone(value);
-        if (key === 'storyOrigin' && typeof value?.theaterId === 'string') {
+        if (false && key === 'storyOrigin' && typeof value?.theaterId === 'string') {
             return { ...value, theaterId: storyIds.get(value.theaterId) ?? value.theaterId };
         }
         if (typeof value === 'string') {

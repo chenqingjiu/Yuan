@@ -34,7 +34,7 @@ const HEADER = '[cloud-gen:schedule]';
 
 const readContext = (context: unknown): ScheduleCloudContext | null => {
   const c = context as Partial<ScheduleCloudContext> | null;
-  return c && typeof c.date === 'string' ? { date: c.date, force: c.force === true, base: typeof c.base === 'string' ? c.base : '', homePrompt: c.homePrompt === true, fixed: Array.isArray(c.fixed) ? c.fixed.filter(f => f && typeof f.activity === 'string' && typeof f.startTime === 'string') : undefined } : null;
+  return c && typeof c.date === 'string' ? { date: c.date, force: c.force === true, homePrompt: c.homePrompt === true, fixed: Array.isArray(c.fixed) ? c.fixed.filter(f => f && typeof f.activity === 'string' && typeof f.startTime === 'string') : undefined } : null;
 };
 
 /** 云端那份 fire_pack 里烤着日程快照，落地后要刷新。不在 React 里，跟 amsgScheduleResultApply 一样从本机读材料。 */
@@ -71,7 +71,6 @@ export const lander: CloudGenLander = {
         date: context.date,
         homePrompt: context.homePrompt,
         generatedAt: record.submittedAt,
-        base: context.base,
         fixed: context.fixed,
         beforeSave: () => {
           stopped = !claimCloudGenSave(record.jobId);
