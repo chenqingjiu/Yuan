@@ -17,7 +17,7 @@
 .sm-lobby [data-kind=tiny],.sm-lobby[data-kind=tiny]{--tint:#f9e0df;--ink:#813b4b;--sky:#ea9b91;--accent:#8d3944;--pale:#f9e8e5}
 .sm-lobby [data-kind=white],.sm-lobby[data-kind=white]{--tint:#f8e9c7;--ink:#694125;--sky:#e9b365;--accent:#734528;--pale:#f5ead3}
 .sm-lobby [data-kind=valentine],.sm-lobby[data-kind=valentine]{--tint:#f6d4ca;--ink:#82383c;--sky:#c95362;--accent:#903f4a;--pale:#f7dede}
-.sm-lobby [data-kind=yearReview],.sm-lobby[data-kind=yearReview]{--tint:#dfe9f5;--ink:#2c3e56;--sky:#7f9dc4;--accent:#3d5c80;--pale:#eaf1f9}
+.sm-lobby [data-kind=yearReview],.sm-lobby[data-kind=yearReview]{--tint:#6f7457;--ink:#fff9ef;--sky:#8d9470;--accent:#5d6347;--pale:#eceee3}
 .sm-invite[data-kind=yearReview]{grid-column:1/-1}
 .sm-header{position:relative;display:flex;align-items:center;justify-content:center;min-height:56px;flex:none}
 .sm-header h1{font-weight:650;letter-spacing:.04em;font-size:1.04rem;outline:0;margin:0 54px;text-align:center}

@@ -1,6 +1,6 @@
 import {svg} from '../geometry.js';
 import {mountPuppet} from './rig.js';
-import {poses,resolve,touch,waiting,idleGlance,approachPose,tuckAtRail} from './poses.js';
+import {poses,resolve,touch,sit,waiting,idleGlance,approachPose,tuckAtRail} from './poses.js';
 import {acts} from './acts.js';
 import {ensembles,ensembleStage} from './ensemble.js';
 import {concert} from './sing.js';

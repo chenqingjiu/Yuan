@@ -1531,10 +1531,9 @@ export const SpecialMomentsApp: React.FC = () => {
                 banner={isYearReviewOpen() ? (
                     <button type="button" className="sm-invite" data-kind="yearReview"
                         onClick={() => { setShowYearReview(true); trackEvent('打开年度报告', { 入口: '特别时光' }); }}>
-                        <span className="sm-date"><span>2026</span><span className="sm-state" data-live="true">进行中</span></span>
-                        <strong>2026 年度报告</strong>
-                        <span className="sm-caption">翻开这一年，看看和 TA 一起攒下的日子。</span>
-                        <span className="sm-choose">翻开报告 →</span>
+                        <span className="sm-date"><span>2026</span></span>
+                        <strong>年度报告</strong>
+                        <span className="sm-caption">你和糯米机的这一年</span>
                     </button>
                 ) : undefined}
                 events={[

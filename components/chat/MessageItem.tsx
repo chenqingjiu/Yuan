@@ -52,6 +52,8 @@ import LuckinCard from './LuckinCard';
 import LuckinCheckoutCard from './LuckinCheckoutCard';
 import QixiEventCardView from './QixiEventCard';
 import ChristmasEventCardView from './ChristmasEventCard';
+import YearReviewChatCardView from './YearReviewChatCard';
+import { parseYearReviewCard } from '../../utils/yearReview/chatCard';
 
 import {SERIF, resolveThinkingChainStyle, type ThinkingChainStyleId, type ThinkingChainStyleSpec} from '../../utils/psycheAppearance';
 export {THINKING_CHAIN_PRESETS,resolveThinkingChainStyle} from '../../utils/psycheAppearance';
@@ -3035,6 +3037,11 @@ const MessageItem = React.memo(({
         try { scoreData = m.metadata?.scoreCard || JSON.parse(m.content); } catch {}
 
         if(scoreData?.type==='pet_postcard'||scoreData?.type==='pet_view_card')return commonLayout(<React.Suspense fallback="正在展开卡片…"><PetChatCard data={scoreData}/></React.Suspense>);
+        if (scoreData?.type === 'year_review_card') {
+            const yearCard = parseYearReviewCard(scoreData);
+            if (!yearCard) return null;
+            return commonLayout(<YearReviewChatCardView card={yearCard} interactionProps={interactionProps} selectionMode={selectionMode} renderOverlay={renderChatOverlayPortal} />);
+        }
         if (scoreData?.type === 'qixi_event_card') {
             return commonLayout(<QixiEventCardView card={scoreData} timestamp={m.timestamp} interactionProps={interactionProps} />);
         }
