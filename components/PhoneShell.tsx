@@ -744,7 +744,7 @@ const PhoneShell: React.FC = () => {
   };
 
   // 启动弹窗链按下面的顺序一次只出一个：首启确认 → 来源提醒 → 使用与授权说明 → 统计告知 → 导入恢复
-  // → 新手引导 → 版本公告 → 该备份啦 → canary 更新日志 → 反馈/美化库邀请。
+  // → 新手引导 → 版本公告 → 年度报告开场页 → 该备份啦 → canary 更新日志 → 反馈/美化库邀请。
   // 每一级只看「前面还有没有没处理完的」，新加弹窗插进对应位置即可，不要再往每个条件里堆一串 show*。
   const firstUseGuideActive = useFirstUseGuideStep() !== null;
   const beforeUpdateBlocked = startupNoticesBlocked || showImportRecoveryPrompt || !!restoreNotice || firstUseGuideActive;
@@ -761,16 +761,19 @@ const PhoneShell: React.FC = () => {
       setShowUpdateNotification(true);
     }
   }, [beforeUpdateBlocked, showUpdateNotification, isDataLoaded, isLocked]);
-  const beforeYearReviewBlocked = beforeUpdateBlocked || showUpdateNotification || (!updateNoticeAsked.current && shouldShowUpdateNotification());
+  const pendingUpdate = useMemo(() => !beforeUpdateBlocked && !showUpdateNotification && !updateNoticeAsked.current && shouldShowUpdateNotification(),
+    [beforeUpdateBlocked, showUpdateNotification, isDataLoaded, isLocked]);
+  const beforeYearReviewBlocked = beforeUpdateBlocked || showUpdateNotification || (!updateNoticeAsked.current && pendingUpdate);
   const [showYearReviewIntro, setShowYearReviewIntro] = useState(false);
+  const [nativeInstallLink, setNativeInstallLink] = useState<string | null>(null);
   const yearReviewAvailable = !disabledApps.has(AppID.SpecialMoments);
-  const pendingYearReviewIntro = useMemo(() => yearReviewAvailable && !showYearReviewIntro && shouldShowYearReviewIntro(),
-    [yearReviewAvailable, showYearReviewIntro, beforeYearReviewBlocked, isDataLoaded, isLocked, activeApp]);
+  const pendingYearReviewIntro = useMemo(() => yearReviewAvailable && !showYearReviewIntro && !nativeInstallLink && !hasCustomAppInstallParam() && shouldShowYearReviewIntro(),
+    [yearReviewAvailable, showYearReviewIntro, beforeYearReviewBlocked, isDataLoaded, isLocked, activeApp, nativeInstallLink]);
   useEffect(() => {
     if (beforeYearReviewBlocked || !pendingYearReviewIntro) return;
-    if (!isDataLoaded || isLocked || activeApp !== AppID.Launcher || hasCustomAppInstallParam()) return;
+    if (!isDataLoaded || isLocked || activeApp !== AppID.Launcher || nativeInstallLink || hasCustomAppInstallParam()) return;
     setShowYearReviewIntro(true);
-  }, [beforeYearReviewBlocked, pendingYearReviewIntro, isDataLoaded, isLocked, activeApp]);
+  }, [beforeYearReviewBlocked, pendingYearReviewIntro, isDataLoaded, isLocked, activeApp, nativeInstallLink]);
   const closeYearReviewIntro = (go: boolean) => {
     markYearReviewIntroSeen();
     setShowYearReviewIntro(false);
@@ -781,7 +784,7 @@ const PhoneShell: React.FC = () => {
     openApp(AppID.SpecialMoments);
   };
   // 还有没看的公告就整轮让位：既防同一轮 effects 里抢先弹出，也防用户点「立刻体验」跳进 App 后被后面的提醒盖住。
-  const beforeBackupBlocked = beforeUpdateBlocked || showUpdateNotification || shouldShowUpdateNotification() || showYearReviewIntro || pendingYearReviewIntro;
+  const beforeBackupBlocked = beforeUpdateBlocked || showUpdateNotification || pendingUpdate || showYearReviewIntro || pendingYearReviewIntro;
 
   // 自动备份：回到前台时到点就不出声地备份一份（iOS 包，docs/auto-backup.md）
   useAutoBackup();
@@ -830,7 +833,6 @@ const PhoneShell: React.FC = () => {
   const invitationBlocked = beforeChangelogBlocked || showCanaryChangelog;
 
   // 自定义 App 安装链接（?install-app= / iOS 通用链接）：等启动弹窗链走完再进应用管理，避免被弹窗盖住。
-  const [nativeInstallLink, setNativeInstallLink] = useState<string | null>(null);
   const installLinkTaken = useRef(false);
   const installLinkReady = !invitationBlocked && isDataLoaded && !isLocked && (bootDone || !bootAnimationEnabled);
   useEffect(() => {

@@ -53,6 +53,7 @@ export type MomentView={
 type LobbyProps={
     events:Invitation[]; characters:CharacterProfile[]; groups:CharacterGroup[]; current?:string;
     memory:React.MutableRefObject<MomentView>; close:()=>void; blocked:boolean; direct?:boolean; onHold?:(id:number)=>void;
+    banner?:React.ReactNode;
 };
 
 function Icon({name}:{name:'back'|'next'|'find'|'close'|'filter'|'arrow'|'down'}){
@@ -69,7 +70,7 @@ function Avatar({char}:{char:CharacterProfile}){
 const clean=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
 const hasRecord=(c:CharacterProfile,key:string)=>!!c.specialMomentRecords?.[key];
 
-export function MomentLobby({events,characters,groups,current,memory,close,blocked,onHold,direct}:LobbyProps) {
+export function MomentLobby({events,characters,groups,current,memory,close,blocked,onHold,direct,banner}:LobbyProps) {
     const {foreground}=React.useContext(FifthPresence);
     const today=useLocalDay();
     const [view,update]=useState(memory.current);
@@ -124,7 +125,8 @@ export function MomentLobby({events,characters,groups,current,memory,close,block
             <h1 ref={heading} tabIndex={-1}>{event?invitationLabel(event.kind,today).title:'特别时光'}</h1>
         </header>
         {!event?<div className="sm-deck" ref={deck}>
-            <div className="sm-cards">{events.map(e=>({e,...invitationLabel(e.kind,today)}))
+            <div className="sm-cards">{banner}
+                {events.map(e=>({e,...invitationLabel(e.kind,today)}))
                 .sort((a,b)=>Number(b.status==='进行中')-Number(a.status==='进行中')).map(({e,date,status,title,occasion})=>{
                 const count=characters.reduce((n,c)=>n+Number(hasRecord(c,e.recordKey)),0);
                 return <button type="button" key={e.kind} className="sm-invite" data-kind={e.kind}

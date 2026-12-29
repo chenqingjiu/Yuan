@@ -53,6 +53,8 @@ import {
 } from '../utils/christmas2026/records';
 import { resolveCharacterUser } from '../utils/userPersona';
 import { useAppShortcut } from '../utils/appShortcutLaunch';
+import { trackEvent } from '../utils/analytics';
+import { isYearReviewOpen } from '../utils/yearReview/opening';
 import { useLocalBackHandler } from '../hooks/useLocalBackHandler';
 import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
 import { markAmsgStateDirty } from '../utils/amsgStateSync';
@@ -1069,6 +1071,8 @@ export const ValentineController: React.FC<ValentineControllerProps> = ({ onClos
     return <ValentineSession charId={sullyId} onClose={onClose} />;
 };
 
+const YearReviewSession = React.lazy(() => import('./yearReview/YearReviewSession'));
+
 // ============================================================
 // 特别时光 App（桌面第三页降级入口）
 // ============================================================
@@ -1100,6 +1104,7 @@ export const SpecialMomentsApp: React.FC = () => {
 
     // 《第五分钟》是默认入口。旧版约会与守夜只从已有记录进入。
     const [prior, setPrior] = useState<'window' | 'film'>();
+    const [showYearReview, setShowYearReview] = useState(false);
     const [showChristmasSession, setShowChristmasSession] = useState(false);
     const [christmasCharId, setChristmasCharId] = useState<string>('');
     const [christmasChoiceCharId, setChristmasChoiceCharId] = useState<string>('');
@@ -1133,6 +1138,9 @@ export const SpecialMomentsApp: React.FC = () => {
     }, []);
 
     useAppShortcut(AppID.SpecialMoments, (intent) => {
+        if (intent.entryId === 'yearReview' && isYearReviewOpen() && !showYearReview) {
+            setShowYearReview(true);
+        }
         if (intent.entryId === 'christmas' && visibility.christmas.show && !showChristmasSession) {
             momentView.current = { kind: 'christmas' };
             setLobbyKey(k => k + 1);
@@ -1356,6 +1364,12 @@ export const SpecialMomentsApp: React.FC = () => {
     const christmasChoice = christmasChoiceCharId ? characters.find(c => c.id === christmasChoiceCharId) : null;
     const availableReplay = readChristmasReplay(christmasChoice?.specialMomentRecords?.[CHRISTMAS_RECORD_KEY]?.customData?.replaySnapshot);
     const christmasChar = characters.find(c => c.id === christmasCharId);
+    if (showYearReview) {
+        return <React.Suspense fallback={null}>
+            <YearReviewSession onClose={() => setShowYearReview(false)} />
+        </React.Suspense>;
+    }
+
     if (showChristmasSession && christmasChar && !christmasReplaySnapshot) {
         if (!prior) {
             const user = resolveCharacterUser(userProfile, christmasChar);
@@ -1514,6 +1528,15 @@ export const SpecialMomentsApp: React.FC = () => {
         <div className="h-full w-full">
             <MomentLobby key={lobbyKey} memory={momentView} characters={characters} groups={characterGroups} current={activeCharacterId}
                 close={closeApp} onHold={swallowLiftClick} blocked={!!(christmasChoiceCharId||qixiChoiceCharId||xmasDeleteTargetId||wdDeleteTargetId||l520DeleteTargetId||deleteTargetId)}
+                banner={isYearReviewOpen() ? (
+                    <button type="button" className="sm-invite" data-kind="yearReview"
+                        onClick={() => { setShowYearReview(true); trackEvent('打开年度报告', { 入口: '特别时光' }); }}>
+                        <span className="sm-date"><span>2026</span><span className="sm-state" data-live="true">进行中</span></span>
+                        <strong>2026 年度报告</strong>
+                        <span className="sm-caption">翻开这一年，看看和 TA 一起攒下的日子。</span>
+                        <span className="sm-choose">翻开报告 →</span>
+                    </button>
+                ) : undefined}
                 events={[
                     ...(visibility.christmas.show?[{
                         kind:'christmas' as const,
