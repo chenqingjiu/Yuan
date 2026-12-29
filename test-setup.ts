@@ -9,7 +9,16 @@
  */
 
 import 'fake-indexeddb/auto';
+import { createRequire } from 'node:module';
 import { vi } from 'vitest';
+
+// jsdom 会把 globalThis.MessageEvent 换成自己的实现，而 Node 22 的 BroadcastChannel
+// 用主上下文的 EventTarget 派发 MessageEvent。两者混用时每次跨标签通信都会抛
+// ERR_INVALID_ARG_TYPE，连带把无关用例判失败。恢复预加载时保存的原生类。
+const { nativeMessageEvent } = createRequire(import.meta.url)('./test-zlib-polyfill.cjs') as { nativeMessageEvent?: typeof MessageEvent };
+if (nativeMessageEvent && typeof MessageEvent !== 'undefined' && MessageEvent !== nativeMessageEvent) {
+  (globalThis as any).MessageEvent = nativeMessageEvent;
+}
 
 // vi.waitFor 默认只等 1 秒。它等的是条件成立，成立就立刻返回，这个数只决定多久算失败；
 // 全量并行时一次模块加载或读库就可能超过 1 秒，条件还没成立就被判失败。单处另写了时限的照旧。

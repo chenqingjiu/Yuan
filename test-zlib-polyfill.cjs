@@ -4,3 +4,6 @@ const zlib = require('node:zlib');
 if (typeof zlib.createZstdDecompress !== 'function') {
   zlib.createZstdDecompress = () => { throw new Error('zstd 解压需要 Node 24+'); };
 }
+// jsdom 之后会覆盖 globalThis.MessageEvent，导致 Node 22 的 BroadcastChannel
+// 派发异类事件报 ERR_INVALID_ARG_TYPE。预加载时先保存原生类，供 setup 恢复。
+module.exports = { nativeMessageEvent: typeof MessageEvent === 'function' ? MessageEvent : undefined };

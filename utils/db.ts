@@ -1138,6 +1138,29 @@ export const DB = {
     });
   },
 
+  /** 某个角色全部消息的编号，升序，不读行。要把整段历史过一遍时先拿编号，再用 getMessagesByIds 分批读。 */
+  getMessageIdsByCharId: async (charId: string): Promise<number[]> => {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(STORE_MESSAGES, 'readonly').objectStore(STORE_MESSAGES).index('charId').getAllKeys(IDBKeyRange.only(charId));
+      request.onsuccess = () => resolve((request.result || []).filter((id): id is number => typeof id === 'number'));
+      request.onerror = () => reject(request.error);
+    });
+  },
+
+  /** 按编号读一批消息，已经删掉的跳过。 */
+  getMessagesByIds: async (ids: number[]): Promise<Message[]> => {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_MESSAGES, 'readonly');
+      const store = transaction.objectStore(STORE_MESSAGES);
+      const requests = ids.map(id => store.get(id));
+      transaction.oncomplete = () => resolve(requests.flatMap(request => (request.result ? [request.result as Message] : [])));
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error || new Error('getMessagesByIds aborted'));
+    });
+  },
+
   /**
    * 获取角色的私聊消息。
    * @param includeProcessed 是否包含已被记忆宫殿处理的消息（默认 false，即自动过滤）。
