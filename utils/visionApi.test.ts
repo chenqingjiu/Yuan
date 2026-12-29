@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CharacterProfile, Message, UserProfile, VisionApiConfig } from '../types';
 import { ChatPrompts } from './chatPrompts';
 import { DB } from './db';
-import { materializeVisionDescriptions, visionApiConfigFromPreset } from './visionApi';
+import { describeImageWithVisionApi, materializeVisionDescriptions, visionApiConfigFromPreset } from './visionApi';
 
 const config: VisionApiConfig = {
   enabled: true,
@@ -117,7 +117,7 @@ describe('vision output limit', () => {
       { headers: { 'content-type': 'application/json' } },
     )));
     const error = await describeImageWithVisionApi('data:image/jpeg;base64,BBBB', config).catch(e => e);
-    expect(error.message).toContain('输出上限（max_tokens）太小（这次是 4000）');
+    expect(error.message).toContain('输出上限（max_tokens）太小（本次为 4000）');
     expect(error.message).toContain('请向我们反馈');
   });
 });

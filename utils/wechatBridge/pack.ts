@@ -20,6 +20,7 @@ import { buildFirePack, resolveChatMessagesForUpload, toFirePackChatMessages } f
 import { ChatPrompts } from '../chatPrompts';
 import { loadCharacterContextMessages } from '../chatContextRange';
 import { DB } from '../db';
+import { injectMemoryPalace } from '../memoryPalace/pipeline';
 import type { CharacterProfile, GroupProfile, RealtimeConfig, UserProfile } from '../../types';
 
 /** 从 localStorage 读 RealtimeConfig —— 与 activeMsgRuntime / instantToolRunner 的私有
@@ -45,7 +46,10 @@ export const buildWechatFirePack = async (
   userProfile: UserProfile,
   groups: GroupProfile[],
 ): Promise<BuildPackResult> => {
-  const contextMessages = await loadCharacterContextMessages(char);
+  // 召回跑在副本上，不把这次召回写回共享角色对象（见 contextPipeline.test.ts 规约）。
+  const recallChar = { ...char, memoryPalaceInjection: '', roomPlatesInjection: '' };
+  const contextMessages = await loadCharacterContextMessages(recallChar);
+  await injectMemoryPalace(recallChar, undefined, undefined, userProfile.name);
   const [allEmojis, allCategories] = await Promise.all([DB.getEmojis(), DB.getEmojiCategories()]);
   // 按角色可见性过滤表情包：与本地聊天 / amsg 打包同一道闸，名字冲突时不会把
   // A 名下的表情当成 B 的（见 activeMsgRuntime 同位置的注释）。
@@ -53,7 +57,7 @@ export const buildWechatFirePack = async (
   const realtimeConfig = loadRealtimeConfig();
 
   const systemPrompt = await ChatPrompts.buildSystemPrompt(
-    char,
+    recallChar,
     userProfile,
     groups,
     emojis,
@@ -65,12 +69,12 @@ export const buildWechatFirePack = async (
     undefined,
     undefined,
     // 时效内容（当前时间 / 真实世界）留到 worker 到点补，见 PromptBuildOptions.timelyByWorker。
-    { timelyByWorker: true },
+    { timelyByWorker: true, scene: 'chat.private' },
   );
   const { apiMessages } = ChatPrompts.buildMessageHistory(
     contextMessages,
     Math.max(1, contextMessages.length),
-    char,
+    recallChar,
     userProfile,
     emojis,
   );
@@ -78,7 +82,7 @@ export const buildWechatFirePack = async (
   const chatMessages = [{ role: 'system', content: systemPrompt }, ...apiMessages];
 
   // 占位模板：即时对话路径不渲染它；tzId / userTzId / targetName / scene 照常要。
-  const base = await buildFirePack(char, userProfile, groups, realtimeConfig, undefined, { templateStub: true });
+  const base = await buildFirePack(recallChar, userProfile, groups, realtimeConfig, undefined, { templateStub: true });
 
   // 先还原图片令牌再算体积——顺序与 amsg 即时对话发送路径一致（反过来会让
   // 「看着没超」的包在云端胀成几 MB）。

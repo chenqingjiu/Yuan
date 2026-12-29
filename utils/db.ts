@@ -67,6 +67,7 @@ import {
     VRWorldNovel, VRLibraryCategory, VRNovelAnnotation, CustomCreatorPart, VRMusicRoomState, VRGuestbookState, VRScript, VRStagedPlay, VRLetter,
     FanwaiStory, LetterRecord
 } from '../types';
+import type { InstalledCustomApp, CustomAppDataRecord, CustomAppWriteRecord } from './customApps/types';
 import { sanitizeMirrorList } from './mirrorSanitize';
 import { exportPostOfficeLocal, importPostOfficeLocal } from './vrWorld/postOffice';
 import { exportSignalLocal, importSignalLocal } from './vrWorld/signal';
@@ -98,7 +99,7 @@ const DB_NAME = spaceDatabaseName('AetherOS_Data');
 // v76：只索引用户明确排入角色日程的记录。未关联和待确认的记录没有索引项。
 // v78：生活记录独立 App 新增 workout_routines（跟练动作本）。
 // v79：观影室新增 watch_records —— 片名/进度/画面与台词时间轴（只存文本，不存视频）。
-const DB_VERSION = 81;
+const DB_VERSION = 82;
 
 // —— 番外收藏 localStorage 镜像（模块级函数，避免依赖 DB 对象上的 this）——
 const FANWAI_MIRROR_KEY = 'os_fanwai_stories_v1';
@@ -195,6 +196,13 @@ const STORE_WISH_RSS_ARTICLES = 'wish_rss_articles';
 const STORE_WISH_RSS_SEEN = 'wish_rss_seen';
 const STORE_WISH_ESSAYS = 'wish_essays';
 const STORE_WISH_WORKS = 'wish_works';
+const STORE_CUSTOM_APPS = 'custom_apps';           // 自定义 App：已安装的包（主键 id = manifest.id）
+const STORE_CUSTOM_APP_DATA = 'custom_app_data';   // 自定义 App 自己的键值数据（主键 [appId, key]）
+const STORE_CUSTOM_APP_WRITES = 'custom_app_writes'; // 自定义 App 写回主应用的记录（主键 id，索引 appId）
+
+/** 一个自定义 App 在 custom_app_data 里的那一段。数组键排在字符串之后，所以 [appId, []] 是这一段的上界。 */
+export const customAppDataRange = (appId: string) => IDBKeyRange.bound([appId], [appId, []]);
+
 
 // API 调用记录：保留近 5 天，超期丢弃；再加一个硬上限，防止失控的循环调用把存储塞爆
 const API_CALL_LOG_MAX_AGE_MS = 5 * 24 * 60 * 60 * 1000;
@@ -502,6 +510,15 @@ function makeSpaceOpener(DB_NAME: string, watchLoss: boolean) {
 
       createStore(STORE_CHARACTERS, { keyPath: 'id' });
       createStore(STORE_CHAR_GROUPS, { keyPath: 'id' }); // v68: 角色分组
+      // 自定义 App（v79/v80）：建表和建索引都按「不存在才建」写，测试库可能已在更早版本建过。
+      createStore(STORE_CUSTOM_APPS, { keyPath: 'id' });
+      createStore(STORE_CUSTOM_APP_DATA, { keyPath: ['appId', 'key'] });
+      if (!db.objectStoreNames.contains(STORE_CUSTOM_APP_WRITES)) {
+          db.createObjectStore(STORE_CUSTOM_APP_WRITES, { keyPath: 'id' }).createIndex('appId', 'appId', { unique: false });
+      } else {
+          const writesStore = upgradeTransaction.objectStore(STORE_CUSTOM_APP_WRITES);
+          if (!writesStore.indexNames.contains('appId')) writesStore.createIndex('appId', 'appId', { unique: false });
+      }
 
       if (!db.objectStoreNames.contains(STORE_MESSAGES)) {
         const msgStore = db.createObjectStore(STORE_MESSAGES, { keyPath: 'id', autoIncrement: true });
@@ -5411,6 +5428,123 @@ export const DB = {
    * 只读 assets 表里某个前缀下的条目（按键排序）。这张表还存着语音、语音合成和歌曲缓存，
    * 整表读一次能有几百 MB，只要一类键时用这个。
    */
+  // ─── 自定义 App（docs/custom-apps.md「数据」）──────────────────
+  // 数据表的方法都只按传进来的 appId 取自己那一段，没有跨 App 读写的入口。
+
+  getCustomApps: async (): Promise<InstalledCustomApp[]> => {
+      const db = await openDB();
+      return requestResult(db.transaction(STORE_CUSTOM_APPS, 'readonly').objectStore(STORE_CUSTOM_APPS).getAll());
+  },
+
+  getCustomApp: async (id: string): Promise<InstalledCustomApp | undefined> => {
+      const db = await openDB();
+      return requestResult(db.transaction(STORE_CUSTOM_APPS, 'readonly').objectStore(STORE_CUSTOM_APPS).get(id));
+  },
+
+  saveCustomApp: async (app: InstalledCustomApp): Promise<void> => {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CUSTOM_APPS, 'readwrite');
+      tx.objectStore(STORE_CUSTOM_APPS).put(app);
+      return transactionDone(tx, 'saveCustomApp');
+  },
+
+  /** 卸载：包、它的全部数据和写入记录在同一个事务里删，不会留下没有主人的数据。写进主应用的数据留着。 */
+  deleteCustomApp: async (id: string): Promise<void> => {
+      const db = await openDB();
+      const tx = db.transaction([STORE_CUSTOM_APPS, STORE_CUSTOM_APP_DATA, STORE_CUSTOM_APP_WRITES], 'readwrite');
+      tx.objectStore(STORE_CUSTOM_APPS).delete(id);
+      tx.objectStore(STORE_CUSTOM_APP_DATA).delete(customAppDataRange(id));
+      const cursorRequest = tx.objectStore(STORE_CUSTOM_APP_WRITES).index('appId').openCursor(IDBKeyRange.only(id));
+      cursorRequest.onsuccess = () => {
+          const cursor = cursorRequest.result;
+          if (!cursor) return;
+          cursor.delete();
+          cursor.continue();
+      };
+      return transactionDone(tx, 'deleteCustomApp');
+  },
+
+  saveCustomAppWrite: async (record: CustomAppWriteRecord): Promise<void> => {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CUSTOM_APP_WRITES, 'readwrite');
+      tx.objectStore(STORE_CUSTOM_APP_WRITES).put(record);
+      return transactionDone(tx, 'saveCustomAppWrite');
+  },
+
+  getCustomAppWrite: async (id: string): Promise<CustomAppWriteRecord | undefined> => {
+      const db = await openDB();
+      return requestResult(db.transaction(STORE_CUSTOM_APP_WRITES, 'readonly').objectStore(STORE_CUSTOM_APP_WRITES).get(id));
+  },
+
+  getCustomAppWrites: async (appId: string): Promise<CustomAppWriteRecord[]> => {
+      const db = await openDB();
+      return requestResult(db.transaction(STORE_CUSTOM_APP_WRITES, 'readonly').objectStore(STORE_CUSTOM_APP_WRITES).index('appId').getAll(IDBKeyRange.only(appId)));
+  },
+
+  /** 在同一个事务里读出一笔写入记录、改完写回；记录不在就什么都不做，返回 false。 */
+  updateCustomAppWrite: async (id: string, change: (record: CustomAppWriteRecord) => CustomAppWriteRecord): Promise<boolean> => {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CUSTOM_APP_WRITES, 'readwrite');
+      const store = tx.objectStore(STORE_CUSTOM_APP_WRITES);
+      let found = false;
+      const request = store.get(id);
+      request.onsuccess = () => {
+          if (!request.result) return;
+          found = true;
+          store.put(change(request.result));
+      };
+      await transactionDone(tx, 'updateCustomAppWrite');
+      return found;
+  },
+
+  getCustomAppData: async (appId: string, key: string): Promise<CustomAppDataRecord | undefined> => {
+      const db = await openDB();
+      return requestResult(db.transaction(STORE_CUSTOM_APP_DATA, 'readonly').objectStore(STORE_CUSTOM_APP_DATA).get([appId, key]));
+  },
+
+  putCustomAppData: async (record: CustomAppDataRecord): Promise<void> => {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CUSTOM_APP_DATA, 'readwrite');
+      tx.objectStore(STORE_CUSTOM_APP_DATA).put(record);
+      return transactionDone(tx, 'putCustomAppData');
+  },
+
+  deleteCustomAppData: async (appId: string, key: string): Promise<void> => {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CUSTOM_APP_DATA, 'readwrite');
+      tx.objectStore(STORE_CUSTOM_APP_DATA).delete([appId, key]);
+      return transactionDone(tx, 'deleteCustomAppData');
+  },
+
+  listCustomAppDataKeys: async (appId: string): Promise<string[]> => {
+      const db = await openDB();
+      const keys = await requestResult(db.transaction(STORE_CUSTOM_APP_DATA, 'readonly').objectStore(STORE_CUSTOM_APP_DATA).getAllKeys(customAppDataRange(appId)));
+      return keys.map(key => (key as [string, string])[1]);
+  },
+
+  clearCustomAppData: async (appId: string): Promise<void> => {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CUSTOM_APP_DATA, 'readwrite');
+      tx.objectStore(STORE_CUSTOM_APP_DATA).delete(customAppDataRange(appId));
+      return transactionDone(tx, 'clearCustomAppData');
+  },
+
+  /** 这个 App 全部记录的 size 之和。用游标逐条累加，配额上限是几百 MB，不整段读进内存。 */
+  getCustomAppDataUsage: async (appId: string): Promise<number> => {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+          let used = 0;
+          const request = db.transaction(STORE_CUSTOM_APP_DATA, 'readonly').objectStore(STORE_CUSTOM_APP_DATA).openCursor(customAppDataRange(appId));
+          request.onsuccess = () => {
+              const cursor = request.result;
+              if (!cursor) return resolve(used);
+              used += (cursor.value as CustomAppDataRecord).size;
+              cursor.continue();
+          };
+          request.onerror = () => reject(request.error);
+      });
+  },
+
   getAssetsByPrefix: async (prefix: string): Promise<{id: string, data: string}[]> => {
     const db = await openDB();
     // 上界取「前缀末位字符加一」，正好圈住所有以该前缀开头的键。

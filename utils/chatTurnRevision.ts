@@ -32,7 +32,7 @@ function readTail(store: IDBObjectStore, charId: string, done: (rows: Message[])
         const cursor = request.result;
         if (!cursor) { done(rows.reverse()); return; }
         const row: Message = cursor.value;
-        if (row.groupId || row.type === 'secret_note') { cursor.continue(); return; }
+        if (row.groupId || row.type === 'secret_note' || (!rows.length && isReplyFailureNotice(row))) { cursor.continue(); return; }
         const sameTurnCard = !!(row.metadata?.chatTurnId || row.metadata?.activeMsg2)
             && isVisibleChatMessage(row) && row.role !== 'user';
         if ((!editable(row) && !sameTurnCard) || (key !== undefined && key !== turnKey(row))) {
@@ -59,7 +59,7 @@ export async function loadRevisionTurn(charId: string): Promise<Message[]> {
         readTail(tx.objectStore('messages'), charId, rows => {
             if (!rows.length) { reject(new Error('当前对话末尾没有可校准的角色回复。')); return; }
             checkWaterline(tx.objectStore('assets'), charId, rows[0].id, archived => {
-                if (archived) reject(new Error('这轮回复已归档。可以在记忆修补里核对已整理的内容。'));
+                if (archived) reject(new Error('本轮回复已归档，可在记忆修补中核对已整理的内容。'));
                 else resolve(rows);
             });
         });
@@ -74,7 +74,7 @@ export async function acceptRevision(preview: TurnPreview): Promise<number[]> {
     const db = await openDB();
     const { lockMemoryForTurnRevision } = await import('./memoryPalace/pipeline');
     const release = lockMemoryForTurnRevision(charId);
-    if (!release) throw new Error('这位角色正在整理记忆，请在整理完成后重试。');
+    if (!release) throw new Error('该角色正在整理记忆，请在整理完成后重试。');
     try {
         return await commitTurn(db, preview);
     } finally { release(); }

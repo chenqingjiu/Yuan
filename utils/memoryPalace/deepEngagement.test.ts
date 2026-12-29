@@ -116,7 +116,7 @@ describe('M3 Deep Engagement', () => {
             [message('user', '请认真分析这个虚构问题背后的逻辑。')],
             undefined,
             undefined,
-            { entryPoint: 'vr_world' },
+            { entryPoint: 'world_home' },
         );
 
         expect(trace.deepEngagement?.status).toBe('out_of_scope');

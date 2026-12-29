@@ -1,5 +1,12 @@
+import { resolveFishModel } from './fishAudioTts';
+import { readDisabledApps } from './disabledApps';
+import { FISH_AUDIO_MODEL_IDS } from './fishAudioModels';
+import { describeReasoningEffort } from './reasoningEffort';
+import { ELEVENLABS_MODEL_OPTIONS } from './elevenLabsModels';
+import { appleHealthUsage } from './appleHealth';
 import { hasCustomPlacement } from './callRolePlacement';
 import { resolveTimeContractTheme } from './timeContract';
+import { isScheduleManual } from './scheduleFeature';
 import { getThinkingChainSettings } from './thinkingChainPrompt';
 import { loadChatInputPreferences } from './chatInputPreferences';
 import { readFloatingSettingsUsage } from './floatingSettings';
@@ -49,7 +56,7 @@ import { getPendingTasks, isAmsg2EnabledForChar } from './amsg2Tasks';
 import { ActiveMsgStore, isInstantChatSwitchedOn } from './activeMsgStore';
 import { isAmsg2GloballyEnabled } from './amsgGlobalGate';
 import { resolveCloudGenFeatureSwitches } from './cloudGen/settings';
-import { CLOUD_GEN_PURPOSES, type CloudGenPurpose } from './cloudGen/types';
+import type { CloudGenSwitchKey } from './cloudGen/types';
 import { getVRApi } from './vrWorld/vrApi';
 import { isBuiltinSullyLive2D } from './builtinSullyLive2D';
 import { loadUserLocationConfig } from './userLocationPrivacy';
@@ -78,7 +85,6 @@ export async function collectDataScale(characters: CharacterProfile[]): Promise<
     memoryCount: number;
     maxMemoryCount: number;
     maxMessageCount: number;
-    yearReview: YearReviewCounts;
     storageBytes: number | null;
     storageQuotaBytes: number | null;
     persistedStorage: boolean | null;
@@ -178,7 +184,9 @@ export function collectAppearance(
         // 桌面组件库（docs/launcher-widgets.md）：只数个数、报有没有，实例 id、模板名字和内容、CSS、角色 id、图片一概不碰
         桌面加的组件: bucketFewCount(addedWidgetCount(theme.launcherWidgetInstances)),
         桌面自制模板: bucketFewCount(Array.isArray(theme.launcherCustomWidgets) ? theme.launcherCustomWidgets.length : 0),
-        桌面组件样式: typeof theme.launcherWidgetCss === 'string' && theme.launcherWidgetCss.trim() ? '用了' : '没用',
+        // 系统样式只加固定后缀：这一组属性数已到上限，不另开一格
+        桌面组件样式: (typeof theme.launcherWidgetCss === 'string' && theme.launcherWidgetCss.trim() ? '用了' : '没用')
+            + (typeof theme.systemCustomCss === 'string' && theme.systemCustomCss.trim() ? '·系统样式' : ''),
         移除过默认组件: removedDefaultWidget(theme) ? '是' : '否',
         // ── 聊天外观 ──
         气泡主题: presetOrCustom(activeChar?.bubbleStyle, Object.keys(PRESET_THEMES)),
@@ -293,12 +301,14 @@ export function collectCharSettings(
         群聊心象: anyCharToggle(groups.map(g => g.psycheEnabled), false),
         // 群设置里的「译文」「语音」，都按群存、默认关；两项压成一格：有没有哪个群开着哪一项。
         群聊译文语音: groupOutputModes(groups),
-        日程与情绪: anyOn(x => x.scheduleFeatureEnabled),
+        // 开着的人里有没有把生成方式改成手动；并在同一格，这条事件已到属性上限。
+        日程与情绪: characters.some(x => x.scheduleFeatureEnabled && isScheduleManual(x)) ? '有人开·有人手动生成' : anyOn(x => x.scheduleFeatureEnabled),
         HTML卡片: anyOn(x => x.htmlModeEnabled),
         角色级聊天装扮: anyOn(x => x.chatFineTune?.enabled),
         日常聊天协同: anyOn(x => x.chatCollaborationEnabled),
         自定义时区: anyOn(x => x.customTimezoneEnabled),
-        生活记录注入: anyOn(x => x.lifeRecordEnabled),
+        // iOS 安装包接上 Apple 健康的四态并在同一格（`有人开·健康仅显示`），不另占快照的格子。
+        生活记录注入: anyOn(x => x.lifeRecordEnabled) + (IS_IOS_PACKAGE ? `·${appleHealthUsage()}` : ''),
         // 叫「角色小红书」而不是「小红书」：功能启用那条里已经有一个「小红书」，问的是
         // 全局桥接配没配、开没开。同名不同义会在查询侧混成一个 key，两条事件的数字叠在
         // 一起，谁也说不清看到的是哪个。角色级的加「角色」前缀，跟角色提示音一个路子。
@@ -444,6 +454,18 @@ const BACKUP_PROVIDERS = ['webdav', 'github'] as const;
 /** 语音合成服务商白名单。 */
 const TTS_PROVIDERS = ['minimax', 'fishaudio', 'elevenlabs'] as const;
 
+// 非内置型号与服务商合并计数，避免冷启动为每个用户多发一个属性。
+function speechProviderBucket(config: APIConfig): string {
+    if (!config.apiKey && !config.minimaxApiKey && !config.fishAudioApiKey && !config.elevenLabsApiKey) return '没配';
+    if (config.ttsProvider === 'fishaudio' && config.fishAudioApiKey) {
+        const model = resolveFishModel(null, config);
+        if (!FISH_AUDIO_MODEL_IDS.some(id => id === model)) return 'fishaudio-其他型号';
+    }
+    if (config.ttsProvider === 'elevenlabs' && config.elevenLabsApiKey && config.elevenLabsModel
+        && !ELEVENLABS_MODEL_OPTIONS.some(m => m.value === config.elevenLabsModel)) return 'elevenlabs-其他型号';
+    return enumOrCustom(config.ttsProvider, TTS_PROVIDERS, 'minimax');
+}
+
 /** 命中白名单就报那个值，否则报 custom；空值报 fallback。 */
 function enumOrCustom(
     value: string | undefined | null,
@@ -514,6 +536,8 @@ export function collectSARFeatureFlags(api?: Partial<APIConfig>): Record<string,
         // ── SAR / 输入习惯 / 周年赠礼：只上报固定状态 ──
         豆包连续听: onOff((api?.companionSttProvider === 'settings' ? api.sttProvider : api?.companionSttProvider ?? api?.companionStt?.provider ?? api?.sttProvider) === 'doubao'),
         豆包电话听写: onOff(api?.sttProvider === 'doubao'),
+        // 主对话 API 的档位，固定六个取值，不报模型名；「当前功能启用」那一组没有余量，放在这里
+        推理强度: describeReasoningEffort(api?.reasoningEffort),
         发送键生成: onOff(input.sendButtonGenerates),
         回车发送: onOff(input.enterToSend),
         自动回复: onOff(input.autoReply),
@@ -558,14 +582,18 @@ const CLOUD_GEN_SNAPSHOT_NAMES: Record<CloudGenPurpose, string> = { schedule: '�
  * 否则按固定顺序逐项写一个字：`开` 云端生成、完成时不通知，`通` 云端生成且完成时通知，`关` 本机生成，
  * 如 `日程开 梦境关`。每一段都取自字面量，存档里是什么都不会原样进上报。
  */
-export function cloudGenSnapshotValue(global: FeatureSources['amsg2Global']): string {
-    const live = isAmsg2GloballyEnabled(global) && Boolean(global.initializedAt && global.workerUrl?.trim());
-    if (!live) return '关';
-    return CLOUD_GEN_PURPOSES.map((purpose) => {
-        const switches = resolveCloudGenFeatureSwitches(global, purpose);
-        return `${CLOUD_GEN_SNAPSHOT_NAMES[purpose]}${!switches.enabled ? '关' : switches.notify ? '通' : '开'}`;
-    }).join(' ');
+export function cloudGenSnapshotValue(global: FeatureSources['amsg2Global'], names = CLOUD_GEN_SNAPSHOT_NAMES, separator = ' '): string {
+    if (!cloudGenLive(global)) return '关';
+    return names.map(([purpose, name]) => `${name}${cloudGenSwitchLetter(global, purpose)}`).join(separator);
 }
+
+const cloudGenLive = (global: FeatureSources['amsg2Global']): boolean =>
+    isAmsg2GloballyEnabled(global) && Boolean(global.initializedAt && global.workerUrl?.trim());
+
+const cloudGenSwitchLetter = (global: FeatureSources['amsg2Global'], purpose: CloudGenSwitchKey): '开' | '通' | '关' => {
+    const switches = resolveCloudGenFeatureSwitches(global, purpose);
+    return !switches.enabled ? '关' : switches.notify ? '通' : '开';
+};
 
 /**
  * 把「现在开着哪些功能」收敛成一份可上报的枚举表。
@@ -573,6 +601,12 @@ export function cloudGenSnapshotValue(global: FeatureSources['amsg2Global']): st
  * 纯函数 + 直接读 localStorage 两种来源都有：能同步读到的（MCP、点单、QQ 桥、
  * 其它独立配置）在这里自己读，OSContext 只需要传它 state 里那几份。
  */
+/** 停用了几个内置应用（docs/builtin-app-toggle.md），只报档位，没停用的不带后缀。 */
+const disabledAppsSuffix = (): string => {
+    const count = readDisabledApps().size;
+    return count ? `·停用内置${bucketFewCount(count)}` : '';
+};
+
 /**
  * 应用锁的配置漏斗。可锁名单和角色开关两边都有才锁得了东西，卡在哪一边要修的引导不同，所以不压成开 / 关。
  * 「可主动上锁」只算两个开关都开着的角色：主动开关在总开关关着时不起作用。
@@ -703,7 +737,7 @@ export function collectFeatureFlags(src: FeatureSources): Record<string, string>
         应用锁: appLockStage(src.characters),
 
         // ── Spark ──
-        // 「最多留」和「保存多久」压成一格（如「300条 一直留」），省一格属性宽度；没定过默认值报「未设定」。
+        // 「最多保留」和「保存时长」压成一格（如「300条 一直留」），省一格属性宽度；没定过默认值报「未设定」。
         Spark帖子保留: sparkRetentionSnapshotValue(),
     };
 }

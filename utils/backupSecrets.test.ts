@@ -1,17 +1,17 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
 import { DB, openSpaceDB } from './db';
 import { saveUserSpaces, createSpaceStorage, rawSpaceStorage } from './userSpaces';
-import { commitSpaceRows, readSpaceStore } from './userSpaceData';
+import { commitSpaceRows, readSpaceRow, readSpaceStore } from './userSpaceData';
 import { exportUserSpaces, importUserSpaces, privateLocalExcluded } from './userSpaceBackup';
 import { openCollaborationSpace } from '../features/collaboration/store';
 import { USER_LOCATION_STORAGE_KEY } from './userLocationPrivacy';
 import { scanPlaintextSecrets } from './exportGuard';
 import {
-    captureLocalSecrets, localSecretRule, restoreLocalSecrets, STORE_SECRETS,
-    stripLocalValue, stripSingleBackupSettings, stripStoreRow,
+    captureLocalSecrets, localSecretRule, STORE_SECRETS,
+    stripLocalValue, stripStoreRow,
 } from './backupSecrets';
 
 /** 每个密钥都带这个记号：导出的整份文本里出现它就是漏了。 */
@@ -36,6 +36,7 @@ const localSettings = (): Record<string, string> => ({
         id: 'm1', name: '工具', url: 'https://mcp.example', enabled: true, token: secret('mcp'),
         customHeaders: [{ name: 'X-Key', value: secret('header') }], proxyKey: secret('proxy'),
     }]),
+    sullyos_custom_app_proxy_v1: JSON.stringify({ url: 'https://sullyos-proxy.example.workers.dev', key: secret('app-proxy') }),
     os_cloud_backup_config: JSON.stringify({ provider: 'github', username: 'me', password: secret('dav'), githubToken: secret('github') }),
     push_vapid_v1: JSON.stringify({ vapidPublicKey: 'public-part', vapidPrivateKey: secret('vapid') }),
     'aetheros.luckin.mcpToken': secret('luckin'),
@@ -89,6 +90,16 @@ async function zipText(blob: Blob): Promise<{ texts: string[]; manifest: any }> 
     return { texts, manifest: JSON.parse(await zip.file('user-spaces.json')!.async('string')) };
 }
 
+/** 写到这一条时失败。 */
+function failPut(store: string, id: IDBValidKey) {
+    const put = IDBObjectStore.prototype.put;
+    return vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value: any, key?: IDBValidKey) {
+        if (this.name === store && value?.id === id) throw new DOMException('满了', 'QuotaExceededError');
+        return key === undefined ? put.call(this, value) : put.call(this, value, key);
+    });
+}
+
+afterEach(() => { vi.restoreAllMocks(); });
 beforeEach(async () => {
     localStorage.clear();
     saveUserSpaces([{ id: 'default', name: '甲' }, { id: 'u_other', name: '乙' }]);
@@ -231,8 +242,55 @@ describe('单用户格式', () => {
         expect(stripStoreRow('assets', { id: 'wallpaper', data: secret('x') })).toEqual({ id: 'wallpaper', data: secret('x') });
     });
 
-    it('恢复前抄下、写完填回：整表覆盖和设置覆盖后本机的密钥都回来了；本机没有的保持空', async () => {
+    /** 旧单用户备份里这些表对应的字段。 */
+    const singleData = (extra: any[] = []) => ({
+        characters: [...dbRows().characters, ...extra].map(row => stripStoreRow('characters', row)),
+        worlds: dbRows().worlds.map(row => stripStoreRow('worlds', row)),
+        vrSettings: dbRows().vr_settings.map(row => stripStoreRow('vr_settings', row)),
+        assets: dbRows().assets.map(row => stripStoreRow('assets', row)),
+        customApps: dbRows().custom_apps.map(row => stripStoreRow('custom_apps', row)),
+        lifeSimState: stripStoreRow('life_sim', dbRows().life_sim[0]),
+    }) as any;
+    const target = async () => ({ storage: localStorage, db: await openSpaceDB('default'), collab: await openCollaborationSpace('default') });
+
+    it('旧单用户备份：每张表写入时就带着本机的密钥，不等全部写完', async () => {
         await seedDevice();
+        const before = await deviceState();
+        await DB.importFullData(singleData(), { keptSecrets: await captureLocalSecrets(await target()) });
+        expect((await deviceState()).stores).toEqual(before.stores);
+        // 对照：没有抄下的密钥时都是空的
+        await DB.importFullData(singleData());
+        expect(JSON.stringify((await deviceState()).stores)).not.toContain(MARK);
+    });
+
+    it('旧单用户备份：角色分批写到一半失败，还没写到的角色密钥仍在，用同一份备份重试即可恢复', async () => {
+        const many = Array.from({ length: 60 }, (_, index) => ({ ...dbRows().characters[0], id: `m${index}` })), gone = { ...many[0], id: 'gone' };
+        await seedDevice();
+        const db = await openSpaceDB('default');
+        await commitSpaceRows(db, { characters: [...many, gone] });
+        const fail = failPut('characters', 'm55');
+        await expect(DB.importFullData(singleData(many), { keptSecrets: await captureLocalSecrets(await target()) })).rejects.toThrow('满了');
+        fail.mockRestore();
+        expect(await readSpaceRow(db, 'characters', 'm55')).toEqual(many[55]);
+        await DB.importFullData(singleData(many), { keptSecrets: await captureLocalSecrets(await target()) });
+        const rows = await readSpaceStore(db, 'characters');
+        expect(rows.filter(row => row.id.startsWith('m')).every(row => row.dialogueApi.apiKey === secret('char'))).toBe(true);
+        expect(rows.some(row => row.id === 'gone')).toBe(false);
+    });
+
+    it('多用户备份：写到任何一张表时失败，本机的密钥都还在，用同一份备份重试即可恢复', async () => {
+        await seedDevice();
+        const db = await openSpaceDB('default'), second = { ...dbRows().characters[0], id: 'c2' }, gone = { ...second, id: 'gone' };
+        await commitSpaceRows(db, { characters: [second] });
+        const zip = await JSZip.loadAsync(await (await exportUserSpaces('full', 'all', undefined, STRIP)).arrayBuffer());
+        // 两个角色分在两页：第一页写完表已清空，第二页的角色还没写
+        const manifest = JSON.parse(await zip.file('user-spaces.json')!.async('string')), space = manifest.spaces.find((item: any) => item.id === 'default');
+        const [first] = space.stores.characters, rows = JSON.parse(await zip.file(first)!.async('string')), later = first.replace('.0.json', '.1.json');
+        expect(rows.map((row: any) => row.id)).toEqual(['c1', 'c2']);
+        zip.file(first, JSON.stringify([rows[0]])); zip.file(later, JSON.stringify([rows[1]]));
+        space.stores.characters.push(later);
+        zip.file('user-spaces.json', JSON.stringify(manifest));
+
         const before = await deviceState();
         const target = { storage: localStorage, db: await openSpaceDB('default'), collab: await openCollaborationSpace('default') };
         const kept = await captureLocalSecrets(target);
@@ -247,9 +305,9 @@ describe('单用户格式', () => {
             const stripped = stripLocalValue(key, value);
             if (stripped === undefined) localStorage.removeItem(key); else localStorage.setItem(key, stripped);
         }
-        expect(JSON.stringify(await deviceState())).not.toContain(MARK);
-        await restoreLocalSecrets(target, kept);
-        expect(await deviceState()).toEqual(before);
+        await commitSpaceRows(db, { characters: [gone] });
+        await importUserSpaces(zip);
+        expect(await deviceState()).toEqual(before); // 备份里没有的角色照常清掉
     });
 });
 
@@ -289,7 +347,8 @@ describe('登记表', () => {
                 const text = readFileSync(full, 'utf8');
                 for (const pattern of patterns) for (const match of text.matchAll(pattern)) {
                     const key = match[1];
-                    if (/(?:key|token|secret|password|cookie|cred)/i.test(key) && /[_.:-]/.test(key) && !/^https?:/.test(key)) found.add(key);
+                    // keyboard 里的 key 不是密钥的意思
+                    if (/(?:key(?!board)|token|secret|password|cookie|cred)/i.test(key) && /[_.:-]/.test(key) && !/^https?:/.test(key)) found.add(key);
                 }
             }
         };
@@ -304,14 +363,10 @@ describe('登记表', () => {
     });
 });
 
-describe('单用户导出、恢复和自动备份的接线', () => {
+describe('恢复和云备份的接线', () => {
     const source = readFileSync(path.resolve(__dirname, '../context/OSContext.tsx'), 'utf8');
-    it('单用户导出去掉设置和表里的密钥，恢复前抄下、恢复后填回', () => {
-        expect(source).toContain('stripSingleBackupSettings(backupData');
-        expect(source).toContain('stripStoreRow(storeName, item)');
-        expect(source).toContain('stripStoreRow(storeName, row)');
+    it('恢复旧单用户备份前抄下本机密钥', () => {
         expect(source).toMatch(/data\.apiKeysStripped === true[\s\S]{0,400}captureLocalSecrets\(/);
-        expect(source).toContain('restoreLocalSecrets(secretTarget, keptSecrets)');
     });
     it('个人云备份两样都带', () => {
         expect(source).toContain("exportSystem(mode, { userScope: 'all', includeBackendConnection: true, includeApiKeys: true })");

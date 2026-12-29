@@ -64,7 +64,7 @@ it('offers actual saved content by stable ID and preserves root-only selection',
   await search('群聊'); await click('群聊');
   expect(host.textContent).toContain('2 个内容');
   await click('星星组'); expect(onSelect.mock.lastCall?.[0]).toEqual({ appId: AppID.GroupChat, resourceId: 'g2', targetName: '星星组' });
-  await click('只打开群聊列表'); expect(onSelect.mock.lastCall?.[0]).toEqual({ appId: AppID.GroupChat });
+  await click('仅打开群聊列表'); expect(onSelect.mock.lastCall?.[0]).toEqual({ appId: AppID.GroupChat });
 });
 
 const press = async (target: Element, key: string, extra: KeyboardEventInit = {}) => act(async () => {

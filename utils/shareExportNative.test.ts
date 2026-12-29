@@ -15,8 +15,8 @@ beforeEach(() => {
     mocks.share.mockResolvedValue({});
     vi.stubGlobal('navigator', {});
     vi.stubGlobal('FileReader', class {
-        result = ''; onloadend?: () => void;
-        readAsDataURL(blob: Blob) { void blob.arrayBuffer().then(data => { this.result = `data:${blob.type};base64,${Buffer.from(data).toString('base64')}`; this.onloadend?.(); }); }
+        result = ''; onload?: () => void; onloadend?: () => void;
+        readAsDataURL(blob: Blob) { void blob.arrayBuffer().then(data => { this.result = `data:${blob.type};base64,${Buffer.from(data).toString('base64')}`; this.onload?.(); this.onloadend?.(); }); }
     });
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });

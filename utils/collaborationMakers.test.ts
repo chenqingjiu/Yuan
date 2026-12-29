@@ -40,6 +40,7 @@ describe('collaboration installable makers', () => {
     expect(COLLABORATION_MAKER_MAP['whitebox-css'].prompt).toContain('其他 App 卡片仅在用户明确点名时增加样式');
     expect(COLLABORATION_MAKER_MAP['whitebox-css'].prompt).toContain('.sully-psyche-body');
     expect(COLLABORATION_MAKER_MAP['whitebox-css'].prompt).toContain('diary_card');
+    expect(COLLABORATION_MAKER_MAP['whitebox-css'].prompt).toContain('横屏展开面板或弹出键盘时应用会将该内边距清零');
     expect(COLLABORATION_MAKER_MAP['whitebox-css'].prompt).toContain('完整接口清单不等于必须逐项输出');
   });
   it('parses typed installable blocks without exposing the internal protocol', () => {
@@ -113,7 +114,7 @@ title: 夜航日记
         },
       },
     })).toEqual([]);
-    expect(validateInstallableArtifact({ kind: 'worldbook', title: '空书', payload: { category: '空书', entries: {} } })).toContain('世界书里没有条目。');
+    expect(validateInstallableArtifact({ kind: 'worldbook', title: '空书', payload: { category: '空书', entries: {} } })).toContain('世界书缺少条目。');
   });
 
   it('keeps valid entry scenes through validate, preview, install, mount and export; anything else means all scenes', () => {
@@ -248,7 +249,7 @@ describe('launcher-widget maker (桌面组件模板)', () => {
     expect(LAUNCHER_WIDGET_ALLOWED_APPS).not.toContain(AppID.CharCreatorDev);
     expect(LAUNCHER_WIDGET_ALLOWED_APPS).toContain(AppID.Chat);
     expect(prompt).not.toContain(`${AppID.CharCreatorDev}（`);
-    expect(validateInstallableArtifact({ kind: 'launcher-widget', title: '开发', payload: { ...SAMPLE_CUSTOM_WIDGET, open: AppID.CharCreatorDev } })[0]).toContain('不是能打开的 App');
+    expect(validateInstallableArtifact({ kind: 'launcher-widget', title: '开发', payload: { ...SAMPLE_CUSTOM_WIDGET, open: AppID.CharCreatorDev } })[0]).toContain('不是可打开的 App');
     const managerSource = fs.readFileSync(path.resolve(process.cwd(), 'components/launcher/CustomWidgetManager.tsx'), 'utf8');
     expect(managerSource).toContain('allowedApps: LAUNCHER_WIDGET_ALLOWED_APPS');
     const launcherSource = fs.readFileSync(path.resolve(process.cwd(), 'apps/Launcher.tsx'), 'utf8');
@@ -278,8 +279,8 @@ describe('launcher-widget maker (桌面组件模板)', () => {
       payload: { ...SAMPLE_CUSTOM_WIDGET, html: '<img src="https://evil.example/x.png">' },
     });
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain('不能联网');
-    expect(validateInstallableArtifact({ kind: 'launcher-widget', title: '乱开', payload: { ...SAMPLE_CUSTOM_WIDGET, open: 'not_an_app' } })[0]).toContain('不是能打开的 App');
+    expect(errors[0]).toContain('不支持联网');
+    expect(validateInstallableArtifact({ kind: 'launcher-widget', title: '乱开', payload: { ...SAMPLE_CUSTOM_WIDGET, open: 'not_an_app' } })[0]).toContain('不是可打开的 App');
     expect(() => installableToLauncherWidget({ kind: 'launcher-widget', title: '空', payload: {} })).toThrow('id');
   });
 
@@ -308,13 +309,13 @@ describe('launcher-widget-css maker (桌面组件样式)', () => {
   it('the prompt states the no-network and no-nesting limits, and the installer enforces them', () => {
     const cssPrompt = COLLABORATION_MAKER_MAP['launcher-widget-css'].prompt;
     for (const text of ['不能联网', '@import', 'url(#id)', '不支持嵌套规则和 & 选择器', '@container']) expect(cssPrompt).toContain(text);
-    expect(validateInstallableArtifact({ kind: 'launcher-widget-css', title: '外链', payload: { css: '.sully-widget{background:url(https://x/a.png)}' } }).join('\n')).toContain('不能联网');
+    expect(validateInstallableArtifact({ kind: 'launcher-widget-css', title: '外链', payload: { css: '.sully-widget{background:url(https://x/a.png)}' } }).join('\n')).toContain('不支持联网');
     expect(validateInstallableArtifact({ kind: 'launcher-widget-css', title: '嵌套', payload: { css: '.sully-widget{ :has(&){display:none} }' } }).join('\n')).toContain('嵌套');
   });
 
   it('accepts scoped CSS and rejects empty or out-of-scope CSS', () => {
     expect(validateInstallableArtifact({ kind: 'launcher-widget-css', title: '玻璃', payload: { css } })).toEqual([]);
-    expect(validateInstallableArtifact({ kind: 'launcher-widget-css', title: '空', payload: { css: '  ' } })).toEqual(['作品里没有可用的 CSS。']);
+    expect(validateInstallableArtifact({ kind: 'launcher-widget-css', title: '空', payload: { css: '  ' } })).toEqual(['作品中缺少可用的 CSS。']);
     expect(validateInstallableArtifact({ kind: 'launcher-widget-css', title: '越界', payload: { css: '.launcher-cell{opacity:0}' } }).join('\n')).toContain('超出限定范围');
   });
 

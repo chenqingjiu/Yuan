@@ -1,3 +1,6 @@
+import { CustomAppPackage } from '../../utils/customApps/types';
+import { validateCustomAppCode } from '../../utils/customApps/package';
+import { validateManifest } from '../../utils/customApps/manifest';
 import {BUBBLE_SELECTOR_GROUPS,WHITEBOX_SELECTOR_GROUPS,PSYCHE_SELECTOR_GROUPS,WHITEBOX_DESIGN_RULES,WHITEBOX_OPTIONAL_CARD_REFERENCE,WHITEBOX_LAYOUT_REFERENCE,WHITEBOX_SCOPE_REGEX,WHITEBOX_SCOPE_HINT} from '../../utils/chatWhitebox';
 import type {
   BubbleStyle,
@@ -468,3 +471,14 @@ export const buildInstallablePreviewDocument = (artifact: CollaborationInstallab
   }
   return `${common}<main class="phone" style="padding:54px 24px"><div class="label">${escapeHtml(COLLABORATION_MAKER_MAP[artifact.kind].label)}</div><h1>${title}</h1><pre style="white-space:pre-wrap;font:14px/1.7 system-ui;background:white;padding:20px;border-radius:20px">${escapeHtml(JSON.stringify(artifact.payload, null, 2))}</pre></main></body></html>`;
 };
+
+
+export const installableToCustomAppPackage = (artifact: CollaborationInstallableArtifact): CustomAppPackage => {
+  const result = validateManifest(artifact.payload.manifest);
+  if (!result.ok) throw new Error(result.error);
+  const code = typeof artifact.payload.code === 'string' ? artifact.payload.code : '';
+  const codeError = validateCustomAppCode(code);
+  if (codeError) throw new Error(codeError);
+  return { manifest: result.manifest, code, icon: '' };
+};
+

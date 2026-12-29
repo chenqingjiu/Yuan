@@ -1,14 +1,19 @@
 import React, { useMemo } from 'react';
 import privacyPolicy from '../../legal/privacy-policy.md?raw';
 import userAgreement from '../../legal/user-agreement.md?raw';
-import { parseLegalMarkdown, type LegalInline } from '../../utils/legalMarkdown';
+import {parseLegalMarkdown, type LegalInline, LegalList} from '../../utils/legalMarkdown';
 import type { LegalDocId } from '../../utils/legalConsent';
 
 export const LEGAL_DOC_TITLES: Record<LegalDocId, string> = { privacy: '隐私政策', terms: '用户协议' };
 const SOURCES: Record<LegalDocId, string> = { privacy: privacyPolicy, terms: userAgreement };
 
-const renderInline = (parts: LegalInline[]) =>
-    parts.map((part, i) => part.bold ? <strong key={i} className="font-semibold text-slate-900">{part.text}</strong> : <React.Fragment key={i}>{part.text}</React.Fragment>);
+const renderInline = (parts: (LegalInline | LegalList)[]): React.ReactNode =>
+    parts.map((part, i) => {
+        if ('items' in part) return <ul key={i} className="mt-1 list-disc space-y-1 pl-5">{renderItems(part)}</ul>;
+        return part.bold ? <strong key={i} className="font-semibold text-slate-900">{part.text}</strong> : <React.Fragment key={i}>{part.text}</React.Fragment>;
+    });
+
+const renderItems = (list: LegalList) => list.items.map((item, i) => <li key={i}>{renderInline(item)}</li>);
 
 /**
  * 协议阅读页。全屏、自带滚动，固定浅色、不继承外层与聊天装扮，和设置页一个色调。
@@ -37,7 +42,7 @@ const LegalDocumentPage: React.FC<{ doc: LegalDocId; onBack?: () => void }> = ({
                             return <Tag key={i} className={`${size} font-semibold leading-snug text-slate-900`}>{renderInline(block.content)}</Tag>;
                         }
                         if (block.type === 'list') {
-                            return <ul key={i} className="my-3 list-disc space-y-1 pl-5">{block.items.map((item, j) => <li key={j}>{renderInline(item)}</li>)}</ul>;
+                            return <ul key={i} className="my-3 list-disc space-y-1 pl-5">{renderItems(block)}</ul>;
                         }
                         return <p key={i} className="my-3">{renderInline(block.content)}</p>;
                     })}

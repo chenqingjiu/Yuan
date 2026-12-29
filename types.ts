@@ -38,6 +38,9 @@ export enum AppID {
   WishNews = 'wish_news', // 愿闻 — 角色自动读过的 RSS 阅读记录
   WishStudio = 'wish_studio', // 愿造所 — 角色做的小网页作品
   Harboric = 'harboric', // Harboric 广场 — 公开 AI 智能体社区
+  AppManager = 'app_manager', // 应用管理 — 已安装的自定义 App 的授权、停用、卸载，内置应用的开关
+  AppMarket = 'app_market', // 应用市场 — 浏览、搜索和安装过审的自定义 App
+  CustomApp = 'custom_app', // 自定义 App 运行页
 }
 
 export interface SystemLogContext {
@@ -250,6 +253,8 @@ export interface OSTheme {
   launcherCustomWidgets?: LauncherCustomWidget[];
   /** 默认桌面组件的自定义 CSS，选择器限定在 .sully-widget 作用域内，见 utils/launcherWidgetCss.ts。 */
   launcherWidgetCss?: string;
+  /** 系统样式：桌面、底栏、状态栏、锁屏等系统界面的自定义 CSS，见 docs/system-style.md。 */
+  systemCustomCss?: string;
   /** 自定义透明图标是否保留原始轮廓并移除系统圆角底框。默认 false。 */
   preserveCustomIconOutlines?: boolean;
   /** 默认皮肤桌面「正在播放」音乐卡片改用浅色系样式（新安装默认 true）。 */
@@ -417,6 +422,7 @@ export interface VisionApiConfig {
   stream?: boolean;
   temperature?: number;
   maxTokens?: number;
+  reasoningEffort?: import('./utils/reasoningEffort').ReasoningEffort;
   /** 绑定的预设 ID；保留内联字段作为最新快照，兼容正式版与离线恢复。 */
   presetId?: string;
   /** 绑定或刷新快照时的连接指纹；内联字段被外部直接修改后自动脱离预设。 */
@@ -424,7 +430,7 @@ export interface VisionApiConfig {
 }
 
 /** A complete dialogue endpoint, separate from TTS/vision configuration. */
-export type DialogueApiConfig = Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model' | 'stream' | 'temperature' | 'maxTokens' | 'apiType'> & {
+export type DialogueApiConfig = Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model' | 'stream' | 'temperature' | 'maxTokens' | 'reasoningEffort' | 'apiType'> & {
   /** 绑定的预设 ID；存在且指纹匹配时实时解析该预设的最新配置。 */
   presetId?: string;
   /** 绑定或刷新快照时的连接指纹；外部直接改内联值后自动视为单独填写。 */
@@ -438,6 +444,10 @@ export interface APIConfig {
   presetFp?: string;
   /** 私聊单次生成上限；未设置沿用 8000，不改变历史范围。 */
   maxTokens?: number;
+  /** 推理强度；没设就是「自动」。换成各家字段见 utils/reasoningEffort.ts。 */
+  reasoningEffort?: import('./utils/reasoningEffort').ReasoningEffort;
+  /** 决策模型（utils/decisionApi.ts） */
+  decisionApi?: DecisionApiConfig;
   baseUrl: string;
   apiKey: string;
   // 可选识图中转：给不支持 image_url 的主模型补视觉能力。
@@ -551,7 +561,7 @@ export interface ActiveMsg2GlobalConfig {
   /** 中转令牌，在 SullyOS 的 Discord 群里用 /中转令牌 领取。绑着 Discord 账号，只存在本机，不随默认备份导出 */
   relayToken?: string;
   /** 哪些经官方主代理的功能也走中转，缺省都不走。路由表见 utils/proxyRelay.ts */
-  relayFeatures?: Partial<Record<import('./utils/amsgRelay').RelayProxyFeature, boolean>>;
+  relayFeatures?: Partial<Record<import('./utils/relayFeatures').RelayProxyFeature, boolean>>;
   /** 读过哪一版中转数据提醒。没有这一项的人（包括以前只为 2.0 开过中转的）再打开任何一项前要先确认一次 */
   relayConsentVersion?: number;
   /**
@@ -586,7 +596,7 @@ export interface ActiveMsg2GlobalConfig {
    * 云端生成（本机拼、云端代跑）按功能的两个开关。缺省时：「云端生成」都开；
    * 「完成时通知」日程关、梦境开。取值统一走 utils/cloudGen/settings.ts。
    */
-  cloudGen?: Partial<Record<import('./utils/amsgCloudGenJob').CloudGenPurpose, { enabled?: boolean; notify?: boolean }>>;
+  cloudGen?: Partial<Record<import('./utils/cloudGen/types').CloudGenSwitchKey, { enabled?: boolean; notify?: boolean }>>;
   /**
    * 上一次**明确探到**的「那台 Worker 真的跑得动即时对话吗」
    * （见 ActiveMsgClient.probeInstantChatSupportDetailed）。
@@ -1113,7 +1123,7 @@ export interface ChatTheme {
 //  梦不写实、不连贯、允许中度幻觉与矛盾，
 //  以拼贴诗 / 电影字幕 / 碎片记忆的方式呈现，留白与沉默本身就是演出。
 // ============================================================
-export type DreamArchetype =
+export type DreamCatArchetype =
     | 'sweet'      // 甜梦
     | 'nightmare'  // 噩梦
     | 'flower'     // 花之梦
@@ -1127,6 +1137,10 @@ export type DreamArchetype =
     | 'prophetic'  // 预言之梦
     | 'lucid'      // 清醒梦
     | 'deepsleep'; // 隐藏 · 深眠（无梦，沉默即是奖励）
+
+// 两套原型不重名。剧本本身决定系列，旧剧本和收藏键无需迁移。
+export type LostDream = 'loop' | 'reflection' | 'rewind' | 'nested' | 'crosstalk' | 'vanish' | 'eclipse';
+export type DreamArchetype = DreamCatArchetype | LostDream;
 
 // 一个梦境碎片 —— 不同 kind 决定它在屏幕上的排版与呈现方式
 export type DreamFragmentKind =
@@ -1157,6 +1171,8 @@ export interface DreamFragment {
 
 export interface DreamScript {
     archetype: DreamArchetype;
+    /** 失物系列首次生成时的本机装帧。旧残页和喵梦没有此项。 */
+    printing?: import('./apps/dream/dreamLayout').Printing;
     title?: string;         // 梦的标题（可以晦涩、诗意）
     fragments: DreamFragment[];
     afterglow?: string;     // 醒来时残留的感觉（留白，不解释）
@@ -1461,7 +1477,7 @@ export interface VRCardMeta {
         sizeCm: number;
         quality: 1 | 2 | 3;
         weatherLabel: string;
-        weatherSource: 'real' | 'simulated';
+        weatherSource: import('./utils/vrWorld/fishingClimate').FishingWeather['source'];
         decision: 'keep' | 'guestbook' | 'dm' | 'market' | 'release' | 'sell';
         sale?: { amount: number; at: number; replyIndex: number; reply: string; expression: string; sellerWords?: string };
         exactWords?: string;
@@ -1663,6 +1679,8 @@ export interface VRActorNote {
     attitude?: string;
     /** 是否配合（由 attitude 推导：抵触/拒演 = false） */
     cooperative: boolean;
+    /** 没有取得这名演员的意见；note 是界面占位，不写进聊天、不交给导演，也不随演出保存 */
+    failed?: boolean;
 }
 
 /** 最终演出脚本的一拍（台词气泡 / 旁白 / 上场 / 下场）。 */
@@ -1804,12 +1822,10 @@ export interface SongArrangement {
     drumPattern: 'basic' | 'upbeat' | 'halftime' | 'shuffle';
 }
 
-// Provider identifier for AI-generated audio. Each one has its own pricing
-// / length cap / API path; the actual call site decides which to use.
-//   - 'minimax-free' → music-2.6-free, free tier, 60s cap
-//   - 'minimax-paid' → music-2.6, Token-Plan price, 60s cap
-//   - 'ace-step'     → Replicate lucataco/ace-step, $0.015/song, 4-min cap
-export type MusicProvider = 'minimax-free' | 'minimax-paid' | 'ace-step';
+/** 新录制可选的服务。 */
+export type RecordingProvider = 'minimax-paid' | 'ace-step';
+/** 历史歌词本及成品音频仍保留原来的生成来源。 */
+export type MusicProvider = 'minimax-free' | RecordingProvider;
 
 // AI-rendered audio attached to a SongSheet.
 // Audio blob lives in the IndexedDB assets store keyed by `assetKey`,
@@ -1842,6 +1858,8 @@ export interface SongSheet {
     createdAt: number;
     lastActiveAt: number;
     completedAt?: number;
+    /** 搭档的完稿评语，生成后随歌保存，收录弹窗里显示 */
+    completionReview?: string;
     arrangement?: SongArrangement;
     audio?: SongAudio;
     // Custom style prompt — when set, overrides the preset/genre/mood-derived tags.
@@ -1931,6 +1949,11 @@ export interface SavingsGoal {
 }
 
 export interface ShopStaff {
+    recruitRarity?: 'SR' | 'SSR' | 'UR';
+    inHouseCat?: boolean;
+    belongsToPlayer?: boolean;
+    mochiConfig?: BankMochiPetConfig;
+    showMochi?: boolean;
     id: string;
     name: string;
     avatar: string; // Emoji or URL
@@ -2038,6 +2061,7 @@ export interface BankShopState {
     };
     guestbook?: BankGuestbookItem[];
     dollhouse?: DollhouseState;
+    patisserieStudio?: BankPatisserieStudioState;
 }
 
 export interface BankFullState {
@@ -2566,7 +2590,7 @@ export interface CharacterProfile {
    */
   contextRangeMode?: 'adaptive' | 'manual';
   /**
-   * 用户主动点「一键存进记忆宫殿」后，让原文范围继续跟随记忆水位线。
+   * 用户主动点「一键存入记忆宫殿」后，让原文范围继续跟随记忆水位线。
    * 与全自动归档开关独立；未使用该按钮的旧角色保持 undefined，不改变既有行为。
    */
   contextFollowsMemoryPalaceHwm?: boolean;
@@ -2703,7 +2727,7 @@ export interface CharacterProfile {
   /**
    * 是否启用"palace 提取后自动同步归档"：开启后每次 buffer 处理成功都会把新记忆按日期
    * 合成 YAML MemoryFragment 追加到 char.memories，并推 hideBeforeMessageId 自动隐藏
-   * 已处理的聊天。默认 false（opt-in）——首次启用建议让用户做一次 force 追平历史。
+   * 已处理的聊天。默认 false（opt-in）——首次启用建议让用户做一次 force 历史消息同步。
    */
   autoArchiveEnabled?: boolean;
   /**
@@ -2748,6 +2772,13 @@ export interface CharacterProfile {
    * - undefined：向后兼容——若 scheduleStyle 已设（老用户已隐式选风格）视为开启；否则默认关闭。
    */
   scheduleFeatureEnabled?: boolean;
+
+  /**
+   * 今日日程由谁发起生成，没有这个字段按自动。
+   * - 'auto'：进聊天时当天还没有日程就生成；用户当天停止过一次的，当天不再自动生成。
+   * - 'manual'：只有用户点生成才生成。
+   */
+  scheduleGenerationMode?: 'auto' | 'manual';
 
   /**
    * HTML 模块模式（per-character）。
@@ -2816,6 +2847,13 @@ export interface CharacterProfile {
    * 虚拟世界「彼方」的个人状态：是否自主登入、登入间隔、各本小说的独立书签等。
    */
   vrState?: VRWorldCharState;
+    activeSkinSetId?: string;
+    dateSkinSets?: SkinSet[];
+    customDateSprites?: string[];
+    dateBackground?: string;
+    dateEntryBackground?: string;
+    phoneState?: Record<string, unknown>;
+    letterConfig?: Record<string, unknown>;
 }
 
 /**
@@ -3164,6 +3202,14 @@ export interface MedPlan {
     intervalDays?: number;     // 默认 1（每天）
     startDate?: string;        // YYYY-MM-DD（course 必填；也作为 interval 锚点）
     endDate?: string;          // YYYY-MM-DD（course 专用，含当天）
+    /** 到点提醒，没有就是关。时间用上面的 time（docs/life-reminders.md）。 */
+    reminder?: LifeReminderChoice;
+}
+
+/** 提醒由谁来说：'app' 是应用通知，其余是角色编号。text 是应用通知的正文，空着用默认文案。 */
+export interface LifeReminderChoice {
+    sender: 'app' | string;
+    text?: string;
 }
 
 /** 生活记录全局设置（单例 id='main'） */
@@ -3188,6 +3234,8 @@ export interface LifeRecordSettings {
     waterDailyGoalMl?: number;
     /** 快捷杯型列表（ml，默认 [200, 350]） */
     waterCupPresetsMl?: number[];
+    /** 饮水提醒：start 到 end 之间每隔一段响一次，喝够当天目标就不再响。 */
+    waterReminder?: LifeReminderChoice & { enabled: boolean; start: string; end: string; intervalMinutes: number };
     /** 早睡目标入睡时间（HH:MM，如 "23:30"） */
     sleepTargetBedtime?: string;
     /** 生活记录视觉主题 */
@@ -3361,7 +3409,7 @@ export interface GameSession {
     lastPlayedAt: number;
 }
 
-export type MessageType = 'contract_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'video' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'fanwai_card' | 'location_card' | 'game_replay' | 'letter_card' | 'letter_reply_card' | 'rss_share' | 'essay_card' | 'essay_note_card';
+export type MessageType = 'contract_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'video' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'social_profile_card' | 'phone_card' | 'world_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'fanwai_card' | 'location_card' | 'game_replay' | 'letter_card' | 'letter_reply_card' | 'rss_share' | 'essay_card' | 'essay_note_card';
 
 export interface Message {
     id: number;
@@ -3406,6 +3454,8 @@ export interface Emoji {
 export interface FullBackupData {
     /** Text records stored in assets; restore only this allowlisted subset. */
     activityTextAssets?: import('./utils/activityBackup').ActivityTextAsset[];
+    /** 文字备份：assets 表里其余的文字记录（isTextAsset），没有专门字段的都在这里。 */
+    textAssets?: Array<{ id: string; data?: unknown }>;
     helpDeskHistory?: import('./utils/sullyHelpHistory').HelpRecord[];
     /** 纯文字备份单独携带收藏索引，不覆盖整个资源库。 */
     contentFavoritesIndex?: unknown;
@@ -3612,6 +3662,7 @@ export interface FullBackupData {
         size: number;
         createdAt: number;
     }[];
+    imagePatches?: import('./utils/backupImagePatch').ImagePatch[];
 }
 
 // --- CLOUD BACKUP TYPES ---
@@ -3967,3 +4018,1727 @@ export interface HealthSnapshot {
     /** 数据来源：'manual' | 'remote' */
     source?: string;
 }
+
+// ===== 上游同步新增类型（2026-12-29） =====
+
+export type DecisionUse = 'study' | 'smartContext' | 'memoryLinks';
+
+
+export interface DecisionApiConfig {
+  format: 'gemini' | 'openrouter';
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+  /** 用户按用途点过的开关；没点过的用途取默认表。 */
+  uses?: Partial<Record<DecisionUse, boolean>>;
+}
+
+/** A complete dialogue endpoint, separate from TTS/vision configuration. */
+
+
+export interface SkinSet {
+  id: string;
+  name: string;
+  sprites: Record<string, string>; // emotion -> image URL or base64
+}
+
+
+export interface DateStyleConfig {
+  /** 写作风格预设 id，见 datePrompts.DATE_STYLE_PRESETS；缺省 = cinematic（电影感） */
+  style?: string;
+  /** 叙事人称：third-name=「B看着A」 third-you=「B看着你」 first-you=「我看着你」；缺省 = 不注入人称指令 */
+  pov?: 'third-name' | 'third-you' | 'first-you';
+  /** 细节深挖引导：教模型从任意输入里挖素材 + 每轮轮换聚焦线索，对冲"没话找话"式的模型八股；缺省 = 开启 */
+  digDeeper?: boolean;
+  /** 当前角色所有见面共用的补充要求，原样追加进风格块。 */
+  extra?: string;
+  /** 互动基调独立于文风；缺省沿用人物自身。 */
+  tone?: 'character' | 'daily_warm' | 'push_pull' | 'direct_affection';
+  /** 用户为本场指定的情境，不代表已经发生的共同经历。 */
+  sceneSeed?: string;
+}
+
+/** 一键体验只覆盖写法与情境，不覆盖人称、语音、观测或时间偏好。 */
+
+
+export type DateExperienceConfig = Pick<DateStyleConfig, 'style' | 'tone' | 'digDeeper' | 'sceneSeed' | 'extra'>;
+
+
+export interface DateExperiencePreset {
+  id: string;
+  name: string;
+  /** 保留旧补充预设格式；没有 experience 时仅应用 content。 */
+  content: string;
+  experience?: DateExperienceConfig;
+}
+
+
+export interface PhoneCustomApp {
+    id: string;
+    name: string;
+    icon: string;
+    color: string;
+    prompt: string;
+    layout?: 'generic' | 'shop' | 'feed' | 'forum' | 'novel'; // 参考样板 UI 风格，默认 generic
+}
+
+
+export interface PhoneEvidence {
+    id: string;
+    type: 'chat' | 'order' | 'social' | 'delivery' | string;
+    title: string;
+    detail: string;
+    timestamp: number;
+    systemMessageId?: number;
+    value?: string;
+    /** 人际关系系统：本条记录归属的联系人（phoneState.contacts 里的 id） */
+    contactId?: string;
+}
+
+/**
+ * 人际关系系统 · 联系人。
+ * 角色（机主）通讯录里的一个人，可能是神经链接里真实存在的角色（real），
+ * 也可能是纯按人设虚构的路人（npc）。
+ */
+/** 聊天话题盒的一条总结记忆（某一侧第一人称、带主观色彩，由一段原文浓缩而来；可编辑/删除） */
+
+
+export interface ConvTopic {
+    id: string;
+    text: string;
+    createdAt: number;
+    /** 这条记忆浓缩了多少条原文（信息用） */
+    span?: number;
+}
+
+
+export interface PhoneContact {
+    id: string;
+    name: string;
+    /** 身份/关系标签，如「辅导员」「中间人」 */
+    identity?: string;
+    /** identity 是否由用户手动确认；确认后自动扫描不得覆盖（即使用户选择留空） */
+    identityManual?: boolean;
+    /** 机主对此人的备注（用户/机主手写的「已确立事实」，对话里当真遵守，不被自动覆盖） */
+    note?: string;
+    /**
+     * 机主通过相处「逐渐了解到」的关于此人的认识——由对话里 [[了解:…]] 累积而来。
+     * 注意：这是机主的「印象/判断」，来源是对方在聊天里自己说的，**未必属实**（对方可能在编）。
+     * 与 note（事实）分开存、分开注入。
+     */
+    learned?: string;
+    /**
+     * 聊天话题盒：这一侧（第一人称、带主观色彩）对这段对话的**总结记忆**。
+     * 每聊满 100 条触发一次总结、追加一条；用作聊天上下文（原文从上下文里隐藏，但仍存 record.detail 供用户查看）。
+     * 可长按删除/修改。
+     */
+    topicBox?: ConvTopic[];
+    /** 已被总结归档的原文条数（水位线）：record.detail 里这之前的内容不再进上下文，只进话题盒 */
+    archivedThru?: number;
+    avatar?: string;
+    /** 真假甄别结果：real=神经链接里真有这人；npc=纯虚构 */
+    kind: 'real' | 'npc';
+    /** kind==='real' 时绑定的真实角色 id（指向 characters 里的某个角色） */
+    linkedCharId?: string;
+    /** 机主对此人的好感度，-100..100（负=厌恶，可触发自动删友；正=亲近） */
+    affinity: number;
+    /** 关系状态 */
+    status: 'friend' | 'pending' | 'blocked' | 'deleted';
+    lastInteraction?: number;
+    createdAt: number;
+}
+
+/**
+ * 智能体 App · AI 服务种类。机主（被查手机的角色）自己也在玩 AI：
+ * - assistant：工具型 AI 助手（豆包/通义/ChatGPT 那种），问实用 & 尴尬问题。
+ * - claude：树洞型深度对话 AI（Claude 那种），说当面不会说的真心话。
+ * - tavern：酒馆 / SillyTavern 式 AI 角色扮演，自己捏卡跟 AI 对戏。
+ */
+
+
+export type AiServiceKind = 'assistant' | 'claude' | 'tavern';
+
+/** 智能体 App · 一段机主与 AI 的会话（被偷看到的记录） */
+
+
+export interface AiSession {
+    id: string;
+    service: AiServiceKind;
+    /** 服务/对象名：助手名(豆包) / 树洞名(Claude) / 酒馆卡片名 */
+    serviceName: string;
+    /** 会话标题（在聊什么） */
+    title: string;
+    /**
+     * 对话脚本，「我:/对方:」逐行（走 parseTranscript 无损解析）。
+     * assistant/claude：我=机主，对方=AI。
+     * tavern：我=机主(玩家)，对方=AI 扮演的卡片角色。
+     */
+    transcript: string;
+    /** tavern：关联的角色卡 id */
+    cardId?: string;
+    /** 长会话自动总结出的「前情提要」（参考 TRPG：超 100 条触发，把旧剧情压成小说梗概） */
+    summaries?: { id: string; content: string; createdAt: number }[];
+    /** 被折叠归档的旧原文（不删除，UI 可展开回看；总结后从 transcript 移到这里） */
+    archived?: string;
+    updatedAt: number;
+}
+
+/** 智能体 App · 机主在酒馆里建的角色卡 */
+
+
+export interface TavernCard {
+    id: string;
+    name: string;
+    /** 卡类型：character=单个角色卡；world=大型世界卡（跑团/修仙/西幻等） */
+    kind?: 'character' | 'world';
+    /** 角色人设 / 世界设定 */
+    persona: string;
+    /** 剧情背景 / 初始场景（酒馆的 scenario） */
+    scenario?: string;
+    emoji: string;
+    /** 是否照着用户（查手机的人）捏的——最偷窥感的一项 */
+    basedOnUser?: boolean;
+    /** 这张卡照着谁捏的（现实里 TA 在意的某个人的名字）：可能是用户，也可能是 TA 人设/羁绊里更深的某个人 */
+    basedOn?: string;
+    createdAt: number;
+}
+
+// 「人格模拟」演出运行时脚本模型（生成后驱动播放，也用于生活记录重播）
+
+
+export type SimBeatKind = 'lock' | 'thought' | 'notification' | 'app' | 'flashback' | 'end';
+
+
+export interface SimBeat {
+    time?: string;
+    kind: SimBeatKind;
+    monologue?: string;
+    pace?: 1 | 2 | 3;
+    vibe?: 'calm' | 'chaotic' | 'happy' | 'anxious' | 'numb' | 'tender';
+    notif?: { app: string; title: string; body: string; tone?: 'push' | 'sms' | 'system' | 'flashback' };
+    app?: {
+        name: string;
+        view: 'chat' | 'search' | 'photo' | 'music' | 'notes' | 'browser' | 'weather' | 'compose' | 'generic';
+        chat?: { name: string; lines: { me: boolean; text: string }[] };
+        search?: { engine?: string; queries: { q: string; deleted?: boolean }[] };
+        photo?: { caption?: string; date?: string; tint?: string };
+        music?: { song: string; artist: string; state?: string };
+        notes?: { title?: string; items: string[] };
+        browser?: { tabs: string[] };
+        weather?: { city: string; temp: number; desc: string };
+        compose?: { to?: string; drafts: string[]; sent?: string | null };
+        text?: string;
+    };
+    flashback?: { label?: string; caption?: string; date?: string; tint?: string };
+}
+
+
+export interface SimScript {
+    title: string;
+    ending?: string;
+    beats: SimBeat[];
+    summary: string;
+    buff?: { name?: string; label: string; emoji?: string; color?: string; intensity?: 1 | 2 | 3; description?: string };
+}
+
+// 「人格模拟」生成后写入「生活记录」的剧本与播放进度（角色不记得，仅作为用户的体验档案）
+
+
+export interface PhoneSimLog {
+    id: string;
+    mode: 'daily' | 'event';
+    theme: string;        // 体验内容（如「平凡的周二」）
+    title: string;        // 演出标题
+    summary: string;      // 收尾留白文字
+    ending?: string;      // 多结局版本标签
+    beatsCount: number;
+    buff?: { label: string; emoji?: string; color?: string };
+    memoryText?: string;  // 演出可读梗概，作为回忆发给角色时用（让角色真的"知道"发生了什么）
+    timestamp: number;
+    script?: SimScript;   // 完整脚本快照——存在则「生活记录」可原样重播（旧记录没有，仅可发送）
+    playback?: { beatIndex: number; status: 'ready' | 'playing' | 'completed' };
+    completedAt?: number; // 首次播到结尾的时间；重播不再应用情绪效果。无 playback 的旧记录视为已完成。
+}
+
+// ============================================================
+//  梦境演出系统 (Dream Theater) — 偷看一场角色已经忘记的梦。
+//  与「人格模拟」演出不同：梦不写实、不连贯、允许中度幻觉与矛盾，
+//  以拼贴诗 / 电影字幕 / 碎片记忆的方式呈现，留白与沉默本身就是演出。
+// ============================================================
+
+
+export interface NovelProtagonist {
+    id: string;
+    name: string;
+    role: string; // e.g. "Protagonist", "Villain"
+    description: string;
+}
+
+
+export interface NovelSegment {
+    id: string;
+    role?: 'writer' | 'commenter' | 'analyst'; 
+    type: 'discussion' | 'story' | 'analysis'; 
+    authorId: string; 
+    content: string;
+    timestamp: number;
+    focus?: string; 
+    targetSegId?: string;
+    meta?: {
+        tone?: string;
+        suggestion?: string;
+        reaction?: string;
+        technique?: string;
+        mood?: string;
+    };
+}
+
+
+export interface NovelBook {
+    id: string;
+    title: string;
+    subtitle?: string; 
+    summary: string;
+    coverStyle: string; 
+    coverImage?: string; 
+    worldSetting: string;
+    collaboratorIds: string[]; 
+    protagonists: NovelProtagonist[];
+    segments: NovelSegment[];
+    createdAt: number;
+    lastActiveAt: number;
+}
+
+// =====================================================================
+// --- VR WORLD ("彼方") TYPES ---
+// 角色自主登入的虚拟世界。定时器驱动每个角色独立调用一次 LLM，在某个房间
+// 完成一次活动（v1：图书馆看小说），产出一张活动卡注入该角色的 1v1 聊天，
+// 天然被上下文与记忆总结捕捉。
+// =====================================================================
+
+/** 虚拟世界里的房间。 */
+
+
+export type WorldHomeMode = 'light' | 'medium' | 'heavy';
+
+/**
+ * 时间模式（与存在感模式 WorldHomeMode 正交，创建时单独选）：
+ * - real: 真实时间——演绎进各角色的聊天与记忆（world_card），适合「真实系角色」。
+ *         真实使用里中间会穿插大量真人聊天，卡片自然稀疏，不会刷屏。
+ * - sim:  模拟时间——可自定义起始年月日，**不进记忆/聊天**；适合给 OC 们开小剧场图一乐。
+ *         每 20 天（= 80 轮，一天四段：早/中/晚/凌晨）自动结一卷：生成一份小说体总结（含人物关系动态走向
+ *         与评价），归档这 20 天原文，往后只把「该角色单方面视角的总结 + ta 最后一天 +
+ *         本卷沉淀的氛围」分开喂回各角色——避免角色被迫开上帝视角。
+ */
+
+
+export type WorldTimeMode = 'real' | 'sim';
+
+/** 模拟时间的起始日期（sim 模式专用）。 */
+
+
+export interface WorldSimDate {
+    year: number;
+    month: number;
+    day: number;
+}
+
+/** 世界里的 NPC：没有记忆系统，完全服务于世界观，由"世界引擎"一次 LLM 调用全部演绎。 */
+
+
+export interface WorldNPC {
+    id: string;
+    name: string;
+    /** 一句话人设（职业/性格/与谁有关） */
+    persona: string;
+    /** 可视化兜底 emoji（NPC 不走捏人系统） */
+    emoji?: string;
+}
+
+/** 居住安排：一间小屋及其住户。不在任何小屋里的成员视为独居（各自的小屋）。 */
+
+
+export interface WorldHouse {
+    id: string;
+    name: string;
+    residentIds: string[];
+}
+
+/** 成员（或 NPC）之间的**有向**关系条：from 对 to 的看法，与 to 对 from 的可以不对等。 */
+
+
+export interface WorldRelationship {
+    fromId: string;
+    toId: string;
+    /** from 眼中这段关系的名字（我视ta为挚友 / ta是我死对头…），用户可编辑，演绎不强行改 */
+    label?: string;
+    /** 0-100，from 对 to 的好感/亲近度，演绎产出的 delta 会落在这里 */
+    value: number;
+}
+
+/** 世界内消息（私聊/群聊通用）。fromId 可以是成员 charId 或 NPC id。 */
+
+
+export interface WorldChatMessage {
+    id: string;
+    fromId: string;
+    fromName: string;
+    text: string;
+    /** 发出时的轮数与剧情时间（手机 UI 按轮分隔显示） */
+    round: number;
+    storyTime: string;
+    timestamp: number;
+}
+
+/**
+ * 世界内消息线程。这是"手机是真手机"的落点：
+ * A 先演绎时发出的私聊/群聊立刻落线程，B 后演绎时就能在自己的手机上下文里
+ * 看到并回应——消息跨角色、跨轮交替传递，而不是各自的独白。
+ */
+
+
+export interface WorldThread {
+    /** dm 线程 id = 'dm_' + 两个 charId 排序后拼接；群聊 = 'group_main' */
+    id: string;
+    kind: 'dm' | 'group';
+    /** 群聊名（dm 不用） */
+    name?: string;
+    memberIds: string[];
+    messages: WorldChatMessage[];
+}
+
+/** 大段正文的文风。 */
+
+
+export type WorldNarrativeStyle = 'warm' | 'inner' | 'drama' | 'breezy' | 'sitcom' | 'custom';
+
+/**
+ * 伏笔：角色这半天瞒下的事（timeline 里 shared=false 对应的内幕）。
+ * 躺在世界的伏笔栏里，用户可点击"引爆"——下一轮演绎时注入给被瞒者
+ * （你发现了…）与当事人（你瞒的事败露了…），生成冲突。
+ */
+
+
+export interface WorldSeed {
+    id: string;
+    charId: string;
+    charName: string;
+    /** 瞒下的事 */
+    text: string;
+    /** 瞒着谁（成员名；空数组 = 瞒着所有人） */
+    hideFrom: string[];
+    round: number;
+    storyTime: string;
+    /** pending=躺着 / armed=用户已点引爆，下一轮爆发 / resolved=已爆发 */
+    status: 'pending' | 'armed' | 'resolved';
+}
+
+/**
+ * 用户对某角色"内心冲动"的决策/留言（想辞职？想告白？）。
+ * 下一轮演绎时以"内心的声音"注入该角色（light 模式下会联想到 user），注入后消费掉。
+ */
+
+
+export interface WorldDirective {
+    id: string;
+    charId: string;
+    /** 冲动原文（注入时引用） */
+    impulseText: string;
+    /** 用户的意见 */
+    text: string;
+    createdRound: number;
+}
+
+/** 一个"世界"的完整定义（IndexedDB worlds 表）。 */
+
+
+export interface WorldProfile {
+    id: string;
+    name: string;
+    /** 世界观总述（这个世界是什么样的，发生在哪，大家以什么身份生活） */
+    worldview: string;
+    mode: WorldHomeMode;
+    /** 时间模式（创建时选定，默认 real 真实时间；旧世界无此字段时按 real 处理） */
+    timeMode?: WorldTimeMode;
+    /** sim 模式的起始日期（不设时按创建当天） */
+    simStartDate?: WorldSimDate;
+    /** real 模式：这个世界活在哪个时区（IANA id，如 'Asia/Tokyo'）。不设 = 跟随本机。
+     *  一个世界只有一个钟——它同时决定「早/中/晚/凌晨」的段判定、离线 tick 的触发时刻，
+     *  并**覆盖**成员各自的 customTimezone（同一个世界里的人不可能各活一个时区，
+     *  否则世界钟和角色 prompt 里的「当前时间」会互相打架）。sim 模式不使用此字段。 */
+    timezone?: string;
+    /** real 模式：世界已演到的「现实段」（早/中/晚/凌晨跟着真实时钟走）。dayKey=YYYY-MM-DD，
+     *  seg=0早/1中/2晚/3凌晨（凌晨发生在 dayKey **次日**的 0~5 点，排在该剧情日末尾以保证段序单调）。
+     *  只能补当天错过的段，过了今天就补不了；未演过时为空。 */
+    realClock?: { dayKey: string; seg: number };
+    /** sim 模式：已被卷入章节总结的剧情时钟数（round ≤ 此值的原文已归档，不再喂原文） */
+    simSummarizedClock?: number;
+    /** sim 模式：每 20 天结一卷的章节总结（按 index 升序累积；最新一卷参与下一卷的上文喂养） */
+    chapters?: WorldChapter[];
+    /** 大段正文的文风（默认 warm 细腻日常） */
+    narrativeStyle?: WorldNarrativeStyle;
+    /** narrativeStyle='custom' 时的自定义文风提示词 */
+    narrativeStyleCustom?: string;
+    /** 大段正文的叙述人称：first=第一人称(我) / second=第二人称(你) / third=第三人称(名字/ta)。默认 first */
+    narrationPerson?: 'first' | 'second' | 'third';
+    /** 参与的角色（CharacterProfile.id） */
+    memberIds: string[];
+    npcs: WorldNPC[];
+    houses: WorldHouse[];
+    relationships: WorldRelationship[];
+    /** 世界内消息线程（私聊 + 世界群聊），随演绎累积，每线程截留最近若干条 */
+    threads?: WorldThread[];
+    /** 伏笔栏 */
+    seeds?: WorldSeed[];
+    /** 待注入的用户决策（消费后移除） */
+    directives?: WorldDirective[];
+    /** 社交动态的互动：key = `${round}_${charId}_${postIdx}`，值含点赞数 + 评论（NPC/路人）。 */
+    feedReactions?: Record<string, { likes: number; comments: { from: string; text: string }[] }>;
+    /** 每天离线 tick 的时段（凌晨/早/午/晚），空数组 = 仅手动观测推进 */
+    offlineTickSlots?: ('latenight' | 'morning' | 'noon' | 'evening')[];
+    /** 剧情时钟：累计推进的段数（0 = 第1天早上；一天四段：早/中/晚/凌晨） */
+    storyClock: number;
+    /** storyClock/simSummarizedClock 的「每天段数」版本：旧存档（无此字段）= 3 段（早中晚），
+     *  4 = 含凌晨的四段制。加载/演绎时经 migrateWorldDaySegs 自动迁移。 */
+    clockSegs?: number;
+    /** 生成内容是否注入各成员的 1v1 聊天（默认 true） */
+    injectToChat?: boolean;
+    /** 该世界专属 API 覆盖；不设则回落全局 apiConfig */
+    api?: { baseUrl: string; apiKey: string; model: string };
+    createdAt: number;
+    updatedAt: number;
+}
+
+/** 一轮演绎中单个角色的产出（一次独立 LLM 调用，确保没人开上帝视角）。 */
+
+
+export interface WorldCharBeat {
+    charId: string;
+    charName: string;
+    /** 角色根据环境自判定的主要位置 */
+    location: string;
+    /** 大段正文：聚焦一件有意义的事/一次内心拉扯（按世界设定的文风），私人视角，不外传 */
+    narrative: string;
+    /** 心情（一两个词） */
+    mood: string;
+    /** 数值面板（体力/心情值/自定义键） */
+    statusPanel?: Record<string, number | string>;
+    /**
+     * 这半天的具体时间轴。shared=false 的条目是角色想瞒着的——
+     * 不会传递给其他角色，并会被提炼进伏笔栏（secrets）。
+     */
+    timeline?: { time: string; place: string; event: string; shared: boolean }[];
+    /** 备忘录（完全私人：只有本人和屏幕外的用户看得到） */
+    memo?: string[];
+    /** 状态背后的冲动/待决策（想辞职/想告白…），用户可以帮忙拿主意 */
+    impulse?: { text: string; options?: string[] };
+    /** 瞒下的事（→ 伏笔栏）。hideFrom 空数组 = 瞒所有人 */
+    secrets?: { text: string; hideFrom?: string[] }[];
+    /** 手机内容（dms/group 会立刻落进 world.threads，链内后续角色与下一轮都能收到） */
+    phone?: {
+        posts?: string[];
+        dms?: { to: string; lines: string[] }[];
+        /** 发到世界群聊的话 */
+        group?: string[];
+    };
+    /** 共处时当面对在场成员说的话（不是手机）——对话对象的演绎轮里会完整听到并被要求回应 */
+    dialogues?: { with: string; lines: string[] }[];
+    /** 本轮产出的关系变化（按名字回填到 world.relationships）。newLabel：仅在关系重大转折时，
+     *  角色对这段关系的新看法/称呼（覆盖 label，平时不给）。 */
+    relationshipDeltas?: { withName: string; delta: number; reason?: string; newLabel?: string }[];
+}
+
+/** 一轮演绎（"观测"或离线 tick 触发，推进半天剧情时间；IndexedDB world_episodes 表）。 */
+
+
+export interface WorldEpisode {
+    /** Read-time observation ordinal; does not replace round used by historical message references. */
+    observationNumber?: number;
+    /** 本轮关系变化之前的快照，供重演恢复数值和标签。 */
+    relationshipsBefore?: WorldRelationship[];
+    id: string;
+    worldId: string;
+    /** 第几轮（= 演绎完成后的 storyClock） */
+    round: number;
+    /** 剧情时间标签（第N天 白天/夜晚） */
+    storyTime: string;
+    trigger: 'observe' | 'tick';
+    /** NPC 群像（一次调用全部 NPC） */
+    npcScene?: string;
+    /** NPC 留下的、可被下一轮角色接住的事件钩子 */
+    npcHooks?: string[];
+    beats: WorldCharBeat[];
+    /** 本轮没演出来（LLM 调用/解析失败）的成员 charId——UI 提示用户可重 roll */
+    failedCharIds?: string[];
+    /** 机械拼接的本轮梗概，喂给下一轮做连续性 */
+    summary: string;
+    createdAt: number;
+}
+
+/**
+ * sim（模拟时间）模式下每 20 天结的一卷「章节总结」。
+ *
+ * 喂养路径（同样严格防上帝视角）：
+ *   - synopsis / relationshipEval：全知小说体梗概，**只给屏幕外的用户看**（图一乐），绝不喂角色。
+ *   - atmosphere：这一卷沉淀下来的氛围基调，可喂给所有角色（不含隐私）。
+ *   - perspectives[charId]：每个角色「单方面视角」的回顾——只含 ta 知道/经历的，
+ *     往后单独喂回对应角色，作为 ta 对这 20 天的记忆。
+ *   - lastDayBeats：每个角色这一卷最后一天的 beat，连同其单视角总结作为下一卷的上文。
+ */
+
+
+export interface WorldChapter {
+    id: string;
+    worldId: string;
+    /** 第几卷（1 起） */
+    index: number;
+    /** 覆盖的剧情时钟区间（含） */
+    fromClock: number;
+    toClock: number;
+    /** 区间起止的时间文本（sim 模式是日期） */
+    fromLabel: string;
+    toLabel: string;
+    /** 全知小说体梗概（给用户看，含人物关系动态走向与评价） */
+    synopsis: string;
+    /** 关系网这一卷的走向评价 */
+    relationshipEval?: string;
+    /** 这一卷沉淀的氛围基调（影响下一卷，喂给所有角色） */
+    atmosphere?: string;
+    /** 每个角色的单方面视角总结（分开喂回各自） */
+    perspectives: { charId: string; charName: string; text: string }[];
+    /** 每个角色这一卷最后一天的 beat（作为下一卷上文） */
+    lastDayBeats: WorldCharBeat[];
+    createdAt: number;
+}
+
+/** 注入聊天的 world_card 消息的 metadata 结构。 */
+
+
+export interface WorldCardMeta {
+    worldCard: true;
+    worldId: string;
+    worldName: string;
+    mode: WorldHomeMode;
+    round: number;
+    storyTime: string;
+    location?: string;
+    mood?: string;
+    narrative?: string;
+    statusPanel?: Record<string, number | string>;
+    timeline?: { time: string; place: string; event: string; shared: boolean }[];
+    memo?: string[];
+    impulse?: { text: string; options?: string[] };
+    phonePosts?: string[];
+    /** 发到世界群聊的话 */
+    phoneGroup?: string[];
+}
+
+/** 邮局：一封信收到的回复（留档用）。 */
+
+
+export interface DialogueItem {
+    text: string;
+    /** 立绘情绪 key（[happy]/[sad]/…）—— 只驱动立绘表情，不再直接当语音情绪。 */
+    emotion?: string;
+    /** 语音情绪，来自独立标记 [v:xxx]，跟立绘分开。仅取合法 MiniMax emotion，否则 undefined。 */
+    voiceEmotion?: string;
+}
+
+/**
+ * 「观测协议 OBSERVE」结构化观测数据：开启后由 LLM 在正文最前面输出一段
+ * ⟦OBSERVE⟧ 块，前端解析成这四个维度，渲染成可独立查看的全息 HUD。
+ * 所有字段可缺省——模型偶尔漏写某项时不应让面板崩掉。
+ */
+
+
+export interface DateObservation {
+    /** 时间：结合场景的当前时刻（不一定等于系统时间） */
+    time?: string;
+    /** 地点：角色此刻所在的具体地点 */
+    place?: string;
+    /** 状态：角色的身心状态 */
+    state?: string;
+    /** 细节：正在发生的动作 / 微小细节 */
+    detail?: string;
+    /** 用户追加的自定义维度的值，按 DateObserveCustomField.id 存 */
+    extra?: Record<string, string>;
+}
+
+/**
+ * 观测协议追加的自定义维度（在 时间/地点/状态/细节 之外另开一格）。
+ * label 同时是「线格式字段名」和「HUD 标签」——解析时按 label 匹配回该维度。
+ */
+
+
+export interface DateObserveCustomField {
+    id: string;        // 稳定 id，作为 DateObservation.extra 的 key
+    label: string;     // 字段名 / HUD 标签（如「天气」「穿着」）
+    hint?: string;     // 生成提示：这一格写什么
+    enabled?: boolean; // 默认 true
+}
+
+/** 观测协议 OBSERVE 的 HUD 视觉样式 id */
+
+
+export type DateObserveStyleId = 'hologram' | 'ink' | 'neon' | 'crystal' | 'terminal';
+
+/**
+ * 观测协议单个维度的自定义：显示标签 + 生成提示 + 是否启用。任一项留空即回落默认。
+ * 注意：自定义 label 只影响 HUD 展示——注入提示词时字段名始终用固定中文 key
+ * （时间/地点/状态/细节），保证解析稳定，用户改名不会让 extractObservation 失配。
+ */
+
+
+export interface DateObserveFieldConfig {
+    /** HUD 上显示的标签（仅展示用，不参与解析） */
+    label?: string;
+    /** 注入提示词：这个维度具体要生成什么内容 */
+    hint?: string;
+    /** 是否启用该维度（默认 true）。关掉则不注入提示、HUD 也不渲染该行。 */
+    enabled?: boolean;
+}
+
+/** 观测协议 OBSERVE 的 per-character 配置 */
+
+
+export interface DateObserveConfig {
+    enabled?: boolean;
+    /** HUD 视觉样式，默认 hologram */
+    style?: DateObserveStyleId;
+    /** 四个维度的标签 / 提示自定义；不填回落默认值 */
+    fields?: Partial<Record<keyof DateObservation, DateObserveFieldConfig>>;
+    /** 用户追加的自定义维度（在四个默认维度之外） */
+    custom?: DateObserveCustomField[];
+}
+
+
+export interface DateState {
+    dialogueQueue: DialogueItem[];
+    dialogueBatch: DialogueItem[];
+    currentText: string;
+    /** @deprecated 旧版恢复快照会复制背景图，可能是超大 base64；新版恢复优先读角色上的 dateBackground。 */
+    bgImage?: string;
+    /** @deprecated 旧版恢复快照会复制立绘图，可能是超大 base64；新版恢复优先读 currentSpriteKey。 */
+    currentSprite?: string;
+    /** 当前立绘对应的情绪 key，只存引用信息，避免把 base64 立绘重复塞进 savedDateState。 */
+    currentSpriteKey?: string;
+    /** 恢复时优先按当时的皮肤集找 currentSpriteKey，皮肤不存在再回退当前皮肤/默认立绘。 */
+    activeSkinSetId?: string;
+    isNovelMode: boolean;
+    timestamp: number;
+    peekStatus: string;
+    /** 当前批次解析出的观测数据（开了 OBSERVE 才有），用于恢复会话时回填 HUD */
+    observation?: DateObservation;
+    /** 挂起那一刻最后一条 AI 回复的正文：恢复后据此判断离开期间有没有新回复要接着播。 */
+    lastAssistantContent?: string;
+    /** 还停在开场白上（用户没开过口）：恢复后照旧不给开场白配音。 */
+    showingOpening?: boolean;
+    /** 没发出去的输入框草稿。 */
+    draftInput?: string;
+}
+
+/** 见面对话中途走开时挂起的见面，存在内存里；等云端回复的那场在页面重开后能还原（见 docs/date-leave-reminder.md）。 */
+
+
+export interface SuspendedDate {
+    charId: string;
+    charName: string;
+    encounterId: string;
+    peekStatus: string;
+    cameFromChat: boolean;
+    state: DateState | null;
+    suspendedAt: number;
+    /** 切走时还没回来的那次回复；恢复后据此显示「正在输入」，落定后刷新记录。 */
+    pendingTurn?: Promise<unknown>;
+    /** 与 pendingTurn 同寿命，接回后仍能停止原来的请求。 */
+    stopPendingTurn?: (reason: '停止' | '退出') => boolean;
+    experience?: DateExperienceConfig;
+    openingMode?: 'approach' | 'invite';
+    /** 页面重开后从这条云端任务的登记记录还原：state 里没有台词，回到见面时从库里读，并按它接着等回复。 */
+    restoredJobId?: string;
+}
+
+// ─── 见面 · 剧情剧场 ────────────────────────────────────────────────
+
+/** 独立剧场达到水位后，旧正文的归档去向。切换策略只影响之后的新归档。 */
+
+
+export type StoryTheaterArchiveStrategy = 'summary' | 'vector';
+
+
+export type StoryMemoryTopic = 'plot' | 'relations' | 'scene' | 'threads' | 'items' | 'knowledge' | 'status' | 'mood';
+
+
+export interface StoryWorldFact {
+    topic: Exclude<StoryMemoryTopic, 'plot'>;
+    key: string;
+    /** Only a manual edit can lock an entry against later model updates. */
+    fixed?: true;
+    /** Manual removal is a tombstone on this floor, so earlier branches still see the fact. */
+    value: string | null;
+}
+
+
+export interface StoryMemorySettings {
+    record: StoryMemoryTopic[];
+    recall: StoryMemoryTopic[];
+    depth: 'brief' | 'balanced' | 'rich' | 'allSummaries';
+    world?: boolean;
+    directory?: boolean;
+}
+
+
+export interface StoryArchiveReviewItem {
+    id: string;
+    content: string;
+    /** Narrative time, e.g. "登基前三日". Never parsed as a device timestamp. */
+    storyDate: string;
+}
+
+
+export interface StoryArchiveReviewDraft {
+    id: string;
+    revision: number;
+    strategy: StoryTheaterArchiveStrategy;
+    items: StoryArchiveReviewItem[];
+    fromMessageId: number;
+    toMessageId: number;
+    messageCount: number;
+    sourceDigest: string;
+}
+
+
+export interface StoryMemoryReceipt {
+    creationNote?: true;
+    /** 新转入的真实往事写 true。勾选虚构及无标记的旧转化沿用剧情经历。 */
+    asRealPast?: true;
+    date: string;
+    convertedAt: number;
+    destination: 'palace' | 'neural';
+    memoryIds: string[];
+    skipped: number;
+}
+
+
+export interface StoryArchiveReceipts {
+    /** 旧版本也用这个位置保存过带 creationNote 标记的纪念。 */
+    memoryConversions?: Record<string, StoryMemoryReceipt>;
+    creationNotes?: Record<string, StoryMemoryReceipt>;
+}
+
+
+export interface StoryTheaterArchive extends StoryArchiveReceipts {
+    /** 本次提取的原始节点。供分叉时区分共有前情和分叉后的独立向量。 */
+    memoryNodeIds?: string[];
+    id: string;
+    strategy: StoryTheaterArchiveStrategy;
+    fromMessageId: number;
+    toMessageId: number;
+    messageCount: number;
+    /** summary 策略的事件盒正文；vector 策略留空，由独立 charId 分区召回。 */
+    summary?: string;
+    /** Text-box events in narrative order. Vector events resolve from memoryNodeIds so edits/deletions stay effective. */
+    reviewItems?: (StoryArchiveReviewItem & StoryArchiveReceipts)[];
+    reviewedVector?: boolean;
+    createdAt: number;
+}
+
+/** 剧场里用户所扮演的身份；已有角色按 characterId 动态读取，自定义身份来自面具箱。 */
+
+
+export type StoryTheaterMaskSelection =
+    | { type: 'user' }
+    | { type: 'character'; id: string }
+    | { type: 'custom'; id: string };
+
+/** 独立于用户档案与神经链接的可复用原创人物身份。 */
+
+
+export interface StoryTheaterMask {
+    id: string;
+    name: string;
+    avatar?: string;
+    description: string;
+    coreInstruction?: string;
+    worldview?: string;
+    createdAt: number;
+    updatedAt: number;
+}
+
+/**
+ * 一条可反复进入的剧情。演员与世界书只保存 id/沙盒选择，不反写外部挂载配置。
+ * 消息正文复用 messages 表，charId 使用 `story-theater:${id}` 独立线程；仅显式开启时镜像到角色记忆流。
+ */
+
+
+export interface StoryTheaterEntry {
+    /** 分叉时留一份独立的原文和已归档前情。旧剧情与家族主线没有此字段。 */
+    branch?: {
+        rootId: string;
+        parentId: string;
+        name: string;
+        forkFloor: number;
+        storyDate?: string;
+        /** 先前在第 0 层分叉的剧情时间。再从继承前情的开头分叉时使用。 */
+        openingDate?: string;
+    };
+    id: string;
+    title: string;
+    premise: string;
+    /** 谁写下本剧情第一段：用户当前身份或模型故事正文。 */
+    openingMode?: 'user' | 'assistant';
+    /** 本剧情中用户执笔的身份；缺省时使用真实用户档案。 */
+    mask?: StoryTheaterMaskSelection;
+    characterIds: string[];
+    /** true=像【陪伴】一样，把第三人称正文分别写入每个角色的正常记忆流。 */
+    writesToCharacterMemory: boolean;
+    /** 每位演员各自的剧情时间锚点（datetime-local 字符串），允许跨时区/跨世界线。 */
+    characterMemoryDates: Record<string, string>;
+    /** 虚构剧场可单向读取角色的日常记忆，不授权写回。真实时间陪伴始终开启。 */
+    carryCharacterMemory: boolean;
+    /** 携带记忆时，每位演员附带的最近原文条数，默认 100。 */
+    characterContextLimits: Record<string, number>;
+    /** 独立剧场累计多少条未归档正文后触发归档。 */
+    archiveAfter: number;
+    /** 归档时至少留在会话里的最近楼层数；旧数据默认 5。 */
+    archiveKeepRecent?: number;
+    archiveMode?: 'auto' | 'manual';
+    archiveReviewEnabled?: boolean;
+    /** 虚构剧场本分支的整理重点和续写范围。缺省兼容无标记的旧摘要。 */
+    storyMemory?: StoryMemorySettings;
+    /** Before the first floor only. Later changes live on the originating floor. */
+    initialWorld?: StoryWorldFact[];
+    pendingArchiveReview?: StoryArchiveReviewDraft;
+    archiveStrategy: StoryTheaterArchiveStrategy;
+    archives: StoryTheaterArchive[];
+    /** 从演员挂载世界书去重得到；只影响本剧情，不改外部挂载。 */
+    selectedWorldbookIds: string[];
+    presetId?: string;
+    /** 会话内快速预设只覆盖本剧场，不修改预设库。 */
+    presetOverride?: StoryTheaterPresetDocument;
+    /** 仅供拒绝 assistant prefill、要求最后一条消息必须为 user 的接口使用；默认关闭以保留原生预设效果。 */
+    forceUserLastMessage?: boolean;
+    /** 兼容不接受酒馆高级采样参数的接口；默认关闭，完整发送预设中的 top_p 与两项 penalty。 */
+    omitSamplingParams?: boolean;
+    createdAt: number;
+    updatedAt: number;
+}
+
+
+export interface StoryTheaterPresetPrompt {
+    id: string;
+    name: string;
+    enabled: boolean;
+    role: 'system' | 'user' | 'assistant';
+    content: string;
+    /** 自定义大区边界，仅用于编辑器组织，不发送给模型。 */
+    section?: { id: string; name: string; edge: 'start' | 'end' };
+    /** marker 由发送器替换为角色/世界书/用户/场景/历史，不把占位条目当普通正文。 */
+    marker?: 'characters' | 'world_before' | 'user' | 'world_after' | 'scenario' | 'examples' | 'history';
+}
+
+
+export interface StoryTheaterPresetDocument {
+    schema: 'sullyos.story-preset';
+    version: 1;
+    name: string;
+    description?: string;
+    generation: {
+        temperature: number;
+        topP: number;
+        frequencyPenalty: number;
+        presencePenalty: number;
+        maxTokens: number;
+    };
+    prompts: StoryTheaterPresetPrompt[];
+    assistantPrefill?: string;
+}
+
+/** 糯米机专属剧情预设。导入器只接受 sullyos.story-preset，不兼容其它应用格式。 */
+
+
+export interface StoryTheaterPreset {
+    id: string;
+    name: string;
+    sourceFileName?: string;
+    format: 'sullyos-story-preset';
+    document: StoryTheaterPresetDocument;
+    builtIn?: boolean;
+    createdAt: number;
+    updatedAt: number;
+}
+
+
+export interface BankMochiPetConfig {
+    bodyColor: string;
+    pattern: 'solid' | 'calico' | 'shiba' | 'penguin' | 'panda' | 'sheep_wool' | 'hedgehog_puff';
+    ears: 'cat' | 'bunny' | 'bear' | 'sheep_horns' | 'chick_tuft' | 'unicorn_horn' | 'dragon_antlers' | 'lop_ears';
+    face: 'bean' | 'whiskers' | 'beak' | 'panda_eyes' | 'pixel_shades' | 'violet_cat';
+    fantasyBack: 'none' | 'shiba_tail' | 'angel_wings' | 'devil_wings' | 'star_wand_tail';
+    staffProp: 'none' | 'chef_hat' | 'maid_headband' | 'bowtie' | 'halo' | 'head_berry';
+}
+
+
+export interface DrinkCraftConfig {
+    palette?: {
+        bottom: string;
+        middle: string;
+        top: string;
+    };
+    bottomRatio?: number;
+    topRatio?: number;
+    ice?: 'none' | 'less' | 'regular' | 'extra';
+    fizz?: number;
+    sweetness?: 'zero' | 'light' | 'regular' | 'extra';
+    technique?: 'layered' | 'swirled' | 'shaken';
+    strokes?: Array<[number, number, number, number]>;
+    latteArt?: 'none' | 'heart' | 'cat' | 'swan' | 'mochi';
+}
+
+
+export interface BankPatisserieCreation {
+    id: string;
+    category: 'cake' | 'drink' | 'coffee';
+    name: string;
+    layers: Record<string, string | null>;
+    cakeColors?: Partial<Record<string, string>>; // Part IDs for new recipes, channel names for older ones.
+    drinkCraft?: DrinkCraftConfig;
+    stirred?: boolean;
+    stirAmount?: number;
+    price: number;
+    createdAt: number;
+}
+
+
+export interface BankPatisserieOrder {
+    id: string;
+    seatLabel: string;
+    guestName: string;
+    isCharacter?: boolean;
+    category: 'cake' | 'drink' | 'coffee';
+    hintLabel: string;
+    requestLine: string;
+    rewardAp: number;
+    fulfilled: boolean;
+    servedName?: string;
+    charId?: string;
+    preference?: string;
+    critic?: boolean;
+    grade?: 'perfect' | 'good' | 'cozy';
+    quote?: string;
+}
+
+
+export type BankPosterThemeId = 'felt' | 'craft' | 'cloud' | 'zakka' | 'band';
+
+
+export interface CafeZine {
+    id: string;
+    dateStr: string;
+    weather: string;
+    headline: string;
+    body: string;
+    starred?: boolean;
+    shift?: CafeShiftStory;
+}
+
+
+export interface CafeShiftChoice {
+    label: string;
+    body: string;
+    outcomeTag: string;
+    relationDelta?: number;
+    actMove?: string;
+    actEnd?: string;
+    afterword?: string;
+}
+
+
+export interface CafeShiftStory {
+    mood: 'quiet' | 'scrappy' | 'steady' | 'festive';
+    genre?: string;
+    title: string;
+    prologue?: string;
+    setup?: string;
+    banter?: { speaker: string; line: string }[];
+    choices?: CafeShiftChoice[];
+    chosenIndex?: number;
+    bonusClaimed?: boolean;
+    actorIds?: string[];
+    body: string;
+    cast: { name: string; ownerCharId?: string }[];
+    deliveredCharIds?: string[];
+    closing: { income: number; expense: number; balance: number; recorded: boolean; reference: number; surplus: number };
+}
+
+
+export interface BankPatisserieStudioState {
+    posterTheme?: BankPosterThemeId;
+    unlockedThemes?: BankPosterThemeId[];
+    unlockedPartPacks?: string[];
+    discoveredStamps?: string[];
+    serviceCount?: number;
+    menuCount?: number;
+    orderDate?: string;
+    openingDate?: string;
+    openingBudget?: number;
+    rewardDate?: string;
+    recruitment?: { date: string; candidateId: string; signed: boolean };
+    receiptCount?: number;
+    dutyStaffId?: string;
+    companionStaffId?: string;
+    staffSlots?: number;
+    legacyOrders?: BankPatisserieOrder[];
+    charFavorites?: Record<string, { count: number; lastDishName: string; lastQuote: string; updatedAt: number; chefSpecial?: string }>;
+    petRelations?: Record<string, number>;
+    dailyZines?: CafeZine[];
+    completedGoalBadges?: Array<{ goalId: string; name: string; targetAmount: number; completedAt: number }>;
+    layoutMode?: 'editorial' | 'collage';
+    companionPet?: BankMochiPetConfig;
+    companionName?: string;
+    savedCreations: BankPatisserieCreation[];
+    orders?: BankPatisserieOrder[];
+}
+
+
+export type HandbookPageType =
+    | 'user_diary'       // LLM 代笔 user 第一人称当日日记
+    | 'character_life'   // 生活系角色今日的生活流(陪伴页)
+    | 'user_note'        // user 自己手写/补充的一页
+    | 'free';            // 自由格式,未来扩展用
+
+
+export interface HandbookPage {
+    id: string;
+    type: HandbookPageType;
+    charId?: string;          // type=character_life 时绑定的角色
+    title?: string;
+    content: string;          // 主体文本(也是编辑/兜底渲染用)
+    /**
+     * 碎片化展示:LLM 生成时若返回 JSON 数组(社媒碎碎念体),解析出来存这里。
+     * 前端有 fragments 走碎片卡片渲染,无则走 content 段落渲染。
+     * user 编辑后会清空 fragments,回退到 content 段落形态。
+     */
+    fragments?: HandbookFragment[];
+    paperStyle?: string;      // 'plain' | 'grid' | 'lined' | 'dot' | 'pink' | 'dark'
+    tags?: string[];          // 预留:section/标签(生理期/饮食/项目…),v1 不渲染
+    generatedBy?: 'llm' | 'user';
+    generatedAt?: number;
+    excluded?: boolean;       // user 把这页标记为不入册
+    isPinned?: boolean;
+}
+
+
+export interface HandbookFragment {
+    id: string;
+    text: string;             // 30~80 字社媒碎碎念体
+    time?: string;            // 可选时段标签,如 "上午 10 点" / "下午" / "10:23"
+    // ─── v2 槽位元数据 (新版式才有) ─────────────────────
+    /** 来自 LayoutTemplate 的槽 id */
+    slotId?: string;
+    /** 槽语义角色 — 渲染时按这个分发 */
+    slotRole?: SlotRole;
+    /** 谁写的 — 'user' 或某 charId */
+    authorKind?: 'user' | 'char';
+    /** 若是反应型槽 (sticky-reaction), 引用的目标 slotId */
+    refersTo?: string;
+    /** 结构化数据 (todo / gratitude / mood-card 等需要) */
+    payload?: SlotPayload;
+}
+
+/**
+ * 结构化 slot 数据。普通文本槽不用,
+ * 仅 todo/gratitude/mood-card/timeline-plan 这种"列表/打分"才填。
+ */
+
+
+export type SlotPayload =
+    | { kind: 'todo'; items: { text: string; done?: boolean }[] }
+    | { kind: 'gratitude'; items: string[] }
+    | { kind: 'timeline'; items: { time: string; text: string; emoji?: string }[] }
+    | { kind: 'mood'; rating: number; tag?: string }       // rating 1~5
+    | { kind: 'photo'; src?: string; caption: string };   // src 由 user 贴, 也可暂缺
+
+// ─── 单页拼贴排版 ──────────────────────────────────────
+//
+// v2 设计 (2026-05): "版式优先"。先 roll 一份 layout template (pre-baked JSON),
+// 它已包含每个槽的 {位置, 视觉角色, 字数预算, 可写者} —— LLM 只填空,不排版。
+// 角色按顺序看到 "已填的槽 + 剩余槽 + 自己人格", 选一个槽写,或 pass。
+//
+// 旧的 'main'|'side'|'corner'|'margin' 仍然保留 (老数据回放兼容),
+// 新版式用更语义化的 SlotRole, 渲染时按 role 分发到专门组件。
+//
+// 坐标都用百分比,固定比例的纸面 → 任意尺寸下都不破。
+
+/** v1 旧角色 — 仅为兼容历史 entry 数据保留, 新版式不要再产出 */
+
+
+export type LayoutRole =
+    | 'main'        // 主区,大块,正放或微旋转
+    | 'side'        // 侧栏,中等尺寸
+    | 'corner'      // 角落,小卡片,大旋转
+    | 'margin';     // 页边,极小尺寸,可以纵向
+
+/**
+ * v2 槽角色 —— 一个 role = 一种 "内容类型 + 视觉皮肤 + 写作约束"。
+ * Renderer 按 role 分发, prompt 按 role 出 hint。
+ *
+ * - hero-diary       主日记本体, 当天主叙事 (80~180 字)
+ * - timeline-plan    时间表 / 今日计划 (6~10 行)
+ * - todo             待办清单 (3~6 项)
+ * - gratitude        今日感恩 / 三件好事 (3 项)
+ * - mood-card        心情卡 + 评分 (20~50 字 + 1~5 ★)
+ * - photo-caption    照片 + 短描述 (8~25 字, 图由 user 贴)
+ * - sticky-reaction  反应便签 (15~50 字, char-only, 必须引用已填槽)
+ * - corner-note      边角独白小字 (6~20 字)
+ */
+
+
+export type SlotRole =
+    | 'hero-diary'
+    | 'timeline-plan'
+    | 'todo'
+    | 'gratitude'
+    | 'mood-card'
+    | 'photo-caption'
+    | 'sticky-reaction'
+    | 'corner-note';
+
+/** 谁能填这个槽 */
+
+
+export type SlotAuthorKind = 'user' | 'char';
+
+/**
+ * 槽定义 —— template 里的一个空位, 渲染时也是 placement 的扩展。
+ * 比 v1 的 LayoutPlacement 多: charBudget / eligibleAuthors / slotRole / hint
+ */
+
+
+export interface SlotDef {
+    /** 槽 id, 在一份 template 内唯一 */
+    id: string;
+    /** 视觉 + 内容类型 */
+    slotRole: SlotRole;
+    /** 字数预算 [min, max] —— 给 LLM, 也给渲染器估高度 */
+    charBudget: [number, number];
+    /** 谁能填: ['user'] / ['char'] / ['user', 'char'] */
+    eligibleAuthors: SlotAuthorKind[];
+    /** 给 LLM 的一句话目的 (作为 prompt hint) */
+    hint: string;
+    /** 位置 — 整页百分比 */
+    xPct: number;
+    yPct: number;
+    widthPct: number;
+    /** 高度上限 (% of page) — 渲染器超出截断, 估高用 */
+    maxHeightPct: number;
+    rotate?: number;             // 默认 0
+    zIndex?: number;             // 默认 10
+    /** 是否本页 hero — 每页 ≤ 1, 字号最大, 视觉权重最高 */
+    isHero?: boolean;
+    /** 视觉皮肤变体 (例: sticky-reaction 的便签底色) */
+    skinVariant?: string;
+}
+
+/** 一份预置版式 = 一组 SlotDef + 一些视觉装饰 */
+
+
+export interface LayoutTemplate {
+    id: string;                  // 'plan-day' / 'reflective-day' / 'photo-day' / ...
+    name: string;                // 中文显示名
+    /** 每页 SlotDef 列表; index 0 = page 1, 1 = page 2 ... */
+    pages: SlotDef[][];
+    /** 推荐使用条件提示 (orchestrator 选模板用) */
+    suitFor?: string;
+    /** 默认纸张底纹: 'plain' | 'grid' | 'lined' | 'dot' */
+    paperStyle?: string;
+}
+
+/** v2 placement —— LayoutPlacement 的扩展, 携带 slot 元数据。
+ *  老数据没有 slotRole 时, 渲染器走 v1 的 JournalFragmentCard。 */
+
+
+export interface LayoutPlacement {
+    pageId: string;             // 对应 HandbookPage.id
+    fragmentId?: string;        // 对应 HandbookFragment.id;手写整页留空
+    xPct: number;               // 0~100,左上角 x
+    yPct: number;               // 0~100,左上角 y
+    widthPct: number;           // 10~95,卡片宽度占页面百分比
+    rotate: number;             // -10 ~ 10,角落可到 ±15
+    zIndex: number;             // 越大越压上面
+    role: LayoutRole;           // v1 角色 (兼容)
+    /** 该页 hero — 字号最大、视觉最显眼。每页最多 1 个。 */
+    isHero?: boolean;
+    // ─── v2 字段 (新版式才有, 老数据为 undefined) ───
+    /** 来自 template 的槽 id */
+    slotId?: string;
+    /** v2 语义角色 (有则按 SlotRole 分发渲染) */
+    slotRole?: SlotRole;
+    /** 高度上限 % */
+    maxHeightPct?: number;
+    /** 视觉变体 (跟随 SlotDef.skinVariant) */
+    skinVariant?: string;
+}
+
+
+export interface HandbookLayout {
+    pageNumber: number;         // 一张纸,1-based;超量时可有 page 2
+    placements: LayoutPlacement[];
+    generatedAt: number;
+    /** v2 版式来源 template id (用于重生成时复用相同 template) */
+    templateId?: string;
+}
+
+// ─── HANDBOOK TRACKER（自定义健康/生活打卡引擎）───
+//
+// 设计:
+// - Tracker = 用户自定义的"打卡项"(生理期 / 饮食 / 喝水 / 心情 / 体重 / 服药 / 自定义……)
+// - 每个 Tracker 有 schema(字段定义),系统提供模板,user 可改可建
+// - TrackerEntry = 某 tracker 在某天的一条打卡记录,values 按 schema 存
+// - 跟 HandbookPage 解耦:tracker 是结构化数据,page 是自由文本/碎片
+//
+
+
+export type TrackerFieldKind =
+    | 'rating'       // 1~5 等级(滑块 / emoji 选择)
+    | 'number'       // 数字(体重 / ml)
+    | 'options'      // 多选 / 单选(经期流量:无/少/中/多)
+    | 'photo'        // 一张图(饮食拍照)
+    | 'text'         // 一句话备注
+    | 'boolean';     // 是/否(今天有没有头痛)
+
+
+export interface TrackerField {
+    key: string;                     // values 字典里的 key
+    label: string;                   // 显示名("评分" / "备注" / "流量")
+    kind: TrackerFieldKind;
+    required?: boolean;
+    /** rating: 1~max 整数;number: 自由数字 */
+    max?: number;
+    min?: number;
+    unit?: string;                   // 'kg' / 'ml' / '小时'
+    /** options 时的可选项 */
+    choices?: { value: string; label: string; emoji?: string }[];
+    placeholder?: string;
+}
+
+
+export interface Tracker {
+    id: string;
+    name: string;                    // "心情" / "经期" / "今天有没有偏头痛"
+    icon?: string;                   // emoji 或 sticker 名
+    color: string;                   // tab/标记 底色
+    schema: TrackerField[];
+    createdAt: number;
+    updatedAt: number;
+    /** 系统预设 vs 用户自建（系统预设 user 可禁用但不可彻底删除）*/
+    isBuiltin?: boolean;
+    /** 在月历单元格上如何"一眼看到"今日 entry —— 默认显示主字段值 */
+    cellRenderField?: string;        // schema field key
+    sortOrder?: number;              // 在 tab 列表里的排序
+}
+
+
+export interface TrackerEntry {
+    id: string;
+    trackerId: string;
+    date: string;                    // YYYY-MM-DD
+    values: Record<string, any>;
+    note?: string;
+    createdAt: number;
+    updatedAt: number;
+}
+
+// ─── 生活记录（档案 App「生活记录」：生理期 / 药盒 / 记账 / 锻炼）───
+// 注意：内部标识用 LifeRecord，避开 PersonaSim 已占用的「生活记录 simLogs」概念。
+// 记账模块不独立存储——直接读写 BankApp 的 bank_transactions；角色代记的支出
+// 会额外落一条 module='expense' 的 LifeRecord（带 bankTxId）以支撑卡片确认/否决回滚。
+
+
+export interface HandbookEntry {
+    id: string;               // = date 'YYYY-MM-DD'
+    date: string;
+    pages: HandbookPage[];
+    /** 二次 LLM 生成的整页排版;一天可能跨多张纸 */
+    layouts?: HandbookLayout[];
+    generatedAt?: number;     // 最后一次自动生成的时间
+    updatedAt: number;
+}
+
+
+export interface StudyChapter {
+    id: string;
+    title: string;
+    summary: string;
+    difficulty: 'easy' | 'normal' | 'hard';
+    isCompleted: boolean;
+    rawContentRange?: { start: number, end: number }; 
+    content?: string; 
+}
+
+
+export interface StudyCourse {
+    id: string;
+    title: string;
+    rawText: string; 
+    chapters: StudyChapter[];
+    currentChapterIndex: number;
+    createdAt: number;
+    coverStyle: string; 
+    totalProgress: number; 
+    preference?: string; 
+}
+
+
+export interface StudyTutorPreset {
+    id: string;
+    name: string;
+    prompt: string;
+}
+
+// --- QUIZ / PRACTICE BOOK TYPES ---
+
+
+export interface QuizQuestionNote {
+    question: string;
+    answer: string;
+    timestamp: number;
+}
+
+
+export interface QuizQuestion {
+    id: string;
+    type: 'choice' | 'true_false' | 'fill_blank';
+    stem: string;
+    options?: string[];
+    answer: string;           // For choice: "A"/"B"/etc, true_false: "true"/"false", fill_blank: the text
+    explanation: string;
+    userAnswer?: string;
+    isCorrect?: boolean;
+    notes?: QuizQuestionNote[];  // Follow-up Q&A notes per question
+}
+
+
+export interface QuizSession {
+    id: string;
+    courseId: string;
+    chapterId: string;
+    chapterTitle: string;
+    courseTitle: string;
+    questions: QuizQuestion[];
+    score: number;
+    totalQuestions: number;
+    aiReview: string;         // AI review/commentary full text
+    status: 'in_progress' | 'graded';
+    createdAt: number;
+    gradedAt?: number;
+}
+
+
+export interface GuidebookOption {
+    text: string;
+    affinity: number;
+}
+
+
+export interface GuidebookRound {
+    id: string;
+    roundNumber: number;
+    scenario: string;
+    options: GuidebookOption[];
+    gmNarration: string;
+    charInnerThought: string;
+    charChoice: number;
+    charReaction: string;
+    charExploration?: string;
+    charInsight?: string;      // what user's scoring reveals about their personality
+    affinityBefore: number;
+    affinityAfter: number;
+    timestamp: number;
+}
+
+
+export interface GuidebookEndCard {
+    finalAffinity: number;
+    charVerdict: string;
+    title: string;
+    highlights: string[];
+    charSummary?: string;
+    charNewInsight?: string;   // the one specific thing char learned about user this session
+}
+
+
+export interface GuidebookSession {
+    id: string;
+    charId: string;
+    initialAffinity: number;
+    currentAffinity: number;
+    maxRounds: number;
+    currentRound: number;
+    mode: 'manual' | 'auto';
+    scenarioHint?: string;
+    recentMessageCount?: number;
+    rounds: GuidebookRound[];
+    openingSequence?: string;
+    status: 'setup' | 'opening' | 'playing' | 'ended';
+    endCard?: GuidebookEndCard;
+    createdAt: number;
+    lastPlayedAt: number;
+}
+
+// --- XHS FREE ROAM / AUTONOMOUS ACTIVITY TYPES ---
+
+
+export type SimActionType =
+    | 'ADD_NPC'        // 创建NPC并丢进某家庭
+    | 'MOVE_NPC'       // 把NPC移到另一个家庭
+    | 'TRIGGER_EVENT'  // 触发事件（吵架/联谊/出走等）
+    | 'GO_SOLO'        // NPC独立成家
+    | 'DO_NOTHING';    // 观望
+
+
+export type SimEventType =
+    | 'fight'          // 吵架
+    | 'party'          // 联谊/聚会
+    | 'gossip'         // 搬弄是非
+    | 'romance'        // 暧昧
+    | 'rivalry'        // 竞争
+    | 'alliance';      // 结盟
+
+// 事件链效果代码
+
+
+export type SimEffectCode =
+    | 'fight_break'           // 矛盾爆发（离家出走）
+    | 'mood_drop'             // 心情低落
+    | 'relationship_change'   // 关系变化
+    | 'revenge_plot'          // 复仇计划
+    | 'love_triangle'         // 三角恋
+    | 'jealousy_spiral'       // 嫉妒螺旋
+    | 'family_feud'           // 家族世仇
+    | 'betrayal'              // 背叛
+    | 'romantic_confession'   // 浪漫告白
+    | 'gossip_wildfire'       // 八卦野火
+    | 'npc_runaway'           // NPC出走
+    | 'mood_breakdown'        // 情绪崩溃
+    | 'secret_alliance'       // 秘密同盟
+    | 'power_shift'           // 权力更迭
+    | 'reconciliation';       // 和解
+
+// NPC 内驱力
+
+
+export type NPCDesire =
+    | { type: 'socialize'; targetNpcId: string }
+    | { type: 'revenge'; targetNpcId: string }
+    | { type: 'romance'; targetNpcId: string }
+    | { type: 'leave_family' }
+    | { type: 'recruit'; targetNpcId: string }
+    | { type: 'gossip_about'; targetNpcId: string }
+    | { type: 'start_rivalry'; targetNpcId: string };
+
+// 角色叙事层
+
+
+export interface CharNarrative {
+    innerThought: string;      // 角色内心独白（100字内）
+    dialogue: string;          // 角色说的话/场景描写（150字内）
+    commentOnWorld: string;    // 对世界状态的吐槽（50字内）
+    emotionalTone: 'vengeful' | 'romantic' | 'scheming' | 'chaotic' | 'peaceful' | 'amused' | 'anxious';
+}
+
+
+export type SimStoryKind = 'main_plot' | 'character_drama' | 'ambient' | 'system';
+
+
+export type SimStoryAttachmentKind = 'image' | 'item' | 'fanfic' | 'evidence';
+
+
+export type SimStoryAttachmentRarity = 'common' | 'rare' | 'epic';
+
+
+export interface SimStoryAttachmentDraft {
+    kind: SimStoryAttachmentKind;
+    title: string;
+    summary: string;
+    detail?: string;
+    visualPrompt?: string;
+    rarity?: SimStoryAttachmentRarity;
+}
+
+
+export interface SimStoryAttachment {
+    id: string;
+    kind: SimStoryAttachmentKind;
+    title: string;
+    summary: string;
+    detail?: string;
+    imageUrl?: string;
+    rarity?: SimStoryAttachmentRarity;
+}
+
+
+export interface SimAction {
+    id: string;
+    turnNumber: number;
+    actor: string;       // 'user' | char.name
+    actorAvatar: string; // char.avatar or '🧑'
+    actorId: string;     // 'user' | char.id | 'system' | 'autonomous'
+    type: SimActionType;
+    description: string;      // 自然语言，CHAR们读这个
+    immediateResult: string;  // 即时后果描述
+    reasoning?: string;       // 角色内心独白（完整原文）
+    reactionToUser?: string;  // 角色对玩家操作的评价
+    narrative?: CharNarrative; // 角色叙事层（LLM回合使用）
+    chainFromId?: string;     // 由哪个事件链引发
+    storyKind?: SimStoryKind;
+    headline?: string;
+    involvedNpcIds?: string[];
+    attachments?: SimStoryAttachment[];
+    timestamp: number;
+}
+
+
+export interface SimPendingEffect {
+    id: string;
+    triggerTurn: number;
+    npcId?: string;
+    familyId?: string;
+    description: string;
+    effectCode: SimEffectCode;
+    effectValue?: number;
+    chainFrom?: string;        // 产生此效果的事件ID
+    severity?: number;         // 1-5 严重程度
+    involvedNpcIds?: string[]; // 涉及的NPC
+}
+
+
+export interface SimNPC {
+    id: string;
+    name: string;
+    emoji: string;       // 角色头像 emoji（后续替换为像素头像seed）
+    personality: string[]; // ["暴躁","善良","好奇"]
+    mood: number;        // -100 ~ 100
+    familyId: string | null; // null = 独立
+    profession?: SimProfession; // 纯身份标签
+    gold?: number;              // 财富指标
+    // 人物故事系统
+    gender?: SimGender;         // 性别（每局随机）
+    bio?: string;               // 人物简介（1-2句）
+    backstory?: string;         // 背景故事（2-3句）
+    // 内驱力系统
+    desires?: NPCDesire[];      // 当前欲望
+    grudges?: string[];         // 记仇对象 NPC IDs
+    crushes?: string[];         // 暗恋对象 NPC IDs
+    // 向后兼容旧存档（迁移时删除）
+    energy?: number;
+    skills?: SimSkills;
+    inventory?: Record<string, number>;
+    currentActivity?: SimActivity;
+    activityResult?: string;
+}
+
+
+export interface SimFamily {
+    id: string;
+    name: string;
+    emoji: string;       // 家庭标志 emoji
+    memberIds: string[];
+    relationships: Record<string, Record<string, number>>; // npcId -> npcId -> [-100,100]
+    homeX: number;       // 0-100 percent
+    homeY: number;
+}
+
+// ── LifeSim 基础类型 ──────────────────────────────────────────
+
+
+export type SimSeason = 'spring' | 'summer' | 'fall' | 'winter';
+
+
+export type SimWeather = 'sunny' | 'cloudy' | 'rainy' | 'stormy' | 'snowy' | 'windy';
+
+
+export type SimTimeOfDay = 'dawn' | 'morning' | 'afternoon' | 'evening' | 'night';
+
+
+export type SimProfession = 'programmer' | 'designer' | 'finance' | 'influencer' | 'lawyer' | 'freelancer' | 'barista' | 'musician'
+    | 'internet_troll' | 'fanfic_writer' | 'fan_artist' | 'college_student' | 'tired_worker' | 'old_fashioned' | 'fashion_designer';
+
+
+export type SimGender = 'male' | 'female' | 'nonbinary';
+
+// 保留但不再使用的旧类型（存档兼容）
+
+
+export type SimActivity = 'farming' | 'mining' | 'fishing' | 'crafting' | 'socializing' | 'resting' | 'foraging' | 'trading';
+
+
+export interface SimSkills { farming: number; mining: number; fishing: number; crafting: number; social: number; foraging: number; }
+
+
+export interface SimBuilding { id: string; type: string; name: string; x: number; y: number; level: number; familyId?: string; }
+
+
+export interface SimFestival {
+    name: string;
+    season: SimSeason;
+    day: number;
+    emoji: string;
+    description: string;
+    moodBonus: number;
+    relBonus: number;
+    chaosChange: number;
+}
+
+// 离线回顾事件
+
+
+export interface OfflineRecapEvent {
+    day: number;
+    season: SimSeason;
+    timeOfDay: SimTimeOfDay;
+    headline: string;          // 戏剧性标题
+    description: string;       // 事件描述
+    involvedNpcs: { name: string; emoji: string }[];
+    eventType: SimEventType | SimEffectCode;
+    moodChanges?: Record<string, number>;   // npcId -> delta
+    relChanges?: { a: string; b: string; delta: number }[];
+    chaosChange?: number;
+    narrativeQuote?: string;   // 离线模板旁白
+}
+
+
+export interface LifeSimState {
+    id: string;
+    createdAt: number;
+    turnNumber: number;
+    currentActorId: string; // 'user' | char.id — 当前谁的回合
+    families: SimFamily[];
+    npcs: SimNPC[];
+    actionLog: SimAction[];  // 完整历史
+    pendingEffects: SimPendingEffect[];
+    chaosLevel: number;      // 0-100，乱度指数
+    charQueue: string[];     // 待执行的CHAR id队列（用户结束后填入）
+    replayPending: SimAction[]; // 用户回来后待回放的行动
+    participantCharIds?: string[]; // 允许参与本局LifeSim的外部角色
+    useIndependentApiConfig?: boolean;
+    independentApiConfig?: Partial<APIConfig>;
+    isProcessingCharTurn: boolean;
+    gameOver: boolean;
+    gameOverReason?: string;
+    // 时间系统
+    season?: SimSeason;
+    day?: number;        // 1-28
+    year?: number;
+    timeOfDay?: SimTimeOfDay;
+    weather?: SimWeather;
+    lastFestival?: string;  // 上次触发的节日名
+    // 离线模拟
+    lastActiveTimestamp?: number; // 上次活跃时间
+    offlineRecap?: OfflineRecapEvent[]; // 离线回顾数据
+    // 旧字段（存档兼容，运行时忽略）
+    buildings?: SimBuilding[];
+    worldInventory?: Record<string, number>;
+    worldGold?: number;
+}
+

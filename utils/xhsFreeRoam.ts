@@ -862,3 +862,47 @@ export const XhsFreeRoamEngine = {
         }
     },
 };
+
+
+export const FREE_ROAM_KEY = 'xhs:freeroam';
+
+
+
+export interface FreeRoamProgress {
+    charId: string;
+    status: string;
+    thinking: string;
+    activities: XhsActivityRecord[];
+}
+
+const progressListeners = new Set<() => void>();
+let progress: FreeRoamProgress = { charId: '', status: '', thinking: '', activities: [] };
+let currentRoam: AbortSignal | null = null;
+const setFreeRoamProgress = (patch: Partial<FreeRoamProgress>) => {
+    progress = { ...progress, ...patch };
+    progressListeners.forEach(listener => listener());
+};
+
+export const subscribeFreeRoamProgress = (listener: () => void): (() => void) => {
+    progressListeners.add(listener);
+    return () => { progressListeners.delete(listener); };
+};
+
+
+
+export const getFreeRoamProgress = (): FreeRoamProgress => progress;
+
+
+
+export const trackFreeRoam = (charId: string, signal: AbortSignal): FreeRoamCallbacks => {
+    currentRoam = signal;
+    setFreeRoamProgress({ charId, status: '启动中...', thinking: '', activities: [] });
+    const update = (patch: Partial<FreeRoamProgress>) => { if (currentRoam === signal && !signal.aborted) setFreeRoamProgress(patch); };
+    return {
+        onStatus: status => update({ status }),
+        onThinking: thinking => update({ thinking }),
+        // 停止之后才返回的那一步（如已经发出的评论）也已落库：换一个新数组，页面据此重读记录
+        onActivity: activity => setFreeRoamProgress({ activities: currentRoam === signal ? [...progress.activities, activity] : [...progress.activities] }),
+    };
+};
+

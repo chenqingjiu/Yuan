@@ -7,6 +7,7 @@ export const isActivityTextAsset = (id: string): boolean =>
     || id==='vector_closet_groups_v1' || id.startsWith('vector_closet_v1_');
 
 export type ActivityTextAsset = { id: string; data: string };
+
 /** Closet photos reference an immutable saved item and an edited part inside it. */
 export function closetPictureOwner(id: string): string | undefined {
     const match = /^vector_closet_image_v1_([\da-f-]{36})_/.exec(id);

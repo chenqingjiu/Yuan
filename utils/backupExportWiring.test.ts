@@ -10,7 +10,6 @@ import { markBackupDone } from './backupReminder';
 
 // OSContext 是 5000 行的 Provider，没法直接跑；这里在语法树上检查调用顺序，不依赖缩进或文本位置。
 const osContextSource = readFileSync(path.resolve(__dirname, '../context/OSContext.tsx'), 'utf8');
-const dbSource = readFileSync(path.resolve(__dirname, './db.ts'), 'utf8');
 const sourceFile = ts.createSourceFile('OSContext.tsx', osContextSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 
 const findVariable = (name: string): ts.Expression => {
@@ -96,15 +95,15 @@ describe('import-in-progress marker', () => {
         }
     });
 
-    it('voice files are only restored from the field-read hook, which the pre-write validation pass runs for every field', () => {
+    it('voice and song files are read only from the field-read hook, which the pre-write validation pass runs too', () => {
         // 钩子在校验那一遍（写库前）和写库轮到 assets 时各跑一次，源码位置说明不了先后；
         // 「缺语音文件在写库前被拒绝」由 backupLegacyRestore.test.ts 的行为测试钉住，这里只钉接线。
         const open = callsIn(importSystem, 'openLegacyBackup')[0];
-        const voice = callsIn(importSystem, 'restoreVoiceMessageBlobs');
-        expect(voice).toHaveLength(1);
-        expect(insideProperty(voice[0], 'onFieldRead')).toBe(true);
-        expect(voice[0].getStart()).toBeGreaterThan(open.getStart());
-        expect(voice[0].getEnd()).toBeLessThan(open.getEnd());
+        const hook = open.getText(sourceFile);
+        for (const name of ['checkVoiceMessageBlobs', 'restoreVoiceMessageBlobs']) {
+            expect(hook.split(name).length - 1, name).toBe(1);
+            expect(importSystem.getText(sourceFile).split(name).length - 1, name).toBe(1);
+        }
     });
 
     it('both user-space paths start the marker from the pre-write hook and clear it after a clean rollback', () => {
@@ -126,25 +125,10 @@ describe('import-in-progress marker', () => {
     });
 });
 
-// 中断留痕的行为（正常结束删、报错删、中途没了留下）由 taskTrace.test.ts 钉住；exportSystem 跑不起来，这里钉它的接线。
+// 中断留痕的行为（正常结束删、报错删、中途没了留下）由 taskTrace.test.ts 钉住，这里钉启动时读取的接线。
 describe('interrupt traces', () => {
-    it('single-space export opens its trace after the multi-space branch returns and clears it in the outer finally', () => {
-        const exportSystem = findVariable('exportSystem');
-        const starts = callsIn(exportSystem, 'startStepTrace');
-        expect(starts.map(call => call.arguments[0].getText(sourceFile))).toEqual(["'singleExport'"]);
-        expect(starts[0].getStart()).toBeGreaterThan(callsIn(exportSystem, 'exportUserSpaces')[0].getStart());
-        expect(starts[0].getStart()).toBeLessThan(callsIn(exportSystem, 'createBackupArchive')[0].getStart());
-        let outer: ts.TryStatement | undefined;
-        const visit = (node: ts.Node) => { if (!outer && ts.isTryStatement(node)) outer = node; else ts.forEachChild(node, visit); };
-        visit(exportSystem);
-        expect(starts[0].getStart()).toBeGreaterThan(outer!.tryBlock.getStart());
-        expect(starts[0].getEnd()).toBeLessThan(outer!.tryBlock.getEnd());
-        expect(outer!.finallyBlock?.getText(sourceFile)).toContain('exportTrace?.clear()');
-    });
-
     it('startup reads every leftover trace through one call', () => {
         expect(callsIn(sourceFile, 'collectStartupTraceReports')).toHaveLength(1);
-        expect(callsIn(sourceFile, 'consumeExportTrace')).toHaveLength(0);
     });
 });
 
@@ -297,6 +281,14 @@ describe('local export', () => {
         link.addEventListener('click', event => event.preventDefault(), { once: true }); // jsdom 不支持真的下载
         await act(async () => link.click());
     };
+
+    it('媒体备份的确认如实说明包含哪些个人内容，不说可以分享', async () => {
+        await openBackup();
+        await act(async () => button('媒体与美化素材').click());
+        const text = host.textContent! + document.body.textContent!;
+        expect(text).toContain('不含 API 密钥和聊天文字，但包含用户名、角色名、头像、相册与聊天图片');
+        expect(text).not.toContain('可以用于分享');
+    });
 
     it.each(['downloaded', 'shared'] as const)('records the backup once the file is handed over (%s)', async outcome => {
         share.mockResolvedValue(outcome);

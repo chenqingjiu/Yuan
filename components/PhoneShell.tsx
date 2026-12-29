@@ -1,5 +1,7 @@
+import SystemStyleSlot from './os/SystemStyleSlot';
 import RecalledSoundNotice from './os/RecalledSoundNotice';
 import UsageReminder from './os/UsageReminder';
+import ProviderConsentCard from './os/ProviderConsentCard';
 import FirstUseGuide from './FirstUseGuide';
 import DeploymentNotice from './os/DeploymentNotice';
 import { useDeploymentNotice } from '../hooks/useDeploymentNotice';
@@ -12,8 +14,12 @@ import { useFirstUseGuideStep } from '../utils/firstUseGuide';
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, Suspense } from 'react';
 import { IMPORT_IN_PROGRESS_KEY, useOS } from '../context/OSContext';
 import { useOSStatus } from '../context/osStatus';
-import { importPhaseLabel, type ImportProgressMarker } from '../utils/backupImportPolicy';
+import {importPhaseLabel, type ImportProgressMarker, readRestoreDamagedAssets} from '../utils/backupImportPolicy';
 import { RestoreDamagedAssetsStartupNotice } from './BackupMissingAssetsNotice';
+import CustomAppCrashNotice from './customApps/CustomAppCrashNotice';
+import { parseCustomAppInstallInput, hasCustomAppInstallParam, takeCustomAppInstallParam } from '../utils/customApps/installLink';
+import CustomAppModelPill from './customApps/CustomAppModelPill';
+import {isCallReturnUrl, setOngoingCall} from '../utils/callLiveActivity';
 import StatusBar from './os/StatusBar';
 import OptionalOverlayBoundary from './os/OptionalOverlayBoundary';
 import { SARModuleMonitor } from './sar/SARModuleMonitor';
@@ -72,6 +78,9 @@ const CharCreatorDevApp = lazyApp(() => import('../apps/CharCreatorDevApp'));
 const SpecialMomentsApp = lazyApp(() => import('./ValentineEvent').then(m => ({ default: m.SpecialMomentsApp })));
 const DesktopPetApp = lazyApp(() => import('../apps/DesktopPetApp'));
 const SpaceManagerApp = lazyApp(() => import('../apps/SpaceManager'));
+const CustomAppRunner = lazyApp(() => import('../apps/CustomAppRunner'));
+const AppManagerApp = lazyApp(() => import('../apps/AppManagerApp'));
+const AppMarketApp = lazyApp(() => import('../apps/AppMarketApp'));
 const DesktopPetOverlay = React.lazy(() => import('./desktopPet/DesktopPetOverlay'));
 
 // 仅供「桌面稳定后的空闲串行预热」。严格 await 前一个再取下一个，且任何用户操作都会停止队列。
@@ -108,6 +117,7 @@ const APP_BY_ID: Partial<Record<AppID, PreloadableLazy>> = {
   [AppID.HotNews]: HotNewsApp,
   [AppID.VRWorld]: VRWorldApp, [AppID.CharCreatorDev]: CharCreatorDevApp, [AppID.SpecialMoments]: SpecialMomentsApp,
   [AppID.DesktopPet]: DesktopPetApp, [AppID.SpaceManager]: SpaceManagerApp,
+  [AppID.CustomApp]: CustomAppRunner, [AppID.AppManager]: AppManagerApp, [AppID.AppMarket]: AppMarketApp,
 };
 // AppIcon 的 pointerdown 只预取用户正在点的 App；失败时由 preloadableLazy 清缓存，点击可正常重试。
 setAppPayloadWarmer((id: AppID) => APP_BY_ID[id]?.preload());
@@ -122,20 +132,24 @@ import AutoBackupSetupDialog from './AutoBackupSetupDialog';
 import { useAutoBackup } from '../hooks/useAutoBackup';
 import { isAutoBackupSupported, updateAutoBackupSettings } from '../utils/autoBackup';
 import { autoBackupIntervalEventLabel, autoBackupKeepEventLabel, readAutoBackupState, shouldShowAutoBackupSetup, type AutoBackupSettings } from '../utils/autoBackupState';
+import { markYearReviewIntroSeen, shouldShowYearReviewIntro } from '../utils/yearReview/opening';
+import { appShortcutLaunch } from '../utils/appShortcutLaunch';
 import { formatBytes } from '../utils/format';
 import { trackEvent, shouldShowAnalyticsNotice, answerAnalyticsNotice, whenAnalyticsNoticeResolved } from '../utils/analytics';
 import AnalyticsNoticePopup from './os/AnalyticsNoticePopup';
 import { AppID } from '../types';
-import { shellHandlesSafeArea } from '../utils/safeAreaApps';
+import { shellHandlesSafeArea, shellInsetsAppSides } from '../utils/safeAreaApps';
 import { App as CapApp } from '@capacitor/app';
 import { StatusBar as CapStatusBar, Style as StatusBarStyle } from '@capacitor/status-bar';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Capacitor } from '@capacitor/core';
-import { IS_IOS_PACKAGE } from '../utils/iosPackage';
+import {IS_IOS_PACKAGE, IS_PACKAGED_APP} from '../utils/iosPackage';
 import { isIOSStandaloneWebApp, resolveStatusBarMode } from '../utils/iosStandalone';
 import { canHideShellBackdropWhenSettled, useReducedBlur } from '../utils/blurPolicy';
 import AppErrorBoundary from './os/AppErrorBoundary';
 import AppLockScreen from './os/AppLockScreen';
+import AppDisabledScreen from './os/AppDisabledScreen';
+import { useDisabledApps } from '../utils/disabledApps';
 import { findAppLock, useAppLocks } from '../utils/appLock';
 import { FifthSlot, FifthRibbon, TRIP_HEIGHT, useFifthTrip } from './events/christmas/fifth/FifthPresence';
 import GlobalMiniPlayer from './os/GlobalMiniPlayer';
@@ -276,15 +290,15 @@ const getImportPhaseLabel = importPhaseLabel;
 const DisclaimerPopup: React.FC<{ onAccept: () => void }> = ({ onAccept }) => (
   <div className="fixed inset-0 z-[9999] flex items-center justify-center p-5 animate-fade-in">
     <div className="absolute inset-0 bg-black/40" />
-    <div className="relative w-full max-w-sm bg-white text-slate-800 rounded-[2.5rem] shadow-2xl overflow-hidden animate-slide-up">
+    <div className="relative w-full max-w-sm bg-white text-slate-800 rounded-[2.5rem] shadow-2xl overflow-hidden animate-slide-up short:flex short:flex-col short:max-h-full">
       {/* Header */}
-      <div className="pt-7 pb-3 px-6 text-center">
+      <div className="shrink-0 pt-7 pb-3 short:pt-4 short:pb-2 px-6 text-center">
         <h2 className="text-lg font-extrabold text-slate-800">使用与授权说明</h2>
         <p className="text-[11px] text-slate-400 mt-1">SullyOS · 糯米机</p>
       </div>
 
       {/* Content */}
-      <div className="px-6 pb-4 max-h-[55vh] overflow-y-auto no-scrollbar space-y-3">
+      <div className="px-6 pb-4 max-h-[55vh] short:max-h-none short:min-h-0 overflow-y-auto no-scrollbar space-y-3">
         <p className="text-[13px] text-slate-600 leading-relaxed">
           本项目「SullyOS·糯米机」是一个<strong className="text-slate-800">源码可见、免费使用</strong>的项目。欢迎二改，源码许可不包含官方服务的访问权限。
         </p>
@@ -302,14 +316,14 @@ const DisclaimerPopup: React.FC<{ onAccept: () => void }> = ({ onAccept }) => (
         <div className="bg-red-50 border-2 border-red-200 rounded-2xl p-4 mt-3">
           <p className="text-[13px] font-bold text-red-600 text-center leading-relaxed">
             本程序完全免费！<br />
-            如果您是通过<span className="underline decoration-2 decoration-red-400">付费购买</span>获得此程序的，说明您已被倒卖欺骗。<br />
+            如果你是通过<span className="underline decoration-2 decoration-red-400">付费购买</span>获得此程序的，说明你已被倒卖欺骗。<br />
             请向售卖者维权追责！
           </p>
         </div>
       </div>
 
       {/* Footer */}
-      <div className="px-6 pb-7 pt-2">
+      <div className="shrink-0 px-6 pb-7 pt-2 short:pb-4">
         <button
           onClick={onAccept}
           className="w-full py-3 bg-primary text-white font-bold rounded-2xl active:scale-95 transition-transform text-sm"
@@ -344,17 +358,17 @@ const ImportRecoveryPopup: React.FC<{
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-5 animate-fade-in">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-md" />
-      <div className="relative w-full max-w-sm bg-white/95 backdrop-blur-xl rounded-[2.5rem] shadow-2xl border border-white/30 overflow-hidden animate-slide-up">
-        <div className="pt-7 pb-3 px-6 text-center">
-          <h2 className="text-lg font-extrabold text-slate-800">{hasError ? '上次导入失败了' : '上次导入被中断了'}</h2>
-          <p className="text-[11px] text-slate-400 mt-1">{hasError ? '错误信息已记录在本机' : '数据还没有完整恢复'}</p>
+      <div className="relative w-full max-w-sm bg-white/95 backdrop-blur-xl rounded-[2.5rem] shadow-2xl border border-white/30 overflow-hidden animate-slide-up short:flex short:flex-col short:max-h-full">
+        <div className="shrink-0 pt-7 pb-3 short:pt-4 short:pb-2 px-6 text-center">
+          <h2 className="text-lg font-extrabold text-slate-800">{hasError ? '上次导入失败' : '上次导入已中断'}</h2>
+          <p className="text-xs text-slate-500 mt-1">{hasError ? '错误信息已记录在本机' : '数据尚未完整恢复'}</p>
         </div>
 
-        <div className="px-6 pb-4 space-y-3 max-h-[58vh] overflow-y-auto no-scrollbar">
+        <div className="px-6 pb-4 space-y-3 max-h-[58vh] short:max-h-none short:min-h-0 overflow-y-auto no-scrollbar">
           <p className="text-[13px] text-slate-600 leading-relaxed">
             {hasError
-              ? '系统检测到上一次导入过程中发生了错误。请重新导入同一个备份文件，避免数据只恢复了一半。'
-              : `系统检测到上一次导入没有走到完成步骤，可能是${IS_IOS_PACKAGE ? ' App ' : '浏览器'}或系统在导入过程中强制重启了。请重新导入同一个备份文件，避免数据只恢复了一半。`}
+              ? '系统检测到上一次导入过程中发生了错误。请重新导入同一备份文件，以免数据恢复不完整。'
+              : `系统检测到上一次导入未完成，可能是${IS_PACKAGED_APP ? ' App ' : '浏览器'}或系统在导入过程中强制重启。请重新导入同一备份文件，以免数据恢复不完整。`}
           </p>
           {hasError && (
             <div className="bg-red-50 border border-red-200 rounded-2xl p-3 text-[12px] text-red-700 leading-relaxed whitespace-pre-wrap break-words select-text">
@@ -375,7 +389,7 @@ const ImportRecoveryPopup: React.FC<{
           </div>
         </div>
 
-        <div className="px-6 pb-7 pt-2 grid grid-cols-2 gap-3">
+        <div className="shrink-0 px-6 pb-7 pt-2 short:pb-4 grid grid-cols-2 gap-3">
           <button
             onClick={onLater}
             className="py-3 bg-slate-100 text-slate-600 font-bold rounded-2xl active:scale-95 transition-transform text-sm"
@@ -386,7 +400,7 @@ const ImportRecoveryPopup: React.FC<{
             onClick={onReimport}
             className="py-3 bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-bold rounded-2xl shadow-lg shadow-emerald-200 active:scale-95 transition-transform text-sm"
           >
-            去重新导入
+            重新导入
           </button>
         </div>
       </div>
@@ -417,9 +431,9 @@ const AppLoadingFallback: React.FC<{ onReturn?: () => void; animationEnabled?: b
     return (
       <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900/95 text-white p-6 text-center space-y-4" data-statusbar-tone="light" style={{ animation: 'appLoadIn 320ms ease-out both' }}>
         <style>{`@keyframes appLoadIn{from{opacity:0}to{opacity:1}}`}</style>
-        <h2 className="text-base font-bold">加载有点慢…</h2>
+        <h2 className="text-base font-bold">加载较慢…</h2>
         <p className="text-xs text-slate-300 max-w-xs leading-relaxed">
-          首次打开会下载并解析功能代码；网络波动或设备性能较低都可能变慢。页面仍在继续加载，若长时间没有恢复再刷新。
+          首次打开需下载并解析功能代码；网络波动或设备性能较低时加载可能变慢。页面仍在继续加载，若长时间未恢复，请刷新。
         </p>
         <div className="flex flex-col gap-3 w-full max-w-xs">
           <button
@@ -481,6 +495,7 @@ const AppEnterStage: React.FC<{
   return (
     <div
       data-app-entered={entered ? appId : undefined}
+      data-sully-side-inset={shellInsetsAppSides(appId) ? '' : undefined}
       className="w-full h-full"
       style={{ animation: 'appEnterFade 200ms ease-out both' }}
       onAnimationEnd={(e) => {
@@ -497,7 +512,7 @@ const AppEnterStage: React.FC<{
 const TOP_BANNER_REM = 1.75;
 
 const PhoneShell: React.FC = () => {
-  const { theme, isLocked, unlock, activeApp, closeApp, openApp, virtualTime, isDataLoaded, unreadMessages, characters, groups, handleBack, suspendedCall, resumeCall, activeCharacterId, dismissError } = useOS();
+  const { theme, isLocked, unlock, activeApp, closeApp, openApp, virtualTime, isDataLoaded, unreadMessages, characters, groups, handleBack, suspendedCall, resumeCall, activeCharacterId, dismissError, activeCustomAppId, openAppManagerToInstallLink } = useOS();
   const toasts = useOSStatus(s => s.toasts);
   const errorDialog = useOSStatus(s => s.errorDialog);
   const sysIdle = useOSStatus(s => s.sysOperation.status === 'idle');
@@ -527,6 +542,10 @@ const PhoneShell: React.FC = () => {
 
   // 通话中横条的高度并进 --chrome-top：按 --chrome-top 让位的顶栏整体下移，横条画在多出来的那段里，
   // 盖不到 App 的返回键和右上按钮。外壳兜底的 App 见下方 paddingTop。layout effect 免得横条先压在顶栏上闪一帧。
+  // iOS 包：挂起的通话继续显示在灵动岛和锁屏上；没有通话时，启动后这一次顺带清掉上次残留的。见 docs/ios-live-activity.md。
+  useEffect(() => {
+    setOngoingCall('suspended', suspendedCall && { charId: suspendedCall.charId, charName: suspendedCall.charName, startedAt: suspendedCall.startedAt });
+  }, [suspendedCall]);
   const showCallBanner = !!suspendedCall && activeApp !== AppID.Call;
   const topBannerCount = Number(showCallBanner);
   useLayoutEffect(() => {
@@ -658,6 +677,8 @@ const PhoneShell: React.FC = () => {
     void whenAnalyticsNoticeResolved().then(() => setShowAnalyticsNotice(shouldShowAnalyticsNotice()));
   }, []);
 
+  // 「恢复完成」提示先弹，关掉后才轮到新手引导之后的更新公告等
+  const [restoreNotice, setRestoreNotice] = useState(readRestoreDamagedAssets);
   const startupNoticesBlocked = deploymentNotice.blocked || showDisclaimer || showAnalyticsNotice;
 
   /**
@@ -724,7 +745,7 @@ const PhoneShell: React.FC = () => {
   // → 新手引导 → 版本公告 → 该备份啦 → canary 更新日志 → 反馈/美化库邀请。
   // 每一级只看「前面还有没有没处理完的」，新加弹窗插进对应位置即可，不要再往每个条件里堆一串 show*。
   const firstUseGuideActive = useFirstUseGuideStep() !== null;
-  const beforeUpdateBlocked = startupNoticesBlocked || showImportRecoveryPrompt || firstUseGuideActive;
+  const beforeUpdateBlocked = startupNoticesBlocked || showImportRecoveryPrompt || !!restoreNotice || firstUseGuideActive;
 
   // 本次版本首映：数据就绪且解锁后出现一次，避免按钮打开的 App 被锁屏挡在背后。
   const [showUpdateNotification, setShowUpdateNotification] = useState(false);
@@ -786,6 +807,38 @@ const PhoneShell: React.FC = () => {
     setShowCanaryChangelog(true);
   }, [beforeChangelogBlocked, isDataLoaded, isLocked]);
   const invitationBlocked = beforeChangelogBlocked || showCanaryChangelog;
+
+  // 自定义 App 安装链接（?install-app= / iOS 通用链接）：等启动弹窗链走完再进应用管理，避免被弹窗盖住。
+  const [nativeInstallLink, setNativeInstallLink] = useState<string | null>(null);
+  const installLinkTaken = useRef(false);
+  const installLinkReady = !invitationBlocked && isDataLoaded && !isLocked && (bootDone || !bootAnimationEnabled);
+  useEffect(() => {
+    if (installLinkTaken.current || !installLinkReady) return;
+    installLinkTaken.current = true;
+    const fingerprint = takeCustomAppInstallParam();
+    if (fingerprint) openAppManagerToInstallLink(fingerprint);
+  }, [installLinkReady]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const returnToCallRef = useRef(() => {});
+  returnToCallRef.current = () => {
+    trackEvent('从实时活动返回通话');
+    if (suspendedCall) resumeCall();
+  };
+  useEffect(() => {
+    if (!IS_IOS_PACKAGE) return;
+    const opened = CapApp.addListener('appUrlOpen', event => {
+      const fingerprint = parseCustomAppInstallInput(event.url);
+      if (fingerprint) setNativeInstallLink(fingerprint);
+      else if (isCallReturnUrl(event.url)) returnToCallRef.current();
+    })
+      .catch(error => { console.warn('[customApps] 无法接收安装链接', error); });
+    return () => { void opened.then(listener => { if (listener) void listener.remove(); }); };
+  }, []);
+  useEffect(() => {
+    if (!nativeInstallLink || !installLinkReady) return;
+    setNativeInstallLink(null);
+    openAppManagerToInstallLink(nativeInstallLink);
+  }, [nativeInstallLink, installLinkReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const confirmAutoBackupSetup = (settings: AutoBackupSettings) => {
     updateAutoBackupSettings({ ...settings, setupDialogSeen: true });
@@ -954,7 +1007,9 @@ const PhoneShell: React.FC = () => {
     const unreadChar = unreadCharId ? characters.find(c => c.id === unreadCharId) : null;
     const lockCharacter = characters.find(c => c.id === activeCharacterId) || characters[0] || null;
 
-        return (
+        // 系统样式放在锁屏外面：确认条的点按会沿 React 树冒泡，放在里面等于点了解锁
+        return (<>
+      <SystemStyleSlot />
       <div 
         onClick={() => {
             // Only ask once when permission is still undecided; don't keep poking blocked/denied browsers.
@@ -964,16 +1019,16 @@ const PhoneShell: React.FC = () => {
             }
             unlock();
         }}
-        className="relative w-full h-full bg-cover bg-center cursor-pointer overflow-hidden group font-light select-none overscroll-none"
+        className="sully-lockscreen relative w-full h-full bg-cover bg-center cursor-pointer overflow-hidden group font-light select-none overscroll-none"
         style={{ backgroundImage: lockBgImageValue, color: contentColor, animation: 'lockReveal 600ms ease-out both' }}
       >
         {/* 锁屏柔和淡入：与开机「世界入场」退场衔接；body 背景本就是壁纸，故是无缝融入而非硬切。 */}
         <style>{`@keyframes lockReveal{from{opacity:0}to{opacity:1}}`}</style>
         {acnhSkin ? (
-            <div className="absolute inset-0 transition-all duration-700 group-hover:opacity-0"
+            <div className="sully-lockscreen-overlay absolute inset-0 transition-all duration-700 group-hover:opacity-0"
                  style={{ background: 'linear-gradient(180deg, rgba(188,231,245,0.25) 0%, rgba(255,247,176,0.15) 45%, rgba(124,186,76,0.28) 100%)' }} />
         ) : (
-            <div className="absolute inset-0 bg-black/5 backdrop-blur-sm transition-all group-hover:backdrop-blur-none group-hover:bg-transparent duration-700" />
+            <div className="sully-lockscreen-overlay absolute inset-0 bg-black/5 backdrop-blur-sm transition-all group-hover:backdrop-blur-none group-hover:bg-transparent duration-700" />
         )}
 
         {/* 动森彩蛋：锁屏飘叶 */}
@@ -997,16 +1052,17 @@ const PhoneShell: React.FC = () => {
           />
         )}
 
-        {!companionLockFrame && <div className="absolute top-24 w-full text-center drop-shadow-[0_2px_4px_rgba(0,0,0,0.3)]">
-           <div className="text-8xl tracking-tighter opacity-95 font-bold">
+        {/* 横着的手机屏幕矮：时钟上移缩小，通知卡从它下面开始，不叠在一起 */}
+        {!companionLockFrame && <div className="absolute top-24 short:top-8 w-full text-center drop-shadow-[0_2px_4px_rgba(0,0,0,0.3)]">
+           <div className="sully-lockscreen-time text-8xl short:text-7xl tracking-tighter opacity-95 font-bold">
              {virtualTime.hours.toString().padStart(2,'0')}<span className="animate-pulse">:</span>{virtualTime.minutes.toString().padStart(2,'0')}
            </div>
            {acnhSkin ? (
-               <div className="text-lg tracking-widest opacity-90 mt-2 text-xs font-bold flex items-center justify-center gap-1.5">
+               <div className="sully-lockscreen-subtitle text-lg tracking-widest opacity-90 mt-2 text-xs font-bold flex items-center justify-center gap-1.5">
                    <span>🍃</span><span>无人岛生活</span><span>🍃</span>
                </div>
            ) : (
-               <div className="text-lg tracking-widest opacity-90 mt-2 uppercase text-xs font-bold">SullyOS·糯米机 Simulation</div>
+               <div className="sully-lockscreen-subtitle text-lg tracking-widest opacity-90 mt-2 uppercase text-xs font-bold">SullyOS·糯米机 Simulation</div>
            )}
         </div>}
 
@@ -1017,17 +1073,17 @@ const PhoneShell: React.FC = () => {
         </div>
 
         {!companionLockFrame && unreadCount > 0 && (
-            <div className="absolute top-[40%] left-4 right-4 animate-slide-up">
-                <div className={`rounded-2xl p-4 shadow-lg border flex items-center gap-4 ${reducedBlur ? 'bg-slate-900/70 border-white/20' : 'bg-white/20 backdrop-blur-md border-white/10'}`}>
-                    <div className="w-10 h-10 rounded-xl bg-green-500 flex items-center justify-center text-white shrink-0 shadow-sm">
+            <div className="absolute top-[40%] short:top-36 left-[max(1rem,var(--safe-left,0px))] right-[max(1rem,var(--safe-right,0px))] animate-slide-up">
+                <div className={`sully-lockscreen-notice rounded-2xl p-4 shadow-lg border flex items-center gap-4 ${reducedBlur ? 'bg-slate-900/70 border-white/20' : 'bg-white/20 backdrop-blur-md border-white/10'}`}>
+                    <div className="sully-lockscreen-notice-icon w-10 h-10 rounded-xl bg-green-500 flex items-center justify-center text-white shrink-0 shadow-sm">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6"><path fillRule="evenodd" d="M4.804 21.644A6.707 6.707 0 0 0 6 21.75a6.721 6.721 0 0 0 3.583-1.029c.774.182 1.584.279 2.417.279 5.322 0 9.75-3.97 9.75-9 0-5.03-4.428-9-9.75-9s-9.75 3.97-9.75 9c0 2.409 1.025 4.587 2.674 6.192.232.226.277.428.254.543a3.73 3.73 0 0 1-.814 1.686.75.75 0 0 0 .44 1.223ZM8.25 10.875a1.125 1.125 0 1 0 0 2.25 1.125 1.125 0 0 0 0-2.25ZM10.875 12a1.125 1.125 0 1 1 2.25 0 1.125 1.125 0 0 1-2.25 0Zm4.875-1.125a1.125 1.125 0 1 0 0 2.25 1.125 1.125 0 0 0 0-2.25Z" clipRule="evenodd" /></svg>
                     </div>
                     <div className="flex-1 min-w-0 text-white text-left">
                         <div className="font-bold text-sm flex justify-between">
-                            <span>{unreadChar ? unreadChar.name : 'Message'}</span>
-                            <span className="text-[10px] opacity-70">刚刚</span>
+                            <span className="sully-lockscreen-notice-title">{unreadChar ? unreadChar.name : 'Message'}</span>
+                            <span className="sully-lockscreen-notice-time text-[10px] opacity-70">刚刚</span>
                         </div>
-                        <div className="text-xs opacity-90 truncate">
+                        <div className="sully-lockscreen-notice-desc text-xs opacity-90 truncate">
                             {unreadCount > 1 ? `收到 ${unreadCount} 条新消息` : '发来了一条新消息'}
                         </div>
                     </div>
@@ -1035,18 +1091,20 @@ const PhoneShell: React.FC = () => {
             </div>
         )}
 
-        {!companionLockFrame && <div className="absolute bottom-12 w-full flex flex-col items-center gap-3 animate-pulse opacity-80 drop-shadow-md">
+        {!companionLockFrame && <div className="sully-lockscreen-hint absolute bottom-12 w-full flex flex-col items-center gap-3 animate-pulse opacity-80 drop-shadow-md">
           <div className="w-1 h-8 rounded-full bg-gradient-to-b from-transparent to-current"></div>
           <span className="text-[10px] tracking-widest uppercase font-semibold">Tap to Unlock</span>
         </div>}
       </div>
-    );
+    </>);
   }
 
   // 拦在渲染处而不是 openApp：通知点击、推送打开、恢复通话都不经过 openApp（docs/app-lock.md）。
   const renderApp = () => {
     const now = Date.now();
     const appLock = findAppLock(appLocks, 'app', activeApp, now);
+    // 和应用锁一样拦在渲染处：通知点击、公告跳转不都经过 openApp
+    if (disabledApps.has(activeApp)) return <AppDisabledScreen />;
     if (activeApp !== AppID.Call) callOpenedUnlockedRef.current = false;
     else if (!appLock) callOpenedUnlockedRef.current = true;
     if (appLock && !callOpenedUnlockedRef.current) return <AppLockScreen lock={appLock} />;
@@ -1089,6 +1147,9 @@ const PhoneShell: React.FC = () => {
       case AppID.MemoryPalace: return <MemoryPalaceApp />;
       case AppID.HotNews: return <HotNewsApp />;
       case AppID.SpecialMoments: return null; // The stable slot below keeps a pending night alive across switches.
+      case AppID.CustomApp: return <CustomAppRunner />;
+      case AppID.AppManager: return <AppManagerApp />;
+      case AppID.AppMarket: return <AppMarketApp />;
       case AppID.VRWorld: return <VRWorldApp />;
       case AppID.CharCreatorDev: return <CharCreatorDevApp />;
       case AppID.DesktopPet: return <DesktopPetApp />;
@@ -1097,6 +1158,9 @@ const PhoneShell: React.FC = () => {
       default: return <Launcher />;
     }
   };
+
+  // 从一个自定义 App 切到另一个时 activeApp 不变，把标识拼进 key 让运行页整页重新挂载。
+  const appStageKey = activeApp === AppID.CustomApp ? `${activeApp}:${activeCustomAppId ?? ''}` : activeApp;
 
   // 安全区策略（方案 B）：自理名单里的 App 已全屏铺底、自己给控件让位，外壳不再加 padding；
   // 其余尚未迁移、靠外壳兜底的 App，仍由外壳用单一来源变量 --safe-* 统一让出安全区，避免顶栏怼进状态栏。
@@ -1119,6 +1183,7 @@ const PhoneShell: React.FC = () => {
 
   return (
     <div className="sully-phone-shell relative w-full h-full overflow-hidden bg-gradient-to-br from-pink-200 via-purple-200 to-indigo-200 text-slate-900 font-sans select-none overscroll-none">
+       <SystemStyleSlot />
        {/* Optimized Background Layer */}
        {/* 壁纸底层：进 App 时只柔和虚化/压暗作背景，不再做缩放「过场」——
           进 App 的过渡感统一交给 App 容器的淡入（见下方 animate-fade-in 包裹层）。
@@ -1167,13 +1232,13 @@ const PhoneShell: React.FC = () => {
               值是当前 App 的 id，桌面（launcher）之外状态栏默认深字 */}
           <div data-sully-foreground-app={activeApp} className="flex-1 relative overflow-hidden" style={{ contain: useIOSStandaloneLayout ? undefined : 'layout style paint' }}>
             <AppErrorBoundary onCloseApp={closeApp} resetKey={`${activeApp}:${activeCharacterId || 'none'}`}>
-              <Suspense fallback={<AppLoadingFallback key={activeApp} onReturn={closeApp} animationEnabled={theme.appLoadingAnimationEnabled !== false} />}>
+              <Suspense fallback={<AppLoadingFallback key={appStageKey} onReturn={closeApp} animationEnabled={theme.appLoadingAnimationEnabled !== false} />}>
                 {/* 统一「淡入」过渡：每次切换 App 时 key 变化 → 重新挂载并淡入，
                     让所有 App 都像个人档案那样「渐变进去」，而非瞬间咚一下。
                     关键：只动 opacity、不做 scale/translate —— 否则会把整棵（常含大量头像图片的）
                     App 子树栅格化进 transform 图层，角色列表类 App 首帧会卡顿一下（停顿一秒）。
                     时长也压短，进重 App 时不至于多等。 */}
-                <AppEnterStage key={activeApp} appId={activeApp} onSettled={setSettledApp}>
+                <AppEnterStage key={appStageKey} appId={activeApp} onSettled={setSettledApp}>
                   {renderApp()}
                 </AppEnterStage>
               </Suspense>
@@ -1227,6 +1292,9 @@ const PhoneShell: React.FC = () => {
           <CloudGenIndicator />
           <CloudGenSheet />
 
+          {/* Overlays: 自定义 App 调模型的确认胶囊 */}
+          <CustomAppModelPill />
+
           {/* Overlays: Toasts (Top) */}
           <div data-sully-top-notice={toasts.length > 0 || undefined} className="absolute top-12 left-0 w-full flex flex-col items-center gap-2 pointer-events-none z-[60]">
               {toasts.map(toast => (
@@ -1243,6 +1311,7 @@ const PhoneShell: React.FC = () => {
        {/* Global error dialog (长报错走它, 替代单行 toast) */}
        <RecalledSoundNotice />
        {IS_IOS_PACKAGE && <UsageReminder />}
+       {IS_IOS_PACKAGE && <ProviderConsentCard />}
        <ErrorDialog
          isOpen={!!errorDialog}
          title={errorDialog?.title ?? ''}
@@ -1275,7 +1344,11 @@ const PhoneShell: React.FC = () => {
        )}
 
        {/* 上次恢复跳过了备份包里已损坏的素材：重启后在这里提示一次 */}
-       <RestoreDamagedAssetsStartupNotice blocked={startupNoticesBlocked || showImportRecoveryPrompt} />
+       <RestoreDamagedAssetsStartupNotice damaged={restoreNotice} blocked={startupNoticesBlocked || showImportRecoveryPrompt} onClose={() => setRestoreNotice(null)} />
+
+       {/* 版本公告队列：解锁后一次性出现 */}
+       {/* 上次有自定义 App 没正常退出：排在导入恢复和新手引导之后提示一次 */}
+       <CustomAppCrashNotice blocked={beforeUpdateBlocked} />
 
        {/* 版本公告队列：解锁后一次性出现 */}
        {!beforeUpdateBlocked && showUpdateNotification && (
@@ -1291,6 +1364,11 @@ const PhoneShell: React.FC = () => {
          ready={isDataLoaded && !isLocked && (bootDone || !bootAnimationEnabled)}
          blocked={activeApp !== AppID.Launcher || !!suspendedCall || !!errorDialog || !sysIdle || invitationBlocked}
        />
+       {!beforeYearReviewBlocked && showYearReviewIntro && (
+         <Suspense fallback={null}>
+           <YearReviewIntro onGo={() => closeYearReviewIntro(true)} onLater={() => closeYearReviewIntro(false)} />
+         </Suspense>
+       )}
        {!beforeBackupBlocked && showAutoBackupSetup && (
          <AutoBackupSetupDialog onConfirm={confirmAutoBackupSetup} />
        )}

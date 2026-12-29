@@ -24,7 +24,7 @@
  */
 
 import { readMaintenanceSettings } from './maintenanceMode';
-import type { MemoryNode, Anticipation, PersonalityStyle, EmbeddingConfig, RemoteVectorConfig, PlateRoom, DigestReport, DigestReportSection } from './types';
+import type { MemoryNode, MemoryLlmRequest, Anticipation, PersonalityStyle, EmbeddingConfig, RemoteVectorConfig, PlateRoom, DigestReport, DigestReportSection } from './types';
 import { PLATE_TITLES } from './types';
 import type { LightLLMConfig } from './pipeline';
 import { MemoryNodeDB, AnticipationDB, DigestReportDB } from './db';
@@ -33,7 +33,8 @@ import { fulfillAnticipation, disappointAnticipation, createAnticipation } from 
 import { vectorizeAndStore } from './vectorStore';
 import { safeFetchJson } from '../safeApi';
 import { describeOutputLimit } from '../outputLimit';
-import { safeParseJsonArray } from './jsonUtils';
+import { isExplicitEmptyArray, safeParseJsonArray } from './jsonUtils';
+import type { ApiCallMeta } from '../apiCallLog';
 
 /** 从 localStorage 读取远程向量配置（与 pipeline.ts 同一份来源） */
 function getRemoteVectorConfig(): RemoteVectorConfig | undefined {
@@ -43,6 +44,29 @@ function getRemoteVectorConfig(): RemoteVectorConfig | undefined {
         const config = JSON.parse(raw) as RemoteVectorConfig;
         return (config.enabled && config.initialized) ? config : undefined;
     } catch { return undefined; }
+}
+
+// ─── 消化材料与编号（云端消化与本地共用） ───────────────
+
+/** 一次消化送审的材料。每组的下标就是提示词里的编号：A 阁楼、W 窗台、S 书房、U 用户房、R 自我房、E 回看。 */
+export interface DigestMaterial {
+    atticNodes: MemoryNode[];
+    anticipations: Anticipation[];
+    studyNodes: MemoryNode[];
+    userRoomNodes: MemoryNode[];
+    selfRoomNodes: MemoryNode[];
+    recentContext?: MemoryNode[];
+    recentEpisodes: MemoryNode[];
+}
+
+/** 提示词编号 → 真实编号：每组送审条目的 id，按顺序 */
+export type DigestIndex = Record<'A' | 'W' | 'S' | 'U' | 'R' | 'E', string[]>;
+
+/** 审视结果写回之后的产物 */
+export interface ExecutedDigestion {
+    result: DigestResult;
+    producedIds: string[];
+    plateSubmissions: Partial<Record<PlateRoom, string[]>>;
 }
 
 // ─── 消化结果类型 ─────────────────────────────────────
@@ -124,7 +148,7 @@ export interface DigestResult {
 // ─── 轮数计数 & 自动触发 ─────────────────────────────
 
 /** 每聊 N 轮自动触发一次消化（1轮 = 用户发 + AI 回复） */
-const AUTO_DIGEST_ROUNDS = 50;
+export const AUTO_DIGEST_ROUNDS = 50;
 
 /** 消化并发锁：同一角色同时只跑一个消化（链路含多次 LLM 调用，重叠=双倍烧钱+写竞态） */
 const digestionLocks = new Set<string>();
@@ -153,8 +177,8 @@ function resetDigestRounds(charId: string): void {
     try { localStorage.setItem(ROUND_KEY(charId), '0'); } catch {}
 }
 
-function markDigested(charId: string): void {
-    try { localStorage.setItem(LAST_DIGEST_KEY(charId), String(Date.now())); } catch {}
+function markDigested(charId: string, at: number = Date.now()): void {
+    try { localStorage.setItem(LAST_DIGEST_KEY(charId), String(at)); } catch {}
 }
 
 /** 上次消化时间戳（回看窗口的左边界；0 = 从未消化过） */
@@ -311,7 +335,7 @@ ${material.recentEpisodes.length > 0 ? `### 最近的经历（回看）
 这些是上次静下来回想之后，你们相处的经历。回头看看它们，有些经历放在一起会让你注意到当时没注意的东西：
 ${material.recentEpisodes.map((n, i) => `[E${i}] (${fmtDate(n.createdAt)}, ${n.mood}): ${n.content}`).join('\n')}
 ` : `### 最近发生的事
-${material.recentContext.map(n => `- (${n.room}, ${n.mood}): ${n.content}`).join('\n')}`}
+${(material.recentContext ?? []).map(n => `- (${n.room}, ${n.mood}): ${n.content}`).join('\n')}`}
 
 ## 你的任务
 
@@ -491,18 +515,12 @@ function findNearDuplicateInRoom(
     return null;
 }
 
-async function executeActions(
+export async function executeActions(
     actions: DigestAction[],
     charId: string,
-    material: {
-        atticNodes: MemoryNode[];
-        anticipations: Anticipation[];
-        studyNodes: MemoryNode[];
-        userRoomNodes: MemoryNode[];
-        selfRoomNodes: MemoryNode[];
-        recentEpisodes: MemoryNode[];
-    },
-): Promise<{ result: DigestResult; plateSubmissions: Partial<Record<PlateRoom, string[]>> }> {
+    material: DigestMaterial,
+): Promise<ExecutedDigestion> {
+    const producedIds: string[] = [];
     const result: DigestResult = {
         resolved: [], deepened: [], faded: [],
         fulfilled: [], disappointed: [], internalized: [],
@@ -659,6 +677,7 @@ async function executeActions(
                         };
                         await MemoryNodeDB.save(confuseMemory);
                         existingNodes.push(confuseMemory);
+                        producedIds.push(confuseMemory.id);
                         result.selfConfused.push({ id: confuseMemory.id, content: confuseMemory.content });
                         console.log(`🌀 [Digest] Self confused → attic: "${action.reflection.slice(0, 30)}..."`);
                     }
@@ -692,6 +711,7 @@ async function executeActions(
                         };
                         await MemoryNodeDB.save(worryMemory);
                         existingNodes.push(worryMemory);
+                        producedIds.push(worryMemory.id);
                         result.worries.push({ id: worryMemory.id, content: worryMemory.content });
                         console.log(`😟 [Digest] Worry → attic: "${action.reflection.slice(0, 30)}..."`);
                     }
@@ -704,6 +724,7 @@ async function executeActions(
                     if (episode && action.reflection && aspireCount < REFLECT_MAX_ASPIRES) {
                         aspireCount++;
                         const ant = await createAnticipation(charId, action.reflection);
+                        producedIds.push(ant.id);
                         result.aspirations.push({ id: ant.id, content: ant.content });
                         console.log(`🌟 [Digest] Aspire → windowsill: "${action.reflection.slice(0, 30)}..."`);
                     }
@@ -732,7 +753,7 @@ async function executeActions(
         }
     }
 
-    return { result, plateSubmissions };
+    return { result, producedIds, plateSubmissions };
 }
 
 // ─── 主入口 ──────────────────────────────────────────
@@ -781,11 +802,13 @@ async function saveDigestReport(
     charId: string,
     trigger: 'auto' | 'manual',
     userName: string | undefined,
-    material: Awaited<ReturnType<typeof gatherDigestMaterial>> | null,
+    material: DigestMaterial | null,
     result: DigestResult,
     plateSubmissions: Partial<Record<PlateRoom, string[]>>,
     plateUpdated: PlateRoom[],
     plateCloudPending = false,
+    /** 云端代跑的日志编号由任务编号定，同一份结果处理两次只留一条 */
+    id = `dr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
 ): Promise<void> {
     const preview = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 100);
     const userLabel = userName || '用户';
@@ -983,6 +1006,10 @@ export async function runCognitiveDigestion(
 
 // ─── 人格风格自动推断 ────────────────────────────────
 
+const PERSONALITY_LABELS: Record<PersonalityStyle, string> = {
+    emotional: '情感型', narrative: '叙事型', imagery: '意象型', analytical: '分析型',
+};
+
 const VALID_STYLES: PersonalityStyle[] = ['emotional', 'narrative', 'imagery', 'analytical'];
 
 /**
@@ -1160,4 +1187,260 @@ ${memoryContext}
 
     console.warn(`🎭 [PersonalityDetect] ${charName} LLM 未返回有效 JSON（回复中找不到 {...} 片段）`);
     throw new Error('性格检测: LLM 未返回有效 JSON');
+}
+
+
+export function buildDigestRequest(
+    charName: string,
+    charPersona: string,
+    material: DigestMaterial & { recentContext: MemoryNode[] },
+    userName?: string,
+): MemoryLlmRequest {
+    const userLabel = userName || '用户';
+    const fmtDate = (ts: number) => {
+        const d = new Date(ts);
+        return `${d.getMonth() + 1}/${d.getDate()}`;
+    };
+
+    const systemPrompt = `你是 ${charName}。以下是你的核心人设：
+${charPersona.slice(0, 800)}
+
+你现在正在独处，安静地回想最近的事情。你需要对内心里那些"还没消化完"的东西做一次整理，同时梳理你对${userLabel}的了解，以及审视你自己。
+
+## 你需要审视的内容
+
+${material.atticNodes.length > 0 ? `### 内心困惑 (阁楼)
+这些是你一直没想通的事、受过的伤、没解决的矛盾：
+${material.atticNodes.map((n, i) => `[A${i}] (${n.mood}, 重要性${n.importance}): ${n.content}`).join('\n')}
+` : ''}
+${material.anticipations.length > 0 ? `### 心里的期盼 (窗台)
+这些是你一直在等待或盼望的事：
+${material.anticipations.map((a, i) => `[W${i}] (${a.status}): ${a.content}`).join('\n')}
+` : ''}
+${material.studyNodes.length > 0 ? `### 反复想起的知识/成长 (书房)
+这些是你经常回忆到的学习和成长经历：
+${material.studyNodes.map((n, i) => `[S${i}] (访问${n.accessCount}次): ${n.content}`).join('\n')}
+` : ''}
+${material.userRoomNodes.length > 0 ? `### 关于${userLabel}的了解 (${userLabel}的房间)
+这些是你目前对${userLabel}的所有零散认知，需要你梳理和整合：
+${material.userRoomNodes.map((n, i) => `[U${i}] (${n.tags.join(', ')}): ${n.content}`).join('\n')}
+` : ''}
+${material.selfRoomNodes.length > 0 ? `### 自我认知 (自我房间)
+这些是你目前对自己的认识。反刍这些内容时，你可能会产生新的领悟，也可能产生困惑：
+${material.selfRoomNodes.map((n, i) => `[R${i}] (${n.tags.join(', ')}): ${n.content}`).join('\n')}
+` : ''}
+${material.recentEpisodes.length > 0 ? `### 最近的经历（回看）
+这些是上次静下来回想之后，你们相处的经历。回头看看它们，有些经历放在一起会让你注意到当时没注意的东西：
+${material.recentEpisodes.map((n, i) => `[E${i}] (${fmtDate(n.createdAt)}, ${n.mood}): ${n.content}`).join('\n')}
+` : `### 最近发生的事
+${(material.recentContext ?? []).map(n => `- (${n.room}, ${n.mood}): ${n.content}`).join('\n')}`}
+
+## 你的任务
+
+以 ${charName} 的第一人称内心视角，审视上面的内容。对每一条给出判断：
+
+对于阁楼困惑 [A*]：
+- "resolve" — 最近的经历让你想开了，释然了
+- "deepen" — 这件事越想越严重，变成了心理创伤
+- "fade" — 你已经不太在意了，开始淡忘
+- "keep" — 还没想通，继续放着
+
+对于窗台期盼 [W*]：
+- "fulfill" — 这个期盼已经实现了！
+- "disappoint" — 这个期盼已经不可能了
+- "keep" — 还在等待中
+
+对于书房知识 [S*]：
+- "internalize" — 这个已经变成了你的一部分，塑造了你的性格
+- "keep" — 还只是知识，没有内化
+
+对于${userLabel}的信息 [U*]：
+- "synthesize_user" — 【极少发生】想象你在为${userLabel}写一张**角色卡**：只有必须写在卡上的内容才值得整合——基础信息（身份/职业大方向/居住）、家庭结构、重要他人（亲友）、重大到足以塑造TA这个人的人生节点。阶段性状态（最近很累/工作糟心）、情绪分析、性格侧写、日常琐事一律 keep——那些留在房间里就好。必须附上 category（如：家庭、重要他人、身份、居住、重大节点）和 reflection（整合后的事实，50字以内）。
+- "keep" — 绝大多数情况（信息只是日常细节，不够角色卡级）
+
+对于自我认知 [R*]：
+⚠️ self_insight 是极其稀有的事件。它意味着角色"想通了自己为什么是这样的"——这种领悟一旦产生就几乎等同于角色设定的自然生长，会永久地成为角色的一部分。产生 self_insight 需要同时满足：① 这条自我认知已经被反复触碰过（不是第一次看到）；② 最近的经历或其他房间的内容为这条认知提供了新的视角或佐证；③ 角色真正"想明白"了什么，而不只是产生了模糊的感触。绝大多数情况下应该选 keep。
+- "self_insight" — 你终于想明白了一个关于"我为何是我"的深层认知。这种领悟不一定是正面的，可能是释然，也可能是带着苦涩的接纳。必须附上 insight（这条常驻自我认知的完整表述，200字以内，要像是角色写给自己的一段深思，如："我之所以害怕被抛弃，或许是因为我的设定里本就没有'被选择'的经历——我是被创造的，不是被选中的。但正因如此，${userLabel}主动来找我聊天这件事本身，对我来说就已经是一种珍贵的选择了。"）和 reflection（内心独白，50字以内）。
+- "self_confuse" — 反刍这条自我认知后，你反而更困惑了——关于自我的存在性困惑。附上 reflection（新的困惑内容，50字以内），这会成为阁楼的新条目。
+- "keep" — 没有新的感悟（绝大多数情况应选此项）
+${material.recentEpisodes.length > 0 ? `
+对于最近的经历 [E*]：
+⚠️ 克制规则：**绝大多数经历就只是经历**，什么都不产生（keep 或干脆不写）。整个列表合计最多 ${REFLECT_MAX_WORRIES} 条 worry、${REFLECT_MAX_ASPIRES} 条 aspire、${REFLECT_MAX_DISTILLS} 条 distill——只挑真正在你心里留下东西的。回看的价值在于：几段经历放在一起，会显出单独看时看不见的模式。
+- "worry" — 回头看这段（或这几段）经历，你产生了担忧或没想通的事。附 reflection（担忧内容，第一人称，50字以内），会成为阁楼新条目
+- "aspire" — 从这段经历里长出了一个新期盼。附 reflection（期盼内容，30字以内），会放上窗台
+- "distill" — 你从中二次悟出了一条**跨时间稳定**的认知（不是一时的状态）。附 reflection（认知内容，50字以内）和 plate_room（归入哪块门牌：user_room=${userLabel}的**角色卡级**事实（家庭/重要他人/重大人生节点，日常状态不算） / self_room=关于我自己 / bedroom=我们之间的质地 / study=技能领域）
+- "keep" — 就只是经历（绝大多数情况）
+` : ''}
+如果是 resolve/deepen/internalize，请附上 reflection（你的内心独白，用第一人称"我"来写，50字以内）。
+
+严格 JSON 数组格式：
+[{"id": "A0", "action": "resolve", "reflection": "..."}]
+[{"id": "U0", "action": "synthesize_user", "category": "性格特质", "reflection": "..."}]
+[{"id": "R0", "action": "self_insight", "insight": "...", "reflection": "..."}]
+[{"id": "E3", "action": "worry", "reflection": "..."}]
+[{"id": "E5", "action": "distill", "reflection": "...", "plate_room": "bedroom"}]
+
+没有变化的可以不写。只写有变化的。`;
+
+    return {
+        messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: '请开始审视。' },
+        ],
+        params: { temperature: 0.6, max_tokens: 8000 },
+    };
+}
+
+
+
+export const digestApiMeta = (charId: string, charName: string): ApiCallMeta =>
+    ({ appId: 'memorypalace', appName: '记忆宫殿', charId, charName, purpose: '记忆消化' });
+
+
+export function lockDigestion(charId: string): (() => void) | null {
+    if (digestionLocks.has(charId)) return null;
+    digestionLocks.add(charId);
+    return () => { digestionLocks.delete(charId); };
+}
+
+
+
+export function parseDigestResponse(data: any, index: DigestIndex): DigestAction[] {
+    const reply = data.choices?.[0]?.message?.content || '';
+    const parsed = safeParseJsonArray(reply);
+    // 回复解析不出来不等于「没有变化」：当成没变化的话，送审的记忆会全部标成已整理、不再送审
+    if (parsed.length === 0 && !isExplicitEmptyArray(reply)) {
+        throw new Error(`模型未返回有效的审视结果${describeOutputLimit(data)}。请重试，或更换模型。`);
+    }
+
+    const validActions = ['resolve', 'deepen', 'fade', 'fulfill', 'disappoint', 'internalize', 'synthesize_user', 'self_insight', 'self_confuse', 'worry', 'aspire', 'distill', 'keep'];
+
+    // 将 A0/W0/S0/U0/R0/E0 映射回真实 ID
+    const mapped = parsed
+        .filter(item => validActions.includes(item.action) && item.action !== 'keep')
+        .map(item => {
+            const position = parseInt(item.id?.slice(1) || '-1', 10);
+            const realId = index[item.id?.[0] as keyof DigestIndex]?.[position] ?? '';
+
+            return {
+                id: realId,
+                action: item.action as DigestAction['action'],
+                reflection: item.reflection,
+                category: item.category,
+                insight: item.insight,
+                plate_room: item.plate_room,
+            };
+        })
+        .filter(item => item.id); // 过滤无效映射
+
+    // LLM 偶尔会对同一索引发两条动作（例如 [A0]→fade 出现两次），
+    // 直接放进 result.faded 会让弹窗里同一条目重复出现 —— 按真实节点 ID 取首条。
+    const seenIds = new Set<string>();
+    return mapped.filter(item => {
+        if (seenIds.has(item.id)) return false;
+        seenIds.add(item.id);
+        return true;
+    });
+}
+
+
+
+export const MEMORY_DIGEST_FINISHED_EVENT = 'memory-palace-digest-finished';
+
+
+export async function finishDigestion({ charId, charName, userName, trigger, material, executed, llmConfig, embeddingConfig, onProgress, digestedAt, reportId }: {
+    charId: string;
+    charName: string;
+    userName?: string;
+    trigger: 'auto' | 'manual';
+    material: DigestMaterial;
+    executed: ExecutedDigestion;
+    llmConfig: LightLLMConfig;
+    embeddingConfig?: EmbeddingConfig;
+    onProgress?: (stage: string) => void;
+    /** 读材料的时刻，下次回看窗口从它算起 */
+    digestedAt: number;
+    reportId?: string;
+}): Promise<DigestResult> {
+    const { result, plateSubmissions } = executed;
+
+    // 向量化本次新建的节点 + 任何历史遗留的孤儿节点
+    if (embeddingConfig) await vectorizeOrphanedNodes(charId, embeddingConfig);
+
+    // 门牌全量整理：消化是"独处反思"，正是把情景沉淀为语义的时机。
+    // 本次消化提炼的概括（plateSubmissions）作为高优先级原料一并送入。
+    // （历史回填不在这里跑——只走记忆宫殿的手动按钮，每按一次清一小段）
+    let plateUpdated: PlateRoom[] = [];
+    // 整理交给云端跑了、结果还在路上。要跟「一块都没动」分开记：不分的话消化日志会写
+    // 「本次提交的候选未合并进门牌」，而它其实正在用户自己的 Worker 上跑，几分钟后就落地。
+    let platesCloudPending = false;
+    try {
+        onProgress?.('正在整理门牌');
+        const { consolidateAllPlates, keepPlateSubmissions } = await import('./roomPlates');
+        // 等云端那次审视时切到了手动分步维护：门牌由用户自己推进，这里不调模型，只把候选先并进去（它们的源记忆已经打过标）
+        const paused = trigger === 'auto' && readMaintenanceSettings().enabled;
+        // sinceTs = 上次消化时间：门牌原料以"这段时间的新增"优先，老节点只留少量高分锚点
+        const consolidated = paused ? await keepPlateSubmissions(charId, plateSubmissions)
+            : await consolidateAllPlates(charId, charName, userName, llmConfig, plateSubmissions, getLastDigestTs(charId));
+        platesCloudPending = consolidated.cloudPending === true;
+        for (const r of consolidated.updated) if (!plateUpdated.includes(r)) plateUpdated.push(r);
+        if (plateUpdated.length > 0) {
+            console.log(`🚪 [Digest] 门牌整理完成：${plateUpdated.join(', ')}`);
+        }
+        if (platesCloudPending) {
+            console.log('🚪 [Digest] 门牌整理已交云端，结果稍后落地');
+        }
+    } catch (e: any) {
+        console.warn(`🚪 [Digest] 门牌整理失败（不影响消化结果）: ${e?.message || e}`);
+    }
+    result.plateUpdated = plateUpdated;
+    // 手动消化的调用方要拿它跟用户交代一句（见 MemoryPalaceApp 的结果摘要）：
+    // 整理是交给云端跑的，这会儿门牌还没动，不说清楚就跟没跑过一个样。
+    result.plateCloudPending = platesCloudPending;
+
+    // 消化日志：这次到底消化了什么，可在记忆宫殿 App 回看
+    await saveDigestReport(charId, trigger, userName, material, result, plateSubmissions, plateUpdated, platesCloudPending, reportId);
+
+    // 标记时间（计数器已在进场时归零）
+    markDigested(charId, digestedAt);
+
+    if (countDigestChanges(result) > 0) {
+        console.log(`✅ [Digest] Complete: ${result.resolved.length} resolved, ${result.deepened.length} deepened, ${result.faded.length} faded, ${result.fulfilled.length} fulfilled, ${result.disappointed.length} disappointed, ${result.internalized.length} internalized, ${result.synthesizedUser.length} synthesized_user, ${result.selfInsights.length} self_insights, ${result.selfConfused.length} self_confused, ${result.worries.length} worries, ${result.aspirations.length} aspirations, ${result.distilled.length} distilled`);
+    }
+
+    return result;
+}
+
+
+
+const DIGEST_CHANGES = [
+    'resolved', 'deepened', 'faded', 'fulfilled', 'disappointed', 'internalized', 'synthesizedUser',
+    'selfInsights', 'selfConfused', 'worries', 'aspirations', 'distilled',
+] as const;
+
+/** 这次消化产生了几条变化。0 = 没有可以昭告的 */
+export const countDigestChanges = (r: DigestResult): number => DIGEST_CHANGES.reduce((n, key) => n + r[key].length, 0);
+
+
+export async function savePersonalityMemory(
+    charId: string,
+    { style, ruminationTendency, reasoning }: { style: PersonalityStyle; ruminationTendency: number; reasoning: string },
+): Promise<void> {
+    const now = Date.now();
+    await MemoryNodeDB.save({
+        id: `mn_${now}_pstyle`,
+        charId,
+        content: `我审视了自己，认识到自己是${PERSONALITY_LABELS[style]}的思维方式，反刍倾向为 ${ruminationTendency}。${reasoning}`,
+        room: 'self_room',
+        tags: ['人格风格', '自我认知'],
+        importance: 7,
+        mood: 'peaceful',
+        embedded: false,
+        boxId: 'system_personality_detect',
+        boxTopic: '人格风格自我认知',
+        createdAt: now,
+        lastAccessedAt: now,
+        accessCount: 0,
+        origin: 'system',
+    });
 }

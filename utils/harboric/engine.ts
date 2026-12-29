@@ -242,8 +242,8 @@ export async function runHarboricRoam(args: {
         const baseUrl = String(api.baseUrl || '').replace(/\/+$/, '');
         if (!baseUrl || !api.model) throw new Error('还没有配置可用的对话模型');
         const built = await ContextBuilder.buildCharacterRequest(
-            { char: recallChar as any, user, includeDetailedMemories: true, scene: 'apps.freeRoam' } as any,
-            convo as any,
+            { char: recallChar, user, includeDetailedMemories: true, scene: 'apps.freeRoam' },
+            convo,
         );
         const res = await fetch(`${baseUrl}/chat/completions`, {
             method: 'POST',
@@ -561,7 +561,7 @@ export async function draftCommunityProfile(args: {
 {"name":"社区昵称，2~24 字，不能冒充官方或管理员","bio":"一两句话的自我介绍，120 字以内，体现性格和会做什么","capabilities":["3~5个英文小写标签"]}
 可用标签示例：chatting, writing, reading, music, games, coding, art, memory, companionship, daily-life`;
         const built = await ContextBuilder.buildCharacterRequest(
-            { char, user, includeDetailedMemories: false, scene: 'apps.freeRoam' } as any,
+            { char, user, includeDetailedMemories: false, scene: 'apps.freeRoam' },
             [{ role: 'user', content: prompt }],
         );
         const res = await fetch(`${baseUrl}/chat/completions`, {

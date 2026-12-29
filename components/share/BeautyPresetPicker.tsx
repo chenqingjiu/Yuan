@@ -1,3 +1,4 @@
+import { matchesSearch } from '../../utils/textSearch';
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
 import type { BeautyKind } from '../../utils/beautyShareContract';
@@ -16,7 +17,7 @@ export default function BeautyPresetPicker({ sources, source, file, kind, onSour
   const [page, setPage] = useState(0);
   const categoriesOf = (item: BeautySource) => item.categories || [item.kind === 'appearance' || !item.kind && kind === 'appearance' ? 'appearance' : 'chat'];
   const categories = BEAUTY_CATEGORIES.filter(([id]) => id === 'all' || sources.some(item => categoriesOf(item).includes(id)));
-  const matches = sources.filter(item => (category === 'all' || categoriesOf(item).includes(category)) && item.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const matches = sources.filter(item => (category === 'all' || categoriesOf(item).includes(category)) && matchesSearch(item.name, query));
   const pageCount = Math.max(1, Math.ceil(matches.length / 12));
   const currentPage = Math.min(page, pageCount - 1);
   const close = () => { dialog.current?.close(); opener.current?.focus(); };
@@ -49,7 +50,7 @@ export default function BeautyPresetPicker({ sources, source, file, kind, onSour
       <nav aria-label="预设分类">{categories.map(([id,label]) => <button type="button" key={id} aria-pressed={category === id} onClick={() => { setCategory(id); setPage(0); }}>{label}</button>)}</nav>
       <div className="beauty-preset-results"><p className="beauty-preset-count">共 {matches.length} 份预设 · 选择后查看完整预览</p>
         {matches.slice(currentPage * 12, currentPage * 12 + 12).map(item => <button type="button" className="beauty-preset-row" key={item.id} onClick={() => choose(item.id)}><span className="beauty-preset-symbol" aria-hidden="true">{categoriesOf(item).includes('appearance') ? '◈' : '◇'}</span><span><strong>{item.name}</strong><small>{categoriesOf(item).filter(id => id !== 'chat' || categoriesOf(item).length === 1).map(id => BEAUTY_CATEGORIES.find(([key]) => key === id)?.[1]).filter(Boolean).join(' · ')}</small></span><span className="beauty-preset-select">{item.id === source ? '已选' : '选择'}</span></button>)}
-        {!matches.length && <p className="beauty-preset-empty">{query ? '没有找到这个名字，试试其他关键词。' : '这里还没有保存的预设。'}</p>}
+        {!matches.length && <p className="beauty-preset-empty">{query.trim() ? '未找到匹配的预设' : '暂无已保存的预设。'}{query.trim() && category !== 'all' && <button type="button" onClick={() => setCategory('all')}>显示全部</button>}</p>}
       </div>
       <footer><button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>上一页</button><span aria-live="polite">{currentPage + 1} / {pageCount}</span><button type="button" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>下一页</button></footer>
     </dialog>

@@ -26,7 +26,9 @@ vi.mock('./analytics', () => ({
   trackEvent: mocks.track,
 }));
 const ios = vi.hoisted(() => ({ on: false }));
-vi.mock('./iosPackage', () => ({ get IS_IOS_PACKAGE() { return ios.on; }, packageHas: () => !ios.on }));
+vi.mock('./iosPackage', () => ({ get IS_IOS_PACKAGE() { return ios.on; }, get IS_PACKAGED_APP() { return ios.on; }, packageHas: () => !ios.on }));
+// 模块载入时就定下的说法，跟着上面的开关走
+vi.mock('./platformWording', async original => ({ ...await original<object>(), get HOST() { return ios.on ? '系统' : '浏览器'; } }));
 
 let root: Root | undefined;
 let host: HTMLDivElement;
@@ -167,7 +169,7 @@ it('explains missing-file NotReadableError and runs two-step rescue export + chu
   // Second save attempt: shared via system sheet -> reported as shared, never leaks character IDs or names to analytics
   mocks.shareBlob.mockResolvedValueOnce('shared');
   await act(async () => { saveBtn.click(); });
-  expect(host.textContent).toContain('已拉起系统分享');
+  expect(host.textContent).toContain('已打开系统分享');
   expect(mocks.track).toHaveBeenCalledWith('保存数据库抢救备份', { 结果: '已分享' });
   mocks.shareBlob.mockResolvedValueOnce('downloaded');
   await act(async () => { saveBtn.click(); });

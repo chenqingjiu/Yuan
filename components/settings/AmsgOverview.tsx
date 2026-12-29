@@ -7,7 +7,7 @@ import { buildAmsgCapabilityRows, type AmsgCapabilityInput, type AmsgCapabilityR
 import { isAmsg2EnabledForChar } from '../../utils/amsg2Tasks';
 import { collectMcpFireServers } from '../../utils/mcpClient';
 import { ActiveMsgClient } from '../../utils/activeMsgClient';
-import { CLOUD_GEN_PURPOSES, type CloudGenPurpose } from '../../utils/cloudGen/types';
+import { CLOUD_GEN_PURPOSES, CLOUD_GEN_SWITCHES, type CloudGenPurpose, type CloudGenSwitchKey } from '../../utils/cloudGen/types';
 import { resolveCloudGenFeatureSwitches, type CloudGenFeatureSwitches } from '../../utils/cloudGen/settings';
 import AmsgCloudGenSettings, { cloudGenSwitchId, SUB_ROW_CLASS, SUB_ROW_TITLE_CLASS } from './AmsgCloudGenSettings';
 import Switch from '../os/Switch';
@@ -31,7 +31,7 @@ type Props = {
   instantCapabilityBlocked: string;
   /** 日程 / 梦境的云端生成开关（ActiveMsg2GlobalConfig.cloudGen） */
   cloudGen: ActiveMsg2GlobalConfig['cloudGen'];
-  onChangeCloudGen: (purpose: CloudGenPurpose, patch: Partial<CloudGenFeatureSwitches>) => void;
+  onChangeCloudGen: (key: CloudGenSwitchKey, patch: Partial<CloudGenFeatureSwitches>) => void;
   characters: CharacterProfile[];
   characterGroups: CharacterGroup[];
   onToggleEnabled: () => void;
@@ -48,27 +48,38 @@ export default function AmsgOverview({ connected, active, enabled, cronEnabled, 
   // MCP 存在 localStorage，换角色列表或回到总览时重读一次就够了。
   const mcpServers = useMemo(() => active ? collectMcpFireServers().length : 0, [active]);
   // 只读探测，和交任务时问的是同一份缓存。总开关暂停时不问（暂停期间不向 Worker 发请求）。
-  const [cloudGenSupport, setCloudGenSupport] = useState<AmsgCapabilityInput['cloudGenSupport']>('checking');
+  // 旧 Worker 可能只认识其中几项，按功能各问各的；null = 还在问。
+  const [cloudGenSupports, setCloudGenSupports] = useState<Partial<Record<CloudGenPurpose, AmsgCapabilityInput['cloudGenSupport']>> | null>(null);
   useEffect(() => {
     if (!active || !connected || !enabled || worker !== 'ok') return;
     let live = true;
-    setCloudGenSupport('checking');
-    ActiveMsgClient.probeCloudGenSupportDetailed()
-      .then(outcome => { if (live) setCloudGenSupport(outcome); })
-      .catch(() => { if (live) setCloudGenSupport('unknown'); });
+    setCloudGenSupports(null);
+    // 逐个问：第一次把 Worker 的答案取回来，后面几项读的是同一份，不会各发一次请求。
+    (async () => {
+      const entries: Array<[CloudGenPurpose, AmsgCapabilityInput['cloudGenSupport']]> = [];
+      for (const purpose of CLOUD_GEN_PURPOSES) entries.push([purpose, await ActiveMsgClient.probeCloudGenSupportDetailed(purpose)]);
+      return entries;
+    })()
+      .then(entries => { if (live) setCloudGenSupports(Object.fromEntries(entries)); })
+      .catch(error => { console.warn('[AmsgOverview] 云端生成能力探测出错', error); if (live) setCloudGenSupports({}); });
     return () => { live = false; };
   }, [active, connected, enabled, worker]);
-  const cloudGenSwitches = CLOUD_GEN_PURPOSES.map(purpose => ({ purpose, ...resolveCloudGenFeatureSwitches({ cloudGen }, purpose) }));
-  const cloudGenOn = cloudGenSwitches.filter(item => item.enabled).map(item => item.purpose);
+  const cloudGenSwitches = CLOUD_GEN_SWITCHES.map(row => ({ ...row, ...resolveCloudGenFeatureSwitches({ cloudGen }, row.key) }));
+  const cloudGenOn = cloudGenSwitches.filter(item => item.enabled);
+  // 开着的功能里有一项 Worker 不认识，这一行就提示更新。
+  const cloudGenSupport = cloudGenSupports
+    ? cloudGenOn.flatMap(item => item.purposes).map(purpose => cloudGenSupports[purpose] ?? 'unknown').find(outcome => outcome !== 'supported') ?? 'supported'
+    : 'checking';
   const cloudGenNotify = cloudGenSwitches.some(item => item.enabled && item.notify);
+  const cloudGenOnKeys = cloudGenOn.map(item => item.key);
   const capabilityRows = useMemo(() => buildAmsgCapabilityRows({
     enabled: connected && enabled, worker, push, cronPaused: cronEnabled === false, instantOn: instantEnabled, instantBlocked: instantCapabilityBlocked,
-    cloudGenOn, cloudGenNotify, cloudGenSupport,
+    cloudGenOn: cloudGenOnKeys, cloudGenNotify, cloudGenSupport,
     scheduleChars: characters.filter(isAmsg2EnabledForChar).length,
     awayChars: characters.filter(character => character.awayMessage?.enabled).length,
     mcpServers,
-    // cloudGenOn 每次渲染都是新数组，按内容比较。
-  }), [connected, enabled, worker, push, cronEnabled, instantEnabled, instantCapabilityBlocked, cloudGenOn.join(), cloudGenNotify, cloudGenSupport, characters, mcpServers]);
+    // cloudGenOnKeys 每次渲染都是新数组，按内容比较。
+  }), [connected, enabled, worker, push, cronEnabled, instantEnabled, instantCapabilityBlocked, cloudGenOnKeys.join(), cloudGenNotify, cloudGenSupport, characters, mcpServers]);
   const focusSwitch = (id: string) => {
     const target = document.getElementById(id);
     // 云端生成那几行的 id 在开关外面那层壳上
@@ -96,7 +107,7 @@ export default function AmsgOverview({ connected, active, enabled, cronEnabled, 
         <Switch size="sm" id={`${prefix}-master-switch`} aria-label="主动消息 2.0 总开关" aria-describedby={`${prefix}-master-description`} checked={connected && enabled} disabled={busy || !connected} onChange={() => onToggleEnabled()} />
       </div>
       {cronEnabled !== null && <section aria-labelledby={`${prefix}-cron-title`} className={SUB_ROW_CLASS}>
-        <h4 id={`${prefix}-cron-title`} className={`${SUB_ROW_TITLE_CLASS} ${paused ? '!text-slate-400' : ''}`}>后台任务</h4>
+        <h4 id={`${prefix}-cron-title`} className={`${SUB_ROW_TITLE_CLASS} ${paused ? '!text-slate-500' : ''}`}>后台任务</h4>
         <Switch size="sm" id={`${prefix}-cron-switch`} aria-label="后台任务" aria-describedby={`${prefix}-cron-description`} checked={cronEnabled} disabled={busy || !connected || !enabled} onChange={() => onToggleCron()} />
       </section>}
     </section>

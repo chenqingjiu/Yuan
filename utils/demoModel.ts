@@ -3,6 +3,7 @@
  * 给还没有模型服务的人（含应用审核人员）看聊天流程用。入口与取舍见 docs/fake-llm.md「应用内演示模式」。
  */
 import type { APIConfig } from '../types';
+import type { ApiCallMeta } from './apiCallLog';
 import { restoreFromFakeLlm, switchToFakeLlm } from './fakeLlmSwitch';
 
 /**
@@ -15,6 +16,14 @@ export const DEMO_MODEL_ID = 'fake/demo';
 export const isDemoModelUrl = (url: string): boolean => url.startsWith(`${DEMO_MODEL_BASE}/`);
 
 export const isOnDemoModel = (api: Pick<APIConfig, 'baseUrl'>): boolean => api.baseUrl === DEMO_MODEL_BASE;
+
+/** 每个用途已经请求过几次，示例按它轮换。只放内存，重开应用从头轮。 */
+const turns = new Map<string, number>();
+function nextDemoCall(purpose: string) {
+    const turn = turns.get(purpose) ?? 0;
+    turns.set(purpose, turn + 1);
+    return { purpose, turn };
+}
 
 /** 全局 fetch 包装里按地址选用的传输通道：直接调用假模型的请求处理函数。用到时才加载。 */
 export const demoModelFetch: typeof fetch = async (resource, init) => {

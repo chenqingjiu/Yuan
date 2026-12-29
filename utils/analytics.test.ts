@@ -86,10 +86,6 @@ const SCALE = {
     memoryCount: 1,
     maxMemoryCount: 1,
     maxMessageCount: 1,
-    yearReview: {
-        totalMessages: 1, groupMessages: 1, dateMessages: 1, calls: 1, palaceMemories: 1,
-        diaries: 1, galleryImages: 1, emojis: 1, bankTransactions: 1, songs: 1,
-    },
     storageBytes: 0,
     storageQuotaBytes: 1024 * 1024 * 1024,
     persistedStorage: false,
@@ -583,7 +579,7 @@ describe('规模档位', () => {
         });
 
         const payload = JSON.stringify(tracked[0][1]);
-        for (const raw of ['412', '388', '6431', '73519', '8642', '3917', '37', '1337', '13', '268', '743', '86', '137428992', '2147483648']) {
+        for (const raw of ['412', '388', '6431', '137428992', '2147483648']) {
             expect(payload).not.toContain(raw);
         }
         expect(tracked[0][1]).toMatchObject({
@@ -1231,6 +1227,95 @@ describe('非官方安装包', () => {
 });
 
 /**
+ * 求助卡片的次数是唯一不受开关和告知弹窗控制的一项（docs/analytics.md「求助卡片」）。
+ * 这一组走真实的地区与正式包判断，钉住：只有它能出去，别的事件一个都带不出去。
+ */
+describe('求助卡片计数', () => {
+    const app = { storeFresh: true, store: 'USA', system: 'US' };
+    async function setup(opts: { platform?: 'ios' | 'android' | null; release?: boolean; configured?: boolean; prepare?: () => void } = {}) {
+        native.platform = opts.platform === undefined ? 'ios' : opts.platform;
+        installFakeDom({ hostname: 'localhost' });
+        define('fetch', async (url: string, init: any) => {
+            sent.push({ url, init, body: JSON.parse(init.body) });
+            return { ok: true, status: 200, json: async () => ({ cache: 'cache-token' }) };
+        });
+        opts.prepare?.();
+        vi.doMock('./iosAppIdentity', () => ({ getIosReleaseStatus: async () => ({ release: opts.release ?? true }) }));
+        const a = await loadModule(opts.configured ?? true);
+        const { countSelfHarmCard } = await import('./selfHarmNoticeCount');
+        a.initAnalytics();
+        await a.whenAnalyticsNoticeResolved();
+        return { a, countSelfHarmCard };
+    }
+    let warn: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+    afterEach(() => { vi.doUnmock('./iosAppIdentity'); warn.mockRestore(); });
+
+    const off = () => { localStorage.setItem(NOTICE_KEY, 'done'); localStorage.setItem('os_analytics', '{"enabled":false}'); };
+    it.each([['开关关着', off], ['告知弹窗还没点', () => {}]])('%s：只发出这一条，前后的其他事件都不发', async (_, prepare) => {
+        const { a, countSelfHarmCard } = await setup({ prepare });
+        const before = JSON.stringify(localStorage);
+        a.trackEvent('打开见面');
+        await countSelfHarmCard(app);
+        a.trackEvent('打开记忆宫殿');
+        await settle();
+        expect(sent.map(r => r.body.payload.name)).toEqual(['显示求助卡片']);
+        expect(JSON.stringify(localStorage)).toBe(before);
+    });
+
+    it('请求里只有固定字段：不带属性、会话令牌、屏幕、语言、标题和版本号', async () => {
+        const { a, countSelfHarmCard } = await setup({ prepare: () => localStorage.setItem(NOTICE_KEY, 'done') });
+        await settle();
+        a.trackEvent('打开见面');
+        await countSelfHarmCard(app);
+        const request = sent[sent.length - 1];
+        expect(request.url).toBe(SEND_URL);
+        expect(request.init.credentials).toBe('omit');
+        expect(request.init.headers).toEqual({ 'Content-Type': 'application/json' });
+        expect(request.body).toEqual({
+            type: 'event',
+            payload: { website: WEBSITE_ID, hostname: 'sullyos-ios', url: '/', name: '显示求助卡片', id: 'crisis-card-count' },
+        });
+        // 参与统计时也只报一次，会话令牌不受影响
+        expect(sent.filter(r => r.body.payload.name === '显示求助卡片')).toHaveLength(1);
+        a.trackEvent('打开记忆宫殿');
+        expect(sent[sent.length - 1].init.headers['x-umami-cache']).toBe('cache-token');
+    });
+
+    it.each([
+        ['TestFlight 或开发包', { release: false }, app],
+        ['非美国区', {}, { ...app, store: 'JPN' }],
+        ['没配统计地址的构建', { configured: false }, app],
+        ['网页版', { platform: null }, app],
+        ['安卓包', { platform: 'android' as const }, app],
+    ])('%s：不发', async (_, opts, regions) => {
+        const { countSelfHarmCard } = await setup({ ...opts, prepare: off });
+        await countSelfHarmCard(regions);
+        expect(sent).toHaveLength(0);
+    });
+
+    it('不是官方包：不发，原因进日志', async () => {
+        deployment.source = 'unofficial';
+        const { countSelfHarmCard } = await setup();
+        await countSelfHarmCard(app);
+        expect(sent).toHaveLength(0);
+        expect(warn).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+        ['断网', () => Promise.reject(new TypeError('Failed to fetch'))],
+        ['服务器报错', async () => ({ ok: false, status: 500 })],
+    ])('%s：不抛错、不重试，原因进日志', async (_, reply) => {
+        const { countSelfHarmCard } = await setup({ prepare: off });
+        const request = vi.fn(reply);
+        define('fetch', request);
+        await countSelfHarmCard(app);
+        expect(request).toHaveBeenCalledOnce();
+        expect(warn).toHaveBeenCalledWith(expect.any(String), expect.any(Error));
+    });
+});
+
+/**
  * 首次告知弹窗：需要看到弹窗的人，点掉之前一条都不能发。
  * 需要看的是新安装（所有平台）和原生安装包的老用户；一直在用网页版的老用户不弹。
  */
@@ -1385,14 +1470,16 @@ describe('首次告知弹窗', () => {
         expect(source).not.toMatch(/from ['"][^'"]*analytics['"]/);
     });
 
-    it('告知状态是设备状态：各用户空间共用、不进备份、不随迁入独立用户', async () => {
+    it('开关和告知状态都是设备状态：各用户空间共用、不进备份、不随迁入独立用户', async () => {
         const a = await loadModule(true);
         const { isSharedSpaceKey } = await import('./userSpaces');
         const { privateLocalExcluded } = await import('./userSpaceBackup');
         const { canMigrateLocalKey } = await import('./independentUserRemap');
         expect(a.ANALYTICS_NOTICE_KEY).toBe(NOTICE_KEY);
-        expect(isSharedSpaceKey(NOTICE_KEY)).toBe(true);
-        expect(privateLocalExcluded(NOTICE_KEY)).toBe(true);
-        expect(canMigrateLocalKey(NOTICE_KEY)).toBe(false);
+        for (const key of [NOTICE_KEY, 'os_analytics']) {
+            expect(isSharedSpaceKey(key)).toBe(true);
+            expect(privateLocalExcluded(key)).toBe(true);
+            expect(canMigrateLocalKey(key)).toBe(false);
+        }
     });
 });

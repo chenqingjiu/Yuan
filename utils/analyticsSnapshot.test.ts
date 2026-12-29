@@ -340,6 +340,17 @@ describe('当前功能启用 · 三态不能塌成两态', () => {
         expect(collectFeatureFlags(poisonedSources({ amsg2Global: { ...connected, enabled: false } })).云端生成).toBe('关');
     });
 
+    it('见面、哔哔、查手机、记忆整理合占一格，不带空格，字数不超过 12', () => {
+        const connected = { workerUrl: 'https://w.example', initializedAt: 1 };
+        const of = (amsg2Global: object) => collectFeatureFlags(poisonedSources({ amsg2Global } as never)).其他云端生成;
+        expect(of(connected)).toBe('见通刷通接通机通忆开'); // 缺省云端生成开、完成时通知；记忆整理没有通知
+        expect(of({ ...connected, cloudGen: { date: { notify: false }, 'friend-reply': { enabled: false }, memory: { enabled: false } } })).toBe('见开刷通接关机通忆关');
+        // 存档里被塞了别的值，也只报写死的字
+        expect(of({ ...connected, cloudGen: { memory: { enabled: POISON.myName, notify: POISON.myName } } })).toBe('见通刷通接通机通忆开');
+        expect(of({ ...connected, enabled: false })).toBe('关');
+        expect(of({ workerUrl: 'https://w.example' })).toBe('关');
+    });
+
     it('「即时对话」那格只看私聊，不随日程等功能的云端生成开关变', () => {
         const flags = collectFeatureFlags(poisonedSources({
             amsg2Global: {
@@ -519,6 +530,13 @@ describe('当前外观 · 不泄漏用户自己捏的东西', () => {
         const dirty = collectAppearance({ launcherWidgetInstances: POISON.url, launcherCustomWidgets: POISON.url, launcherWidgetCss: 42 } as unknown as OSTheme, undefined);
         expectNoLeak(dirty);
         expect(dirty).toMatchObject({ 桌面加的组件: '0', 桌面自制模板: '0', 桌面组件样式: '没用' });
+        // 系统样式只在同一格后面加固定后缀，不出现内容
+        for (const [launcherWidgetCss, value] of [[undefined, '没用·系统样式'], [POISON.css, '用了·系统样式']]) {
+            const withSystem = collectAppearance({ launcherWidgetCss, systemCustomCss: POISON.css } as unknown as OSTheme, undefined);
+            expect(withSystem.桌面组件样式).toBe(value);
+            expectNoLeak(withSystem);
+        }
+        expect(collectAppearance({ systemCustomCss: 42 } as unknown as OSTheme, undefined).桌面组件样式).toBe('没用');
     });
 
     it('没设过的项报默认值，不缺席也不报 undefined', () => {
@@ -565,6 +583,14 @@ describe('当前角色设置 · 不泄漏角色内容', () => {
             'c1',
         );
         expect(quiet.离开后消息).toBe('有人开·带勿扰');
+    });
+
+    it('日程生成方式并在「日程与情绪」一格，只报固定取值；关着日程的角色不算', () => {
+        const report = (...extra: Record<string, unknown>[]) => collectCharSettings(extra.map(x => poisonedChar(x)), 'c1').日程与情绪;
+        expect(report({ scheduleGenerationMode: 'manual' })).toBe('都没开');
+        expect(report({ scheduleFeatureEnabled: true }, { scheduleGenerationMode: 'manual' })).toBe('有人开');
+        expect(report({ scheduleFeatureEnabled: true }, { scheduleFeatureEnabled: true, scheduleGenerationMode: 'manual' })).toBe('有人开·有人手动生成');
+        expect(report({ scheduleFeatureEnabled: true, scheduleGenerationMode: POISON.key })).toBe('有人开');
     });
 
     it('世界书限定场景只报有没有，不带条目标题、正文或场景令牌', () => {

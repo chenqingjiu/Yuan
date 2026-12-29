@@ -6,8 +6,9 @@
 //
 // 标记全部抄自真实提示词代码（出处写在每条后面）。顺序有讲究：情绪评估的提示词里整段包着
 // 主回复的系统提示词，所以先认辅助请求；都不像就当主回复。默认回复尽量是空操作
-// （空数组、changed:false），因为格式对但内容是假的回复会覆盖真实的记忆数据。
-// 改了这些提示词的开头，auxRequests.test.ts 会挂。
+// （空数组、changed:false），因为格式对但内容是假的回复会覆盖真实的记忆数据。只往里添新条目、不改旧数据的
+// （评论接话、查手机）给一两条测试内容，这样才看得到落库和界面。
+// 改了这些提示词的开头，auxRequests.test.ts 会挂；交云端代跑的请求由 cloudGen.test.ts 用真实的提示词和落地代码逐种核对。
 //
 // 会显示出来的文字分两套：demo=true 是应用内演示模式（模型名 fake/demo），审核人员和新用户看得到，
 // 用面向用户的「演示」措辞；其他 fake/* 是开发调试，保留「假模型」字样，一眼认出是假模型写的。
@@ -23,6 +24,8 @@ interface AuxDef {
 }
 
 const has = (...markers: string[]) => (text: string) => markers.some(m => text.includes(m));
+/** 查手机的提示词里先有一整段聊天记录，任务写在 `### [Task]` 之后，只看这一段。 */
+const phoneTask = (lastUser: string) => lastUser.split('### [Task]').pop() ?? '';
 /** 按模式挑文案：调试用的那句在前，演示用的在后。 */
 const say = (demo: boolean | undefined, debug: string, shown: string) => demo ? shown : debug;
 
@@ -117,6 +120,19 @@ export const AUX_KINDS = {
         // apps/Chat.tsx
         match: has('把以下内容翻译成中文。只输出翻译结果，不要任何解释。', 'Translate the following text to '),
         reply: (_t, _u, demo) => say(demo, '假模型译文。', '演示模式的示例译文。'),
+    },
+    'year-review': {
+        describe: '特别时光 · 年度报告点评',
+        // utils/yearReview/ai.ts YEAR_REVIEW_PROMPT_MARKER；letter 必填，其余字段可空
+        match: has('### [年度报告点评任务]'),
+        reply: (_t, _u, demo) => JSON.stringify({
+            opening: say(demo, '假模型的开场白。', '这是演示模式的开场白。'),
+            comments: { total: '', topChar: '', time: '', meet: '', life: '', habits: '' },
+            memories: [],
+            keywords: [{ word: say(demo, '假模型', '演示'), reason: say(demo, '测试用的关键词。', '演示模式的示例关键词。') }],
+            title: say(demo, '假模型称号', '演示称号'),
+            letter: say(demo, '这是假模型写的寄语。', '这是演示模式的示例寄语。'),
+        }),
     },
 } satisfies Record<string, AuxDef>;
 

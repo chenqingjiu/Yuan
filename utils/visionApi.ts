@@ -1,10 +1,13 @@
 import type { ApiPreset, Message, VisionApiConfig } from '../types';
 import { DB } from './db';
 import { getApiCallAmbientContext, type ApiCallMeta } from './apiCallLog';
-import { extractContent, safeFetchJson } from './safeApi';
+import { extractContent, safeFetchJson, type SafeFetchInit } from './safeApi';
 import { createOutputLimitError, isEmptyCompletionAtOutputLimit, MIN_FIXED_OUTPUT_TOKENS } from './outputLimit';
 import { resolveEffectiveSlot, slotFromPreset } from './apiSlots';
 import { isBlobRef } from './blobRef';
+import { throwIfAborted } from './abortSignal';
+import { isStillBusy } from './requestFailure';
+import { withReasoningEffort } from './reasoningEffort';
 
 export const VISION_DESCRIPTION_METADATA_KEY = 'visionDescription';
 
@@ -37,6 +40,7 @@ export const visionApiConfigFromPreset = (preset: ApiPreset, enabled = true): Vi
     baseUrl: slot.baseUrl,
     apiKey: slot.apiKey,
     model: slot.model,
+    reasoningEffort: slot.reasoningEffort,
     presetId: slot.presetId,
     presetFp: slot.presetFp,
   };
@@ -117,7 +121,7 @@ export async function describeImageWithVisionApi(
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${endpoint.apiKey.trim() || 'sk-none'}`,
       },
-      body: JSON.stringify({
+      body: JSON.stringify(withReasoningEffort({
         model: endpoint.model.trim(),
         messages: [{
           role: 'user',
@@ -129,7 +133,7 @@ export async function describeImageWithVisionApi(
         temperature: 0,
         max_tokens: MIN_FIXED_OUTPUT_TOKENS,
         stream: endpoint.stream ?? false,
-      }),
+      }, endpoint)),
       __sullyMeta: { ...callMeta, slotStream: endpoint.stream ?? false },
       // 识图的上限是写死的，设置里调不了：自己报，用短版文案
       __sullyAllowEmptyOutput: true,
@@ -160,6 +164,7 @@ export async function materializeVisionDescriptions(
   config?: VisionApiConfig | null,
   meta?: ApiCallMeta,
   stickerVision = false,
+  signal?: AbortSignal,
 ): Promise<Message[]> {
   if (config?.enabled !== true) return messages;
   if (!isVisionApiReady(config)) {
@@ -169,17 +174,32 @@ export async function materializeVisionDescriptions(
 
   const descriptionByImage = new Map<string, string>();
   const prepared: Message[] = [];
+  // 服务商一直忙时，后面每一张都要再白试几次：有一张重试用尽仍是忙，本轮就不再识图，留到下一轮
+  let busy: unknown;
+  const describe = async (imageUrl: string, describeMeta = meta): Promise<string> => {
+    throwIfAborted(signal);
+    if (busy) throw busy;
+    try {
+      return await describeImageWithVisionApi(imageUrl, config, describeMeta, signal && { signal });
+    } catch (error) {
+      throwIfAborted(signal);
+      if (isStillBusy(error)) busy = error;
+      throw error;
+    }
+  };
 
   for (const message of messages) {
     if (stickerVision && message.type === 'emoji' && message.role === 'user' && canDescribeImage(message.content) && !readVisionDescription(message)) {
       try {
-        const description = descriptionByImage.get(message.content) || await describeImageWithVisionApi(
-          message.content, config, { ...meta, purpose: '表情识图' },
-        );
+        const description = descriptionByImage.get(message.content) || await describe(message.content, { ...meta, purpose: '表情识图' });
         descriptionByImage.set(message.content, description);
         await DB.updateMessageMetadata(message.id, prev => ({ ...prev, visionDescription: description }));
         prepared.push({ ...message, metadata: { ...message.metadata, visionDescription: description } });
-      } catch { prepared.push(message); }
+      } catch (error) {
+        throwIfAborted(signal);
+        if (error !== busy) console.warn('[vision] 表情识图失败，本轮按名称发送', error);
+        prepared.push(message);
+      }
       continue;
     }
     if (message.type !== 'image') {
@@ -202,7 +222,7 @@ export async function materializeVisionDescriptions(
       continue;
     }
     const description = descriptionByImage.get(imageUrl)
-      || await describeImageWithVisionApi(imageUrl, config, meta);
+      || await describe(imageUrl);
     descriptionByImage.set(imageUrl, description);
 
     const metadata = {

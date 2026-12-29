@@ -5,6 +5,7 @@
 //   4. 日程 / 梦境的云端生成：不靠定时触发；只有开了「完成时通知」才看推送；
 //      Worker 不认识代跑时标红（交不上去），这条比通知没开优先。
 import { describe, expect, it } from 'vitest';
+import { CLOUD_GEN_SWITCHES } from './cloudGen/types';
 import { buildAmsgCapabilityRows, type AmsgCapabilityInput } from './amsgCapabilities';
 
 const healthy: AmsgCapabilityInput = {
@@ -18,7 +19,7 @@ describe('buildAmsgCapabilityRows', () => {
   it('全部就绪时全是绿勾，角色级能力写出几位角色', () => {
     const rows = buildAmsgCapabilityRows(healthy);
     expect(rows.every(row => row.state === 'ok')).toBe(true);
-    expect(rows.find(row => row.id === 'schedule')?.note).toBe('2 位角色已开');
+    expect(rows.find(row => row.id === 'schedule')?.note).toBe('2 位角色已开启');
   });
 
   it('总开关关掉时每一行都是红叉，即时对话说明聊天回到本机', () => {
@@ -75,6 +76,7 @@ describe('buildAmsgCapabilityRows', () => {
       expect(cloudGen({ cloudGenOn: [] })).toMatchObject({ state: 'off', note: '都在本机生成' });
       expect(cloudGen({ cloudGenOn: ['schedule'] })).toMatchObject({ state: 'ok', note: '已开：日程' });
       expect(cloudGen({}).note).toBe('');
+      expect(cloudGen({ cloudGenOn: ['memory'], cloudGenNotify: false })).toMatchObject({ state: 'ok', note: '已开启：记忆整理' });
     });
 
     it('不靠定时触发：暂停后台任务照常是绿勾', () => {
@@ -84,11 +86,11 @@ describe('buildAmsgCapabilityRows', () => {
     it('只有开了完成时通知才看推送；通知没开时写的是弹不出通知，不是送不到', () => {
       expect(cloudGen({ push: 'none', cloudGenNotify: false }).state).toBe('ok');
       expect(cloudGen({ push: 'checking', cloudGenNotify: false }).state).toBe('ok');
-      expect(cloudGen({ push: 'none' })).toMatchObject({ state: 'bad', cause: 'push', note: '通知没开，完成时不会弹通知' });
+      expect(cloudGen({ push: 'none' })).toMatchObject({ state: 'bad', cause: 'push', note: '通知未开启，完成时不会发送通知' });
     });
 
     it('Worker 不认识代跑时标红去后台维护，比通知没开优先', () => {
-      expect(cloudGen({ cloudGenSupport: 'unsupported' })).toMatchObject({ state: 'bad', cause: 'worker', note: '后台版本还不支持，需要更新' });
+      expect(cloudGen({ cloudGenSupport: 'unsupported' })).toMatchObject({ state: 'bad', cause: 'worker', note: '后台版本暂不支持，需要更新' });
       expect(cloudGen({ cloudGenSupport: 'unsupported', push: 'none' })).toMatchObject({ cause: 'worker' });
       expect(cloudGen({ cloudGenSupport: 'unknown' })).toMatchObject({ state: 'bad', cause: 'worker' });
       expect(cloudGen({ cloudGenSupport: 'checking' }).state).toBe('checking');

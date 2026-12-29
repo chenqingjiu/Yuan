@@ -1,5 +1,6 @@
+import { searchTerms } from '../../utils/textSearch';
 import React, { useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, CaretRight, MagnifyingGlass, X } from '@phosphor-icons/react';
+import { ArrowLeft, CaretRight, X } from '@phosphor-icons/react';
 import TokenImg from '../os/TokenImg';
 import { Icons } from '../../constants';
 import { AppID } from '../../types';
@@ -7,6 +8,7 @@ import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
 import { normalizeShortcutSearchText, shortcutSearchTerms, NAVIGATION_SLOT_APPS, ROOM_SHORTCUT_MODES, APP_SHORTCUT_ENTRIES, RESOURCE_SHORTCUT_APPS, hasShortcutChildren, getShortcutEntry, type NavigationShortcut, type ShortcutCharacter, type ShortcutResources } from '../../utils/navigationShortcuts';
 import './NavigationSlotPicker.css';
 import { setNavigationPickerOpen } from '../../utils/navigationBall';
+import { isAppDisabled } from '../../utils/disabledApps';
 
 type Option = { id: string; name: string; detail: string; icon?: string; avatar?: string; aliases?: string; onChoose: () => void };
 /** 设置页传进来的是完整角色资料，带头像就显示头像，没有再退回首字 */
@@ -34,7 +36,7 @@ function OptionList({ options }: { options: Option[] }) {
   }, []);
   const rowHeight = 68, start = Math.max(0, Math.floor(top / rowHeight) - 3);
   const visible = options.slice(start, start + Math.ceil(height / rowHeight) + 6);
-  return <div ref={viewport} className="navigation-picker-list" role="list" aria-label="快捷入口选项" style={{ height: Math.min(options.length * rowHeight, 340), maxHeight: '40dvh' }} onScroll={event => setTop(event.currentTarget.scrollTop)}>
+  return <div ref={viewport} className="navigation-picker-list overflow-y-auto" role="list" aria-label="快捷入口选项" style={{ height: Math.min(options.length * rowHeight, 340), maxHeight: '40dvh' }} onScroll={event => setTop(event.currentTarget.scrollTop)}>
     <div style={{ height: options.length * rowHeight, position: 'relative' }}>
       {visible.map((option, index) => {
         return <div key={option.id} role="listitem" aria-posinset={start + index + 1} aria-setsize={options.length}
@@ -110,7 +112,7 @@ export default function NavigationSlotPicker({ slot, characters, resources = EMP
   const modeName = ROOM_SHORTCUT_MODES.find(mode => mode.id === roomTab)?.name || entry?.name;
   const destination = () => ({ appId: appId!, ...(roomTab ? { roomTab } : {}), ...(entryId ? { entryId } : {}) });
   const options = useMemo<Option[]>(() => {
-    if (!appId) return NAVIGATION_SLOT_APPS.map(app => ({ id: app.id, name: app.name, detail: hasShortcutChildren(app.id) ? '可选择具体入口' : '打开 App', icon: app.icon, aliases: APP_SEARCH_ALIASES[app.id], onChoose: () => chooseApp(app.id) }));
+    if (!appId) return NAVIGATION_SLOT_APPS.filter(app => !isAppDisabled(app.id)).map(app => ({ id: app.id, name: app.name, detail: hasShortcutChildren(app.id) ? '可选择具体入口' : '打开 App', icon: app.icon, aliases: APP_SEARCH_ALIASES[app.id], onChoose: () => chooseApp(app.id) }));
     if (isRoomMode) return ROOM_SHORTCUT_MODES.map(mode => ({ id: mode.id, name: mode.name, detail: mode.detail, icon: 'Room', onChoose: () => { setRoomTab(mode.id); setQuery(''); } }));
     // 分区和具体内容没有自己的图标时沿用所属 App 的图标，不用单字方块
     const appIcon = NAVIGATION_SLOT_APPS.find(app => app.id === appId)?.icon;
@@ -122,18 +124,15 @@ export default function NavigationSlotPicker({ slot, characters, resources = EMP
     }));
     if (isResource) return (resources[appId] || []).map(item => ({ id: item.id, name: item.name, icon: appIcon, detail: `打开${modeName || appName}中的这项内容`, onChoose: () => onSelect({ ...destination(), resourceId: item.id, targetName: item.name }) }));
     return characters.map(character => ({ id: character.id, name: character.name, avatar: character.avatar || undefined,
-      detail: appId === AppID.Chat ? '进入与 ta 的聊天' : `打开 ta 的${modeName || appName}`,
+      detail: appId === AppID.Chat ? '进入与 TA 的聊天' : `打开 TA 的${modeName || appName}`,
       onChoose: () => onSelect({ appId, roomTab, ...(entryId ? { entryId } : {}), characterId: character.id, targetName: character.name }) }));
   }, [appId, roomTab, entryId, characters, resources, onSelect]);
   const searchKeys = useMemo(() => options.map(option => normalizeShortcutSearchText(`${option.name} ${option.detail} ${option.id} ${option.aliases || ''}`)), [options]);
   const filtered = useMemo(() => {
-    const terms = shortcutSearchTerms(deferredQuery);
+    const terms = searchTerms(deferredQuery);
     return terms.length ? options.filter((_, index) => terms.every(term => searchKeys[index].includes(term))) : options;
   }, [options, searchKeys, deferredQuery]);
-  return <div className="navigation-picker-overlay" onClickCapture={event => {
-    // Click (rather than pointerdown) avoids moving the dialog between press and release.
-    if (document.activeElement === search.current && event.target instanceof Element && !event.target.closest('.navigation-picker-search')) dismissSearch();
-  }}>
+  return <div className="navigation-picker-overlay">
     <div className="navigation-picker-backdrop" onClick={onClose} />
     <div ref={panel} className="navigation-picker" tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId}>
       {/* 出口只留右上角关闭；左上箭头只在有上一级时出现，用来退回上一级，不兼做关闭 */}

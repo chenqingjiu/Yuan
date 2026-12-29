@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { LifeRecord, LifeRecordSettings } from '../../types';
+import { WaterReminderField } from './LifeReminderField';
 import {
     FourPointStar,
     LifeIcons,
@@ -50,7 +51,7 @@ export const HydrationPanel: React.FC<HydrationPanelProps> = ({
                     numeral="01"
                     title={`${dateLabel}饮水刻度`}
                     rightSlot={
-                        <label className="flex items-baseline gap-1 text-[10.5px]" style={{ color: 'var(--lf-muted)' }}>
+                        <label className="flex items-baseline gap-1 text-xs" style={{ color: 'var(--lf-muted)' }}>
                             <span>日目标</span>
                             <input
                                 type="number"
@@ -130,6 +131,10 @@ export const HydrationPanel: React.FC<HydrationPanelProps> = ({
                         记一杯
                     </button>
                 </div>
+
+                <div className="pt-2 border-t border-dashed" style={{ borderColor: 'var(--lf-rule)' }}>
+                    <WaterReminderField settings={settings} onSaveSettings={onSaveSettings} />
+                </div>
             </OrnateTicketPlaque>
 
             {records.length > 0 && (
@@ -147,7 +152,7 @@ export const HydrationPanel: React.FC<HydrationPanelProps> = ({
                                     <span className="tabular-nums font-semibold">{r.payload?.amountMl || 200}ml</span>
                                     {r.payload?.drinkType ? <span>· {r.payload.drinkType}</span> : null}
                                     {r.recordedBy !== 'user' && (
-                                        <span className="text-[10px]" style={{ color: 'var(--lf-faint)' }}>
+                                        <span className="text-[11px]" style={{ color: 'var(--lf-muted)' }}>
                                             （{r.recordedByName || '角色'}代记）
                                         </span>
                                     )}
@@ -155,7 +160,7 @@ export const HydrationPanel: React.FC<HydrationPanelProps> = ({
                                 <button
                                     type="button"
                                     onClick={() => void onDeleteRecord(r)}
-                                    className="text-xs px-1.5 opacity-60 hover:opacity-100"
+                                    className="relative before:absolute before:-inset-y-3 before:-left-1 before:-right-3 before:content-[''] text-xs px-1.5 opacity-80 hover:opacity-100"
                                     style={{ color: 'var(--lf-muted)' }}
                                 >
                                     ✕
@@ -234,7 +239,7 @@ export const SleepPanel: React.FC<SleepPanelProps> = ({
                     numeral="01"
                     title={`${dateLabel}睡眠与夜休`}
                     rightSlot={
-                        <label className="flex items-center gap-1 text-[10.5px]" style={{ color: 'var(--lf-muted)' }}>
+                        <label className="flex items-center gap-1 text-xs" style={{ color: 'var(--lf-muted)' }}>
                             <span>早睡约定</span>
                             <input
                                 type="time"
@@ -271,7 +276,7 @@ export const SleepPanel: React.FC<SleepPanelProps> = ({
                 </div>
 
                 <div className="pt-2.5 space-y-2.5 border-t border-dashed" style={{ borderColor: 'var(--lf-rule)' }}>
-                    <div className="text-[10.5px]" style={{ color: 'var(--lf-muted)' }}>补记整段入睡与晨起时刻：</div>
+                    <div className="text-xs" style={{ color: 'var(--lf-muted)' }}>补记整段入睡与晨起时刻：</div>
                     <div className="grid grid-cols-2 gap-2">
                         <label className="flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs" style={{ background: 'var(--lf-card-alt)', border: '1px solid var(--lf-rule)' }}>
                             <span style={{ color: 'var(--lf-muted)' }}>入睡</span>
@@ -289,7 +294,7 @@ export const SleepPanel: React.FC<SleepPanelProps> = ({
                                     key={q}
                                     type="button"
                                     onClick={() => setQuality(q)}
-                                    className={`px-2.5 py-1 rounded-xl text-[10.5px] font-bold ${quality === q ? 'lf-btn-primary' : 'lf-btn-brass'}`}
+                                    className={`px-2.5 py-1 rounded-xl text-xs font-bold ${quality === q ? 'lf-btn-primary' : 'lf-btn-brass'}`}
                                 >
                                     {q}
                                 </button>
@@ -325,7 +330,7 @@ export const SleepPanel: React.FC<SleepPanelProps> = ({
                                             {[durStr, r.payload?.sleepAt && r.payload?.wakeAt ? `（${r.payload.sleepAt}~${r.payload.wakeAt}）` : '', r.payload?.note].filter(Boolean).join(' ')}
                                         </span>
                                         {r.recordedBy !== 'user' && (
-                                            <span className="text-[10px]" style={{ color: 'var(--lf-faint)' }}>
+                                            <span className="text-[11px]" style={{ color: 'var(--lf-muted)' }}>
                                                 · {r.recordedByName || '角色'}代记
                                             </span>
                                         )}
@@ -333,7 +338,7 @@ export const SleepPanel: React.FC<SleepPanelProps> = ({
                                     <button
                                         type="button"
                                         onClick={() => void onDeleteRecord(r)}
-                                        className="text-xs px-1.5 opacity-60 hover:opacity-100"
+                                        className="relative before:absolute before:-inset-y-3 before:-left-1 before:-right-3 before:content-[''] text-xs px-1.5 opacity-80 hover:opacity-100"
                                         style={{ color: 'var(--lf-muted)' }}
                                     >
                                         ✕

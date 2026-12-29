@@ -5,10 +5,17 @@
 
 import type { CloudGenLander, CloudGenPurpose } from '../types';
 
-const LOADERS: Record<CloudGenPurpose, () => Promise<{ lander: CloudGenLander }>> = {
+const LOADERS: Partial<Record<CloudGenPurpose, () => Promise<{ lander: CloudGenLander }>>> = {
   schedule: () => import('./schedule'),
   dream: () => import('./dream'),
+  'memory-extract': () => import('./memoryExtract'),
+  'memory-compress': () => import('./memoryCompress'),
+  'memory-digest': () => import('./memoryDigest'),
+  'memory-plate': () => import('./memoryPlate'),
 };
 
-export const loadCloudGenLander = async (purpose: CloudGenPurpose): Promise<CloudGenLander> =>
-  (await LOADERS[purpose]()).lander;
+export const loadCloudGenLander = async (purpose: CloudGenPurpose): Promise<CloudGenLander> => {
+  const load = LOADERS[purpose];
+  if (!load) throw new Error(`不支持的功能：${purpose}`);
+  return (await load()).lander;
+};

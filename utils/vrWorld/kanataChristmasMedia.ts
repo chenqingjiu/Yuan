@@ -3,7 +3,7 @@ export function isChristmasPhotoRef(value: unknown): value is string {
     return typeof value === 'string' && /^blobref:(?:b|img)_[A-Za-z0-9_]+$/.test(value);
 }
 
-/** Media-only archives carry the referenced file, never a replacement market record. */
+
 export function christmasPhotoFromMarket(raw: unknown): string | undefined {
     if (typeof raw !== 'string' || !raw.includes('"kanataChristmas"')) return;
     try {

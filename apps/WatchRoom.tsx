@@ -740,8 +740,8 @@ const WatchRoomApp: React.FC = () => {
                 i === history.length - 1 ? { ...m, content: `${scene}\n\n${m.content}` } : m
             );
             const built = await ContextBuilder.buildCharacterRequest(
-                { char: recallChar, user: userProfile, includeDetailedMemories: true, scene: 'apps.watchroom' } as any,
-                withScene as any,
+                { char: recallChar, user: userProfile, includeDetailedMemories: true, scene: 'apps.watchroom' },
+                withScene,
             );
 
             const res = await fetch(`${(api.baseUrl || '').replace(/\/+$/, '')}/chat/completions`, {

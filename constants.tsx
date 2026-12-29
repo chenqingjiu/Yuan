@@ -1,6 +1,6 @@
 import React from 'react';
 import { AppConfig, AppID } from './types';
-import { packageHas } from './utils/iosPackage';
+import { packageHas, type PackageFeature } from './utils/iosPackage';
 import {
   UserCircle,
   IdentificationCard,
@@ -38,6 +38,8 @@ import {
   RssSimple,
   CodeBlock,
   UsersFour,
+  SquaresFour,
+  Storefront,
 } from '@phosphor-icons/react';
 import SpaceManagerIcon from './components/os/SpaceManagerIcon';
 
@@ -79,9 +81,29 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   WishNews: ({ className }) => <RssSimple className={className} weight="regular" />,
   WishStudio: ({ className }) => <CodeBlock className={className} weight="regular" />,
   Harboric: ({ className }) => <UsersFour className={className} weight="regular" />,
+  AppManager: ({ className }) => <SquaresFour className={className} weight="regular" />,
+  AppMarket: ({ className }) => <Storefront className={className} weight="regular" />,
 };
 
-export const INSTALLED_APPS: AppConfig[] = [
+/**
+ * 只有部分构建带的 App 和它所属的功能，新增这类 App 只登记在这里：桌面清单、能不能打开、
+ * 分享来的模板组件怎么处理、世界书场景（utils/worldbookSceneEditing.ts）都由它推出（docs/ios-package.md）。
+ */
+const APP_FEATURES: Partial<Record<AppID, PackageFeature>> = {
+  [AppID.XhsFreeRoam]: 'xiaohongshu',
+  [AppID.XhsStock]: 'xiaohongshu',
+  [AppID.AppMarket]: 'customApps',
+  [AppID.CustomApp]: 'customApps',
+};
+
+/** 这份构建能不能进这个 App。不带的 App 不只是桌面上没图标：快捷导航、旧数据或别处直接打开也不进去，OSContext 的 openApp 用它拦。 */
+export const isAppInPackage = (appId: AppID): boolean => {
+  const feature = APP_FEATURES[appId];
+  return !feature || packageHas(feature);
+};
+
+/** 所有构建的内置 App。 */
+const ALL_APPS: AppConfig[] = [
   { id: AppID.Character, name: '神经链接', icon: 'Character', color: 'indigo' },
   { id: AppID.MemoryPalace, name: '记忆宫殿', icon: 'MemoryPalace', color: 'violet' },
   { id: AppID.Chat, name: 'Message', icon: 'Chat', color: 'green' },
@@ -109,18 +131,19 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.Harboric, name: 'Harboric', icon: 'Harboric', color: 'indigo' },
   { id: AppID.FAQ, name: '使用帮助', icon: 'FAQ', color: 'indigo' },
   { id: AppID.Gallery, name: '相册', icon: 'Gallery', color: 'orange' },
-  // iOS 包不带小红书，两个 App 不进桌面（docs/ios-package.md）；openApp 里另有一道闸。
-  ...(packageHas('xiaohongshu') ? [
-    { id: AppID.XhsFreeRoam, name: '自由活动', icon: 'XhsFreeRoam', color: 'rose' },
-    { id: AppID.XhsStock, name: '小红书图库', icon: 'XhsStock', color: 'red' },
-  ] : []),
+  { id: AppID.XhsFreeRoam, name: '自由活动', icon: 'XhsFreeRoam', color: 'rose' },
+  { id: AppID.XhsStock, name: '小红书图库', icon: 'XhsStock', color: 'red' },
   { id: AppID.Appearance, name: '外观', icon: 'Appearance', color: 'slate' },
   { id: AppID.Settings, name: '设置', icon: 'Settings', color: 'slate' },
   { id: AppID.SpecialMoments, name: '特别时光', icon: 'SpecialMoments', color: 'pink' },
   { id: AppID.Music, name: '音乐', icon: 'Music', color: 'rose' },
   { id: AppID.DesktopPet, name: '随行桌宠', icon: 'DesktopPet', color: 'amber' },
   { id: AppID.SpaceManager, name: '空间管家', icon: 'SpaceManager', color: 'violet' },
+  { id: AppID.AppManager, name: '应用管理', icon: 'AppManager', color: 'slate' },
+  { id: AppID.AppMarket, name: '应用市场', icon: 'AppMarket', color: 'blue' },
 ];
+
+export const INSTALLED_APPS: AppConfig[] = ALL_APPS.filter(app => isAppInPackage(app.id));
 
 /** 只在开发模式显示的 App：桌面（apps/Launcher.tsx）在开发模式外隐藏它们。 */
 export const DEV_ONLY_APP_IDS: ReadonlySet<string> = new Set([AppID.CharCreatorDev]);
@@ -150,6 +173,12 @@ export const LAUNCHER_WIDGET_ALLOWED_APPS: readonly string[] = INSTALLED_APPS
   .map(app => app.id);
 
 // 桌面上没有图标、但仍能从别处进去的 App。使用统计要靠这份补上中文名。
-export const HIDDEN_APP_NAMES: Partial<Record<AppID, string>> = {};
+export const HIDDEN_APP_NAMES: Partial<Record<AppID, string>> = {
+  [AppID.CustomApp]: '自定义 App',
+};
 
 export const DOCK_APPS = [AppID.Chat, AppID.GroupChat, AppID.Social, AppID.Settings];
+
+export const LAUNCHER_WIDGET_OMITTED_APPS: readonly string[] = ALL_APPS
+  .filter(app => !isAppInPackage(app.id))
+  .map(app => app.id);

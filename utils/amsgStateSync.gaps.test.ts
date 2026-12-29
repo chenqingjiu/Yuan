@@ -69,45 +69,6 @@ describe('utils 层直写 DB 后的内存回灌（事件名契约）', () => {
   });
 });
 
-// ─── 备份导入后的云端对账 ───
-
-describe('备份导入后跟 amsg2 云端对账', () => {
-  const importTail = () =>
-    sliceBetween(read(OS_CONTEXT), '// ─── 主动消息 2.0：导入后跟云端对一次账', 'setSysOperation({ status: \'idle\', message: \'\', progress: 100 })');
-
-  it('没配 worker 一个请求都不发', () => {
-    const tail = importTail();
-    expect(tail).toContain('ActiveMsgStore.getGlobalConfig()');
-    expect(tail).toMatch(/workerUrl\?\.trim\(\)[\s\S]*?if \(amsgWorkerUrl\)/);
-  });
-
-  it('无主任务（角色已不在新档里）逐个 cancel', () => {
-    const tail = importTail();
-    expect(tail).toContain('ActiveMsgClient.listAllTasks()');
-    expect(tail).toContain('knownCharIds.has(owner)');
-    expect(tail).toContain('ActiveMsgClient.cancelTask(');
-  });
-
-  it('任务没投影出主人时也当无主任务取消，不额外设门跳过', () => {
-    const tail = importTail();
-    expect(tail).not.toContain('hasCharIdProjection');
-    // 只有「主人还在新档里」才放过，其余（含没主人的）一律取消
-    expect(tail).toMatch(/if \(owner && knownCharIds\.has\(owner\)\) continue;[\s\S]*?cancelTask\(/);
-  });
-
-  it('导入进来的角色刷云端快照 + 凭据走同一个入口上传', () => {
-    const tail = importTail();
-    expect(tail).toContain('syncAmsgToolConfigAndPrompts(');
-    expect(tail).toContain('characters: importedChars');
-  });
-
-  it('整段 best-effort：云端够不着不让导入失败', () => {
-    const tail = importTail();
-    expect(tail).toMatch(/try \{[\s\S]*?\} catch \(e\) \{[\s\S]*?console\.warn/);
-    expect(tail).not.toContain('throw');
-  });
-});
-
 // ─── 其余打脏入口（补一行就够的那些，只钉「有没有接上」）───
 
 describe('其余打脏入口接线', () => {
@@ -166,8 +127,10 @@ describe('其余打脏入口接线', () => {
   it('Chat：日程编辑 / 删除 / 跨天重新生成 + 生活记录否决都打脏', () => {
     const src = read('../apps/Chat.tsx');
     for (const [start, end, expected] of [
-      ['const handleScheduleEdit', 'const handleScheduleDelete', 'markAmsgStateDirty('],
-      ['const handleScheduleDelete', 'const handleScheduleCoverChange', 'markAmsgStateDirty('],
+      // 编辑和删除都走它
+      ['const changeScheduleSlot', 'const handleScheduleEdit', 'markAmsgStateDirty('],
+      ['const handleScheduleEdit', 'const handleScheduleDelete', 'changeScheduleSlot('],
+      ['const handleScheduleDelete', 'const handleScheduleCoverChange', 'changeScheduleSlot('],
       ['const generateDailySchedule', 'const handleScheduleStyleChange', 'markAmsgStateDirty('],
       // 生活记录注入所有开了开关的角色 → ForAll
       ['const handleResolveLifeRecord', 'const handleManualTrigger', 'markAmsgStateDirtyForAll('],
@@ -192,7 +155,7 @@ describe('其余打脏入口接线', () => {
 
   it('ValentineEvent：节日事件消息落库后打脏', () => {
     const src = read('../components/ValentineEvent.tsx');
-    const fn = sliceBetween(src, 'const generateValentineMessage = async', '/** 点击屏幕推进对话 */');
+    const fn = sliceBetween(src, 'const generateValentineMessage = (cId: string) =>', '/** 点击屏幕推进对话 */');
     expect(fn).toMatch(/DB\.saveMessage\([\s\S]*?markAmsgStateDirty\(/);
   });
 });

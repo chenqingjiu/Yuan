@@ -10,6 +10,8 @@
 
 旧气泡收藏可能仍用 `blobref:` 存放本机图片，装扮库通过 `readBubbleDecoration` 先解析素材再校验可分享格式。读取失败要显示实际错误，不能永远显示「正在读取来源」；列表与详情的删除入口不依赖预览或来源读取成功，仍经过本机删除确认。来源未读出时不开放编辑或分享；不按同名自动合并或删除旧收藏。
 
+白框、气泡、心象的 CSS 编辑器带「选择元素」，在真实界面上点选后把选择器带回编辑器，见 [`beauty-element-picker.md`](./beauty-element-picker.md)。
+
 白框制作器保持旧 `ChromeCssEditor` 的兼容边界：通用类名、页面变量及旧选择器不作为保存失败的理由，不自动改写作者 CSS；仍检查语法和装扮文件格式。稳定 `.sully-*` 钩子是新作品提示词的推荐约定，气泡、心象等单项制作器继续限制各自范围。错误只显示前三条及总数，避免整屏重复红字。CSS 校验解析时区分注释、字符串、函数参数逗号和动画步骤。
 
 制作器输入即时更新草稿，预览在停笔 300 ms 后更新；保存和应用始终读取最新草稿，不等预览。缩略图仅在接近可视区域时构建，按帧串行处理并取消离屏任务；同一份预览数据通过 memo 避免无关状态变化引发重绘。独立预览的心象、转账和加号交互仍即时响应。
@@ -90,7 +92,7 @@ CSS 编辑器的旧预设及分享格式不迁移。CSS 分类保留 body portal
 
 三种模式共用时间文字节点 `.sully-chat-timestamp`。
 
-私聊和群聊的消息都由 `MessageItem` 渲染，类名和结构相同。群聊另在消息行上挂成员作用域类（`.sully-group-user-theme`、`.sully-group-member-theme-<序号>`、`.sully-group-default-theme`），组首成员气泡上方有发言人名 `.sully-chat-message-sender`，红包卡是 `.sully-chat-packet`，详见 [`group-chat.md`](./group-chat.md#消息渲染)。私聊和群聊按同一规则把消息并成一组：同一发言人（群聊里再区分是哪位成员）、相邻消息间隔不到 5 分钟。HTML 卡片所在的消息行带 `.sully-chat-message-module`，卡片外层带 `.sully-html-wrap`，按聊天细节微调的模块位置居中或贴气泡列，不带消息头像。「加载历史消息」按钮带 `.sully-chat-history-load`。
+私聊和群聊的消息都由 `MessageItem` 渲染，类名和结构相同。群聊另在消息行上挂成员作用域类（`.sully-group-user-theme`、`.sully-group-member-theme-<序号>`、`.sully-group-default-theme`），组首成员气泡上方有发言人名 `.sully-chat-message-sender`，红包卡是 `.sully-chat-packet`，详见 [`group-chat.md`](./group-chat.md#消息渲染)。私聊和群聊按同一规则把消息并成一组：同一发言人（群聊里再区分是哪位成员）、相邻消息间隔不到 5 分钟。HTML 卡片和音乐卡片所在的消息行带 `.sully-chat-message-module`，卡片外层带 `.sully-html-wrap`，按聊天细节微调的模块位置居中或贴气泡列，不带消息头像。「加载历史消息」按钮带 `.sully-chat-history-load`。
 
 云端即时对话那一轮跑过工具时，最后一条气泡下方显示工具记录胶囊 `.sully-chat-tool-trace`（「调用了工具：搜索网页 ×2 · 读取记忆」）。胶囊放在气泡列的正常文档流里，气泡下方的时间是绝对定位、贴着气泡列底边，所以会自动排在胶囊下面，两者不会叠在一起；改样式时不要把胶囊改成绝对定位或负外边距，否则又会压到时间上。胶囊自带浅底深字，任何壁纸上都看得清。布局字段 `chatHideToolTrace` 控制显示与否（默认显示），随角色装扮与整套预设保存；关掉只是不画，消息里的记录照常保留，再打开就回来。白框预览「普通聊天」第二条气泡带一份示例胶囊。
 
@@ -102,7 +104,7 @@ CSS 编辑器的旧预设及分享格式不迁移。CSS 分类保留 body portal
 
 「全部聊天」是收藏的汇总筛选，不是一种独立美化格式。复制提示词和协同提示词始终提供完整接口说明（包括 App 卡片、文件、日程和子类型），并保留布局与设计指导；接口参考不是必须全部输出的清单。实际输出默认保留原有聊天外壳、输入与头像结构，内容只要求普通聊天、语音条、转账、心象。各 App 卡片仅在用户明确点名时设计，未点名保留原样；局部作品只设计对应部分。
 
-- `utils/chatWhitebox.ts`：固定选择器分组、卡片种类、CSS 作用域和完整设计要求的唯一来源。白框编辑器复制给 AI 的提示词与协同工作白框制作共用；协同验证器同样接受 `.sully-psyche*`。
+- `utils/chatWhitebox.ts`：固定选择器分组、卡片种类、CSS 作用域和完整设计要求的唯一来源。白框编辑器复制给 AI 的提示词与协同工作白框制作共用；协同验证器同样接受 `.sully-psyche*`。每个登记的类名都有一句中文说明，`describeChatClass('sully-chat-card-title')` 返回「卡片标题」，没登记的返回 `undefined`；说明面向用户，写短名词。新增稳定类名时，分组清单和说明各补一条，说明互不相同，两条之间一眼能分清。类名和区分用的 data 属性取值是给用户美化用的对外约定，发布后不得改名或删除，登记过的名称和取值由 `utils/beautyNamesSnapshot.ts` 的快照核对。`utils/chatWhitebox.test.ts` 检查清单里的名字都在源码里（只写在注释里的不算）、都有说明，`components/` 和 `apps/` 里用到的稳定类名都已登记，每种样例卡片都带着必有的部件。
 - `components/chat/ChatCardSurface.tsx`：私聊/群聊共用的卡片边界。外层 `.sully-chat-card`，包含 `.sully-chat-card-surface` 和 `.sully-chat-card-content`。`data-card-kind` 对应 MessageType，`data-card-variant` 标识结算/日记等子类型，`data-role` 区分 user/assistant/system。旧卡片业务组件、操作回调和元数据继续保留，未写新 CSS 时保留原样。
 
 - `utils/psycheAppearance.ts`：心象样式目录、解析和外观字段白名单。旧 `thinkingChainStyle/CustomColors/CustomCss` 继续读取；全局默认是 `OSTheme.chatPsyche`。角色设置优先于全局。心象设置保留显示开关、手动翻译 API 和可按用户空间共用或角色覆盖的自定义心象提示词（默认留空，心象直接显示模型原生思考）；内置风格位于个性装扮「心象」，自定义颜色/CSS 在聊天装扮「心象」。翻译凭据、原文及译文不进入装扮分享。
@@ -112,13 +114,32 @@ CSS 编辑器的旧预设及分享格式不迁移。CSS 分类保留 body portal
 
 ### 预览与验收
 
-`utils/chatPreviewFixtures.ts` 维护纯虚构的消息样例，类型表覆盖全部 MessageType，供开发回归使用。用户菜单由 `utils/decorationPreviewScenes.ts` 按预设 parts 和 CSS 明确指向的选择器筛选：心象只有折叠/展开，气泡显示普通聊天与语音，整套白框显示四类基础内容。App 卡片只有明确的 data-card-kind（及可选 data-card-variant）或专用选择器才出现。菜单不提供全类型记录，CSS 注释和声明值不作为内容声明。
+`utils/chatPreviewFixtures.ts` 维护纯虚构的消息样例，类型表覆盖全部 MessageType，供开发回归使用。用户菜单由 `utils/decorationPreviewScenes.ts` 按预设 parts 和 CSS 明确指向的选择器筛选：心象只有折叠/展开，气泡显示普通聊天与语音，整套白框显示四类基础内容。App 卡片只有明确的 data-card-kind（及可选 data-card-variant）或专用选择器才出现，如 `.sully-chat-call-card` 对应通话回忆，`.sully-chat-system-notice` 对应系统提示。菜单不提供全类型记录，CSS 注释和声明值不作为内容声明。
 
 `ChatDecorationSample.tsx` 通过 React 静态渲染复用真实 MessageItem，不挂载副作用或事件处理，不读取聊天 DB，不发送消息、不生成语音、不执行支付和跳转。`BeautyPresetPreview` 将样例与作者 CSS 放入 Shadow DOM；个性装扮、白框编辑器和协同作品预览共用。缩略图只渲染首个相关场景，切换作品时不可沿用不受支持的场景。心象外观目录从 MessageItem 提取，避免再复制预设颜色。
 
-基础工具类单独编译为 `components/chat/chatPreview.generated.css`，不依赖浏览器 CDN Tailwind 是否扫描过某条真实消息，也不复制当前角色的自定义 CSS。命令 `pnpm build:chat-preview`；`pnpm dev` 和 `pnpm build` 自动先生成。新增布局类后需重新生成，不手改生成文件。
+基础工具类单独编译为 `components/chat/chatPreview.generated.css`，不依赖浏览器 CDN Tailwind 是否扫描过某条真实消息，也不复制当前角色的自定义 CSS。命令 `pnpm build:chat-preview`；`pnpm dev` 和 `pnpm build` 自动先生成。新增布局类后需重新生成，不手改生成文件。同一条命令还生成真实聊天用的 `chatRuntime.generated.css`，见下一节。
 
-HTML 卡片仍在独立 iframe 沙盒中；白框控制其外壳和排版，不越过沙盒修改 HTML 内容。预览头部/输入栏是有同名钩子的示例外壳，卡片内容复用真实渲染器。
+### 样式的先后
+
+真实聊天里，一个元素上的样式按下面的顺序叠加，优先级相同时后面的盖过前面的：
+
+1. **预编译工具类**（`components/chat/chatRuntime.generated.css`）：由 `components/chat/ChatRuntimeStyle.tsx` 装到 `<head>` 最前面，装一次后留着。它和第 3 项是同一批类名，只负责聊天第一次渲染时就有正确的布局，不用等浏览器编译；编译完成后以第 3 项为准。
+2. `index.html` 里的公共规则和入口 CSS。
+3. **页面 Tailwind** 在浏览器里生成的工具类，含 `short:`、`sm:` 等变体。同一元素上有两个同类的类（如 `w-2 w-5`）时，两份工具类都按类名排序，结果一致。
+4. 按需加载的组件 CSS（`components/chat/*.css` 等）。
+5. `ChatRuntimeStyle` 写在聊天节点里的三段：提示条兼容（`ChatNoticeCompat.css`）、左右让位（`chatSideInset.css`）、横屏收紧（`chatShort.css`）。它们要改掉工具类的结果，又要让作者的 CSS 盖得过，所以在页面样式之后、作品之前。
+6. **作者的 CSS**：布局微调、心象、白框、气泡、头像框，最后是守护样式。
+
+预编译工具类不放进聊天节点里：那样它排在第 3、4 项之后，叠在聊天上的弹窗、协同窗口里写的响应式类和组件 CSS 会被同名的普通类盖掉。第 5 项里也不放工具类。组件 CSS 里给卡片、面板兜底的规则写成 `:where(…)`，不和元素自己的工具类比先后（例：`ChatCardSurface.css` 的 `max-width`）。
+
+没有用 CSS 层叠层（`@layer`）：层里的规则输给所有不在层里的规则，包括页面 Tailwind 自带的基础重置，第一次渲染时工具类会被重置盖掉。
+
+`utils/chatRuntimeStyle.test.ts` 检查第 1 项的位置，以及第 5 项里没有放工具类。
+
+HTML 卡片仍在独立 iframe 沙盒中；白框控制其外层和排版，不越过沙盒修改 HTML 内容。预览头部/输入栏是有同名钩子的示例外壳，卡片内容复用真实渲染器。
+
+预览、缩略图和分享封面里没有弹窗（`.sully-chat-dialog`）、浮动提示（`.sully-toast`）、聊天提示条（`.sully-chat-strip`）和状态胶囊（`.sully-pill`）的样例，仅写了这几类的白框看上去和默认一样。检查它们要在真实界面里打开，用「选择元素」点到（见 [`beauty-element-picker.md`](./beauty-element-picker.md)）。
 
 ### 作者的写法
 
@@ -138,7 +159,136 @@ HTML 卡片仍在独立 iframe 沙盒中；白框控制其外壳和排版，不�
 .sully-psyche-card { border-radius: 18px !important; }
 ```
 
-普通卡片将 `.sully-chat-card-face` 挂在真正绘制底色的元素上，系统卡也只标记居中的卡面。银晕用这个入口绘制银纸、深银底和金色切角。带有原作配色的封面及图片上的控件用 `.sully-chat-card-media`，可换色的标题横幅用 `.sully-chat-card-banner`。转账沿用专属入口，七夕、520 和 HTML 作品保留各自的画面。
+普通卡片将 `.sully-chat-card-face`（底板）挂在真正绘制底色的元素上，系统卡也只标记居中的底板。银晕用这个入口绘制银纸、深银底和金色切角。带有原作配色的封面及图片上的控件用 `.sully-chat-card-media`，可换色的标题横幅用 `.sully-chat-card-banner`。转账沿用专属入口，七夕、520 和 HTML 作品保留各自的画面。
+
+内置白框会清掉卡片内按钮的底色、淡化边框颜色，已经套用的白框 CSS 又存在角色和主题里，改内置文件影响不到。自定义 App 快捷方式卡片的「打开」按钮因此始终带一圈与文字同色的描边（`ring-current`），不可用时整颗降低透明度，任何白框下都看得出是按钮、能不能点。
+
+除顶栏、输入栏和消息布局的主要类名外，以下位置也有稳定类名：
+
+| 位置 | 类名 |
+|---|---|
+| 顶栏 | `.sully-chat-online-status`、`.sully-chat-custom-status`、`.sully-chat-extra-action`、`.sully-chat-task-badge`（情绪分析中、记忆整理中） |
+| 多选栏 | 顶栏 `.sully-chat-selection-bar`、`-selection-cancel`、`-selection-count`；消息旁的圆圈 `-selection-check`；底部操作栏 `-selection-actions`、`-selection-action` |
+| 提示与历史 | `.sully-chat-poke`、`.sully-chat-system-notice`、`.sully-chat-history-load`、`-history-older`、`-history-newer`、`-history-end`、`-history-return`、`-history-latest` |
+| 消息下方 | `.sully-chat-send-progress`、`.sully-chat-output-limit-note`、`.sully-chat-output-limit-hint` |
+| 表情面板 | `.sully-chat-emoji-categories`、`.sully-emoji-thumb` |
+| 加号里的换气泡 | `.sully-chat-bubble-search`、`-bubble-chip`、`-bubble-pill`、`-bubble-danger`、`.sully-chat-swatch-dot` |
+| 加号里的功能按钮 | `.sully-chat-action`（带 `data-chat-action`）、`.sully-chat-action-icon`、`.sully-chat-action-label` |
+| 切换会话 | `.sully-chat-switch-title`、`-switch-item`、`-switch-avatar`、`-switch-badge`、`-switch-name`、`-switch-description` |
+| 圆点 | `.sully-chat-page-dot`、`.sully-chat-badge-dot` |
+| 心象 | `.sully-psyche-subtitle`、`-status`、`-parallel`、`-parallel-pair`、`-parallel-original`、`-parallel-translation`、`-translation-tools`、`-view-switch`、`-translation-error`、`-actions-button` |
+| 心象操作菜单 | `.sully-psyche-actions`、`-actions-title`、`-actions-item`、`-actions-cancel` |
+
+加号功能按钮的 `data-chat-action` 标明是哪个功能，取值登记在 `utils/chatWhitebox.ts` 的 `CHAT_ACTIONS`，私聊和群聊共用，例如 `.sully-chat-action[data-chat-action="transfer"]`。「发语音」另带 `.sully-chat-action-voice`。
+
+心象操作菜单挂在 `body` 下的弹窗里，选择器写 `.sully-psyche-actions-item`，前面不加 `.sully-chat-root` 或 `.sully-psyche`。
+
+确认弹窗（`.sully-confirm*`）属于系统界面，归系统样式。角色名片的类名以 `.chat-profile-` 开头，清单 `PROFILE_SELECTORS` 和中文说明 `describeProfileClass` 在 `utils/chatProfileAppearance.ts`，内部的栏目按钮、角色名、心声正文、单条情绪、日程条目，以及名片自己的编辑框、输入框和按钮都有各自的名称。「设定」栏目里嵌的是神经链接的编辑器，除整体 `.chat-profile-editor` 和设定输入框外没有名称。群聊列表、桌面、状态栏等聊天以外的界面见 [`system-beauty-names.md`](./system-beauty-names.md)。
+
+#### 卡片内部部件
+
+卡片内部的标题、描述、角标等节点带统一的部件类名 `sully-chat-card-<部件>`，用卡片整体的 `data-card-kind` 区分是哪种卡片：
+
+```css
+.sully-chat-card[data-card-kind="music_card"] .sully-chat-card-title { font-size: 15px; }
+.sully-chat-card[data-card-kind="music_card"] .sully-chat-card-subtitle { color: #7a6a9a !important; }
+```
+
+卡片从外到内是：`.sully-chat-card`（整体）、`-surface`（外壳）、`-content`（全部内容）、`-face`（绘制底色的底板），底板里才是头部、中部、底部。`-media` 是封面所在区域，`-cover` 是里面的图片本身。
+
+每个部件对应固定的一种信息，同一种信息在不同卡片上用同一个部件名：
+
+| 部件 | 标在什么上 |
+|---|---|
+| `-header` / `-body` / `-footer` | 头部、中部、底部三段区域 |
+| `-item` | 列表里的一条：商品、门店、评论、答题、逐拍回放、参数 |
+| `-label` | 品牌名、栏目名、小节名，以及数值前的名称（订单、合计、取餐码、好感度、事情经过） |
+| `-title` | 卡片或条目的主文字（歌名、商品名、门店名、题目、第几章） |
+| `-subtitle` | 标题下的一行、规格、作者、说话人、落款 |
+| `-desc` | 正文、描述、预览文字 |
+| `-quote` | 原话、点评、引用的原文 |
+| `-value` | 数字本身，可带单位：分数、件数、距离、点赞、回合、取餐码的号码 |
+| `-price` | 金额，包括合计与优惠 |
+| `-badge` | 状态短词和标签（已签收、失败、未达标、TA 已察觉） |
+| `-note` | 补充说明：整句的状态提示、报错、「共几条」「还有几项」、订单号 |
+| `-time` | 日期与时间 |
+| `-source` | 来源和归档标记（来自查手机、Shizuku Music、＋记忆） |
+| `-action` | 按钮和可点的文字 |
+| `-icon` / `-avatar` | 图标 / 头像 |
+| `-cover` | 图片本身，没有图片或加载失败时是占位元素；不标在图片外面的容器上 |
+
+- 每种卡片只带自己用到的部件。同一部件出现多次时（如点单卡的头部和每件商品都有标题），用 `-header`、`-item`、`-footer` 限定位置。
+- 部件类名只用来定位，默认不写任何样式。节点上原有的 Tailwind 类、内联颜色和层级是已发布美化的依赖，加新名字时只追加。内联颜色要用 `!important` 覆盖。`-media`、`-banner`、`-face`、`-surface`、`-content` 在内置白框里有规则，不能为了定位挂到新节点上。
+- 通话回忆卡的外层是 `.sully-chat-call-card[data-card-kind="call_card"]`，与契约票根一样不挂 `.sully-chat-card`：已发布的白框用 `.sully-chat-card[data-card-kind]` 统一重画卡片，挂上会改变它在这些白框下的样子。群红包的底板是 `.sully-chat-packet`，卡片整体的 `data-card-kind` 与转账同为 `transfer`。
+- 桌宠发来的明信片、观察卡和表情包存成 `score_card`，用 `data-card-variant` 的 `pet_postcard`、`pet_view_card`、`pet_sticker_pack` 区分。
+- 转账、协同文件、契约票根和七夕卡用各自前缀的类名，不重复加部件名。文件卡只有扩展名角标和底部说明用部件名。
+  - 契约票根：`.tc-chat-ticket`，内部是 `.tc-chat-ticket-head`、`-brand`、`-badge`、`-title`、`-meta`、`-seal`、`-note`、`-foot`。
+  - 七夕卡：`.qixi-chat-card`，内部是 `.qixi-chat-card__body`、`__eyebrow`、`__title`、`__en`、`__summary`、`__pair`、`__stats`、`__nodes`、`__footer`、`__orbit`、`__moon`。
+- HTML 卡片的内容在沙盒里，只能调整外层，下方源码栏是 `.sully-html-source-bar`、`.sully-html-source-toggle`、`.sully-html-copy-button`。`.sully-html-wrap` 和 `.sully-chat-message-module` 由 HTML 卡片与音乐卡片共用；只改 HTML 卡片时写 `.sully-chat-card[data-card-kind="html_card"]`。
+
+#### 弹窗与提示条
+
+聊天里的弹窗、浮动提示、状态胶囊和提示条归白框写，不属于气泡的范围。清单和说明在 `utils/chatWhitebox.ts`，私聊和群聊共用。
+
+弹窗只有一套部件名，靠 `data-chat-dialog` 区分是哪个弹窗，取值登记在 `CHAT_DIALOGS`。整体 `.sully-chat-dialog` 与遮罩 `.sully-chat-dialog-backdrop` 是并列的两个元素，各带一份标识：
+
+```css
+/* 所有弹窗 */
+.sully-chat-dialog { border-radius: 14px !important; }
+/* 只改消息操作菜单 */
+.sully-chat-dialog[data-chat-dialog="message-options"] .sully-chat-dialog-title { color: #7a4b2a; }
+/* 只改菜单里的删除键 */
+.sully-chat-dialog[data-chat-dialog="message-options"] .sully-chat-dialog-item[data-chat-dialog-item="delete"] { background: #ffe9e6 !important; }
+```
+
+| 部件 `.sully-chat-dialog-…` | 标在什么上 |
+|---|---|
+| `-header` / `-title` / `-subtitle` / `-close` | 头部、主标题、标题下的一行、关闭键或返回键 |
+| `-body` / `-footer` | 可滚动的内容区、底部按钮区 |
+| `-section` / `-section-header` / `-section-title` / `-section-desc` | 一组设置、分组的标题行、分组标题、分组概述 |
+| `-label` / `-desc` / `-note` | 栏目名与字段名、正文与功能说明、次要说明（共几条、第几页、空列表、报错文字） |
+| `-callout` | 带底色的提示块，含带底色的报错 |
+| `-item` / `-item-title` / `-item-desc` | 列表、菜单、设置里的一条，它的名称和说明 |
+| `-icon` / `-avatar` / `-image` | 图标、头像、图片 |
+| `-badge` / `-value` / `-time` | 小标签、数字、时间 |
+| `-input` / `-input-wrap` / `-switch` / `-slider` | 输入框与下拉框、金额框这类画在输入框外面的外框、开关、滑杆 |
+| `-choice` / `-choice-group` / `-check` | 几选一的每个选项、分段控件的轨道、勾选标记 |
+| `-primary` / `-secondary` / `-danger` / `-action` | 主按钮、次要按钮、危险按钮、行内小按钮 |
+
+- 转账详情 `.sully-chat-transfer-dialog`、心象操作菜单 `.sully-psyche-actions` 和角色名片沿用自己的类名，不带 `.sully-chat-dialog`。
+- 条目名称用 `-item-title`，不用 `-title`：改弹窗标题时条目不会跟着变。
+- 操作菜单（消息、表情包、分类）里的按钮都是 `-item`，另带 `data-chat-dialog-item`，取值登记在 `CHAT_DIALOG_ITEMS`。
+- 选中的选项和条目、已勾选的圆圈带 `data-selected="true"`，分段控件的选项也一样；开关用自带的 `aria-checked="true"`。
+- 公共组件 `Modal` 的 `chatDialog` 属性传标识，外层部件由它带上；不传时不输出任何聊天名称，别的应用里的弹窗不受影响。新增聊天弹窗时登记标识、传入属性，再标内部部件。
+- 语音输入、发送异常说明和外挂字幕设置是原生 `<dialog>`，名称在 `<dialog>` 上，遮罩写 `.sully-chat-dialog::backdrop`。
+- 字幕保存提醒（`subtitle-save`）嵌在字幕设置（`subtitle-settings`）里，日程项的长按菜单（`schedule-item`）嵌在日程与情绪（`schedule`）里，给外层写的部件样式对里面的同样生效。只改外层时在末尾加 `:not([data-chat-dialog="schedule-item"] *)`，「选择元素」给出的选择器已经带上。再出现嵌套的弹窗时登记到 `utils/elementPicker.ts` 的 `NESTED_DIALOGS`。
+- 云端生成说明（`cloud-gen`）由系统外壳绘制，和「云端生成」胶囊一样在各应用里都带名称，白框样式只在聊天时生效。
+- 弹窗大多挂在 `.sully-chat-root` 之外，选择器前不加它，也继承不到写在它上面的变量。顶栏里的情绪列表和情绪详情在它之内。
+- 选项里显示气泡真实颜色的色点没有名称，改掉会误导选择。
+
+其余几类：
+
+| 界面 | 类名 | 区分用的属性 |
+|---|---|---|
+| 浮动提示 | `.sully-toast`、`-icon`、`-text` | `data-toast` 为 `success`、`error`、`info` |
+| 状态胶囊 | `.sully-pill`、`-icon`、`-title`、`-note`、`-dots` | `data-pill`，取值登记在 `PILLS` |
+| 聊天提示条 | `.sully-chat-strip`、`-title`、`-desc`、`-action`、`-close` | `data-chat-strip`，取值登记在 `CHAT_STRIPS` |
+| 等待回复 | `.sully-chat-typing`、`-avatar`、`-bubble`、`-note`、`-dot` | |
+| 生成状态提示 | `.sully-chat-generation` | |
+| 转发记录展开页的消息 | `.sully-chat-forward-message`、`-sender`、`-bubble` | `data-role` 为 `user`、`assistant` |
+| 多选操作按钮 | `.sully-chat-selection-action` | `data-selection-action` 为 `favorite`、`forward`、`delete` |
+
+浮动提示和多数胶囊由系统外壳绘制，在各应用里都会出现；白框 CSS 只在会话页加载，所以样式只在聊天时生效。名称不用 `sully-chat-` 开头。
+
+以下界面不开放，没有名称：
+
+- 聊天装扮页、装扮制作器和日程卡片美化面板：样式写坏时要靠它们还原。
+- 自助求助卡片、AI 服务同意、自定义应用请求调用模型的确认卡、失败提示和举报入口：内容必须完整可读，不接受改动。
+- 协同工作、点单小程序、小剧场、群小游戏、表情库、收藏、对话校准、相机、看大图、裁剪图片、明信片等整页工具：各有独立版式。节日活动、520 信纸和切换角色时的过场保留各自的画面。
+- 弹窗里嵌的 API 配置表单，及其选择预设、编辑预设、选择模型、填写密钥的弹窗和保存提示：与设置共用，样式写坏会影响填写配置。
+- 哔哔新互动提醒、通话中与见面中横条：由系统外壳绘制，未命名。
+
+乐谱未指定 `coverStyle` 时，封面带 `.sully-chat-card-media[data-default-cover="true"]`。黑猫织雪只替换这种默认封面，作者选过的配色继续保留。好友圈分享与评论进入独立预览时会加载对应的折叠卡片样式。
 
 外壳变量不强制抹除各卡片原有的内部背景；需要重画内容区时使用 `.sully-chat-card-content` 的后代选择器并覆盖相应内联样式。不要隐藏转账金额、状态、接收/退回、文件打开或返回/发送按钮。图片和表情保持比例，长文字能换行，避免持续模糊动画。
 

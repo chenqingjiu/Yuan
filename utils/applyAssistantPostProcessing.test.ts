@@ -357,6 +357,14 @@ describe('SAR Chat 特殊格式气泡对齐', () => {
         expect(messages[0].replyTo?.id).toBe(quotedUserMsg.id);
     });
 
+    it('纯颜文字外显逐泡保存，不吞掉动作后的回答，不覆盖原话', async () => {
+        const charId = 'sar-kaomoji';
+        await applyAssistantPostProcessing('（抬头）\n别走。\n再抱一下嘛。', surfaceCtx(charId, '(╥﹏╥)\n(っ；ω；)っ'));
+        const messages = (await DB.getRecentMessagesByCharId(charId, 10)).filter(m => m.role === 'assistant');
+        expect(messages.map(m => m.content)).toEqual(['（抬头）', '别走。', '再抱一下嘛。']);
+        expect(messages.map(m => m.metadata?.sarModuleSurface?.surface)).toEqual([undefined, '(╥﹏╥)', '(っ；ω；)っ']);
+    });
+
     it('把内置翻译块还原成最终落库的一条双语气泡', () => {
         const raw = [
             '<翻译><原文>もう知らない。</原文><译文>不管你了。</译文></翻译>',
@@ -856,7 +864,7 @@ describe('ctx.spokenAt — 日程改动按说出口那一刻判', () => {
         );
 
         expect(notifyScheduleChangeFailed).toHaveBeenCalledTimes(1);
-        expect(notifyScheduleChangeFailed.mock.calls[0][0]).toContain('没有找到对得上的时段');
+        expect(notifyScheduleChangeFailed.mock.calls[0][0]).toContain('未找到匹配的时段');
     });
 });
 

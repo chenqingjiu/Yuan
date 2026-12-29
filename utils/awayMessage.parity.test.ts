@@ -30,6 +30,7 @@ vi.mock('./safeApi', async (importOriginal) => ({
 import * as activeMsgClient from './activeMsgClient';
 import { runLocalAwayMessages, runLocalProactiveTurn } from './awayMessage';
 import { ChatPrompts } from './chatPrompts';
+import * as customAppShortcuts from './customApps/shortcuts';
 import { DB } from './db';
 import { safeFetchJson } from './safeApi';
 import { buildAwayTaskInstruction } from './amsgFireSchedule';

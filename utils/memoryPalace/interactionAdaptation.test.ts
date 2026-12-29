@@ -180,7 +180,7 @@ describe('M2 ChatApp interaction adaptation', () => {
             [message('user', '我过啦！！！')],
             undefined,
             undefined,
-            { entryPoint: 'vr_world' },
+            { entryPoint: 'world_home' },
         );
 
         expect(trace.interactionAdaptation?.status).toBe('out_of_scope');

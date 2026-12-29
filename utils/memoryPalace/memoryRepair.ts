@@ -10,7 +10,7 @@ import type {
     RemoteVectorConfig,
 } from './types';
 import { updateStoredMemoryNode } from './vectorStore';
-import { formatMemoryDateWithDistance } from './memoryDate';
+import { formatMemoryDateWithDistance, formatMemoryNodeDate } from './memoryDate';
 
 export type RepairNodeKind = 'summary' | 'live' | 'archived' | 'standalone';
 
@@ -84,12 +84,12 @@ function searchableMemoryText(node: MemoryNode): string {
 /**
  * 用户主动修补时的本地模糊搜索。
  * 支持多关键词、不完整连续片段和有序缺字匹配；不调用向量或模型 API。
+ * 返回全部匹配，显示几条由界面决定，总数才报得准。
  */
 export function filterEditableMemoryNodes(
     nodes: MemoryNode[],
     query: string,
     recalledIds: Iterable<string> = [],
-    limit: number = 30,
 ): RepairNode[] {
     const terms = query
         .normalize('NFKC')
@@ -122,7 +122,6 @@ export function filterEditableMemoryNodes(
             || b.node.importance - a.node.importance
             || b.node.createdAt - a.node.createdAt
         )
-        .slice(0, limit)
         .map(({ node }) => ({
             node,
             kind: repairNodeKind(node),
@@ -134,10 +133,9 @@ export async function searchEditableMemories(
     charId: string,
     query: string,
     recalledIds: Iterable<string> = [],
-    limit: number = 30,
 ): Promise<RepairNode[]> {
     const nodes = await MemoryNodeDB.getByCharId(charId);
-    return filterEditableMemoryNodes(nodes, query, recalledIds, limit);
+    return filterEditableMemoryNodes(nodes, query, recalledIds);
 }
 
 /** MemoryNode 当前只可靠保存到“日”；12:00 常是日期占位，不能伪装成精确时分。 */
@@ -250,13 +248,15 @@ function snapshotCandidates(snapshot: RecallRepairSnapshot): Array<{
     date: string;
     content: string;
 }> {
+    const now = Date.now();
     const candidates = snapshot.standalone.map(item => ({
         id: item.node.id,
         scope: '独立记忆（本轮召回）',
-        date: formatRepairMemoryDate(item.node.createdAt),
+        date: formatMemoryNodeDate(item.node, now) || '日期不详',
         content: item.node.content,
     }));
     snapshot.boxes.forEach(group => {
+        const nodeMap = new Map(group.nodes.map(entry => [entry.node.id, entry.node]));
         group.nodes.forEach(item => {
             const stateLabel = item.kind === 'archived'
                 ? '（已归档，本轮未注入，仅供核对）'
@@ -264,7 +264,7 @@ function snapshotCandidates(snapshot: RecallRepairSnapshot): Array<{
             candidates.push({
                 id: item.node.id,
                 scope: `事件盒「${group.box.name}」/${item.kind === 'summary' ? '盒摘要' : item.kind === 'archived' ? '归档子节点' : '活跃子节点'}${stateLabel}`,
-                date: formatRepairMemoryDate(item.node.createdAt),
+                date: formatMemoryNodeDate(item.node, now, group.box, id => nodeMap.get(id)) || '日期不详',
                 content: item.node.content,
             });
         });
@@ -296,6 +296,7 @@ export async function diagnoseRecallIssue(params: {
     userConcern: string;
     userMessage?: string;
     assistantReply?: string;
+    signal?: AbortSignal;
 }): Promise<MemoryRepairDiagnosis> {
     const { apiConfig, snapshot } = params;
     if (!apiConfig.baseUrl?.trim() || !apiConfig.model?.trim()) {
@@ -352,6 +353,7 @@ ${candidateText}`;
         `${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`,
         {
             method: 'POST',
+            signal: params.signal,
             headers: {
                 'Content-Type': 'application/json',
                 Authorization: `Bearer ${apiConfig.apiKey || 'sk-none'}`,

@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
-import { ActiveMsgStore, exportAmsg2GlobalConfig, importAmsg2GlobalConfig } from './activeMsgStore';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { ActiveMsgStore, exportAmsg2GlobalConfig, foreignWorkerAddress, importAmsg2GlobalConfig } from './activeMsgStore';
 import type { Amsg2ExpiredNoticeRecord } from '../types';
 
 // fake-indexeddb 已通过 test-setup.ts 自动注入. 跨测试 deleteDatabase 会被单例连接

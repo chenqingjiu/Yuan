@@ -445,3 +445,84 @@ export function parsePlateLlmReply(reply: string): PlateLLMItem[] {
     return safeParseJsonArray(reply || '')
         .filter(item => item && typeof item.text === 'string' && isPlateRoom(item.room)) as PlateLLMItem[];
 }
+
+export const buildPlateMessages = (args: Parameters<typeof buildPlateConsolidationPrompt>[0]): Array<{ role: 'system' | 'user'; content: string }> => [
+    { role: 'system', content: buildPlateConsolidationPrompt(args) },
+    { role: 'user', content: PLATE_USER_TURN },
+];
+
+
+export function mergePlateItems(
+    room: PlateRoom,
+    current: PlateEntry[],
+    items: Array<Pick<PlateLLMItem, 'text' | 'basedOn' | 'tag'>>,
+    snapshot: PlateSnapshotRef,
+    now: number,
+): PlateEntry[] | null {
+    const byId = new Map(current.map(e => [e.id, e]));
+    const merged: PlateEntry[] = [];
+    const usedIds = new Set<string>();
+    let dropped = 0;
+
+    for (const item of items) {
+        const baseId = snapshotIdOf(room, item.basedOn, snapshot.entryIds);
+        const base = baseId === undefined ? undefined : byId.get(baseId);
+        if (baseId !== undefined && !base) { dropped++; continue; }
+
+        let text = (item.text || '').replace(/\s+/g, ' ').trim();
+        if (!text) continue;
+        if (base && base.text !== text && editedSince(base, snapshot.at)) {
+            console.warn(`🚪 [RoomPlate] 「${room}」这条在快照之后被本地改过，保留本地那份文本`);
+            text = base.text;
+        }
+        if (text.length > PLATE_ENTRY_HARD_MAX_CHARS) {
+            text = text.slice(0, PLATE_ENTRY_HARD_MAX_CHARS);
+        }
+        if (room === 'bedroom' && violatesBedroomRule(text)) {
+            console.warn(`🚪 [RoomPlate] 卧室门牌拦截关系命名条目（${text.length} 字）`);
+            continue;
+        }
+        const tag = (item.tag || '').replace(/\s+/g, '').slice(0, 6) || undefined;
+
+        // 没标 basedOn、但同文本的条目已经在：按原样保留，不当新条目重开
+        const kept = base && !usedIds.has(base.id) ? base : current.find(e => e.text === text && !usedIds.has(e.id));
+        if (kept) {
+            usedIds.add(kept.id);
+            merged.push({
+                ...kept,
+                text,
+                tag: tag ?? kept.tag,
+                updatedAt: kept.text === text ? kept.updatedAt : now,
+                sourceCount: kept.sourceCount + 1,
+            });
+        } else {
+            merged.push({ id: generateEntryId(), text, tag, firstLearnedAt: now, updatedAt: now, sourceCount: 1 });
+        }
+    }
+    if (dropped > 0) console.warn(`🚪 [RoomPlate] 「${room}」丢掉 ${dropped} 条陈旧结果：它们保留的条目在快照之后已经被删掉了`);
+    // 一条能用的都没有（保留的条目已删、被卧室规则拦下、空文本）：门牌不动，拿空列表落库会把整块抹掉
+    if (merged.length === 0) return null;
+
+    const cap = PLATE_ENTRY_CAPS[room];
+    const result = merged.slice(0, cap);
+    const seen = new Set([...snapshot.entryIds, ...result.map(e => e.id)]);
+    const born = current.filter(e => !seen.has(e.id));
+    if (born.length === 0) return result;
+
+    // 裁之前先给新增的留位子：整理结果占满上限时直接截断会把它们整批扔掉，而它们的来源早就打过 digestedAt，
+    // 不会再有第二次。留一半封顶：它们还没被整理过，也不该把刚排好的那份整块挤出去。
+    const bornQuota = Math.min(born.length, Math.max(1, Math.floor(cap / 2)));
+    const kept = [...result.slice(0, cap - bornQuota), ...born].slice(0, cap);
+
+    const keptIds = new Set(kept.map(e => e.id));
+    const lostBorn = born.filter(e => !keptIds.has(e.id)).length;
+    const lostMerged = result.filter(e => !keptIds.has(e.id)).length;
+    if (lostBorn > 0) {
+        console.warn(`🚪 [RoomPlate] 「${room}」快照之后新增的条目有 ${lostBorn} 条挤不进上限，已经丢掉（来源已消化，不会再来一次）`);
+    }
+    if (lostMerged > 0) {
+        console.warn(`🚪 [RoomPlate] 「${room}」整理结果有 ${lostMerged} 条挤不进上限，让位给快照之后新增的条目`);
+    }
+    return kept;
+}
+

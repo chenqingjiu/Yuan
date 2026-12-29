@@ -1,16 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WORLDBOOK_SCENE_CATEGORIES, isWorldbookSceneAllowed, isWorldbookSceneEnabled, sanitizeWorldbookScenes } from './worldbookScenes';
 import {
-    WORLDBOOK_SCENE_CATEGORIES,
     getWorldbookSceneCategoryState,
-    isWorldbookSceneAllowed,
-    isWorldbookSceneEnabled,
     getWorldbookSceneRows,
     normalizeWorldbookScenes,
-    sanitizeWorldbookScenes,
     setAllWorldbookScenes,
     setWorldbookScene,
     setWorldbookSceneCategory,
-} from './worldbookScenes';
+} from './worldbookSceneEditing';
+
+/** 按构建变量重新载入面板用的函数。 */
+const editingIn = async (env: Record<string, string>) => {
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    vi.resetModules();
+    return import('./worldbookSceneEditing');
+};
+afterEach(() => { vi.unstubAllEnvs(); });
 
 describe('世界书生效场景 · 令牌语义', () => {
     it('undefined / null 表示所有场景，[] 表示哪里都不生效', () => {

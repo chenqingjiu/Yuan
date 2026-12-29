@@ -231,3 +231,25 @@ export async function generateSlotTheater(
         return null;
     } finally { finish(); }
 }
+
+
+export const THEATER_KEY_PREFIX = 'schedule-theater:';
+
+export function isSameSlot(a: ScheduleSlot, b: ScheduleSlot): boolean {
+    return a.startTime === b.startTime && a.activity === b.activity
+        && a.description === b.description && a.location === b.location;
+}
+
+export const theaterGenerationKey = (schedule: DailySchedule, slot: ScheduleSlot) => `${THEATER_KEY_PREFIX}${schedule.id}:${slot.startTime}`;
+
+/** 刚写进库的演出。界面重读日程要晚一步，还可能失败，先从这里取，不让播放器落到「没有内容」。 */
+const landedTheaters = new Map<string, { generatedAt: number; slot: ScheduleSlot; theater: SlotTheater }>();
+
+/** 补上刚生成、界面手里的日程还没带上的演出；日程换过一份、时段改过的不补。 */
+
+export function withLatestTheater(schedule: DailySchedule, slot: ScheduleSlot): ScheduleSlot {
+    const landed = landedTheaters.get(theaterGenerationKey(schedule, slot));
+    return landed && landed.generatedAt === schedule.generatedAt && isSameSlot(landed.slot, slot)
+        // 同一段也用这里的对象：重读后换成内容相同的新对象，播放器会从头播
+        && landed.theater.generatedAt >= (slot.theater?.generatedAt ?? 0) ? { ...slot, theater: landed.theater } : slot;
+}

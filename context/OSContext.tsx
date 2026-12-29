@@ -91,6 +91,10 @@ import type { LlmRequestInit } from '../utils/llmEndpoint';
 import { rewriteStaleWorkerUrl } from '../utils/proxyWorker';
 import { gateXhsForPackage } from '../utils/xhsMcpConfig';
 import { IS_IOS_PACKAGE, packageHas } from '../utils/iosPackage';
+import type { CustomAppLaunch, CustomAppPackage } from '../utils/customApps/types';
+import { customAppPlaysSound, primeCustomAppAudio } from '../utils/customApps/hostAudio';
+import { getInstalledCustomAppsSnapshot } from '../utils/customApps/installed';
+import { CUSTOM_APP_UNSUPPORTED_MESSAGE } from '../utils/customApps/review';
 import {
   ApplicationErrorReport,
   buildConsoleErrorSystemLog,
@@ -564,7 +568,22 @@ interface OSContextType {
   resumeCall: () => void;
   clearSuspendedCall: () => void;
 
+  // 自定义 App（docs/custom-apps.md）：运行页按这个标识取包；不是自定义 App 时为 null 或上一次打开的那个
+  activeCustomAppId: string | null;
+  openCustomApp: (id: string, launch?: CustomAppLaunch) => void;
+  customAppLaunch: CustomAppLaunch;
+  consumeCustomAppLaunch: () => void;
+  appManagerFocusId: string | null;
+  openAppManager: (customAppId?: string) => void;
+  appManagerInstallPackage: CustomAppPackage | null;
+  openAppManagerToInstall: (pkg: CustomAppPackage) => void;
+  appManagerInstallLink: string | null;
+  openAppManagerToInstallLink: (fingerprint: string) => void;
+  consumeAppManagerFocus: () => void;
+
 }
+
+const LAUNCHER_LAUNCH: CustomAppLaunch = { source: 'launcher' };
 
 const PREVIOUS_DEFAULT_WALLPAPER = [
   'radial-gradient(120% 85% at 12% 0%, rgba(255,255,255,0.72) 0%, rgba(255,255,255,0) 58%)',
@@ -1068,6 +1087,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const backHandlerRef = useRef<(() => boolean) | null>(null);
 
   // Call Suspend
+  const [activeCustomAppId, setActiveCustomAppId] = useState<string | null>(null);
+  const [customAppLaunch, setCustomAppLaunch] = useState<CustomAppLaunch>(LAUNCHER_LAUNCH);
+  const [appManagerFocusId, setAppManagerFocusId] = useState<string | null>(null);
+  const [appManagerInstallPackage, setAppManagerInstallPackage] = useState<CustomAppPackage | null>(null);
+  const [appManagerInstallLink, setAppManagerInstallLink] = useState<string | null>(null);
   const [suspendedCall, setSuspendedCall] = useState<{ charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[] } | null>(null);
 
   const sendProactiveNativeNotification = useCallback(async (charId: string, charName: string, body: string) => {
@@ -6032,10 +6056,34 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     }
   };
   const openApp = (appId: AppID) => {
-    // iOS 包不带小红书（docs/ios-package.md）：快捷入口或旧代码直接打开也不进去。
+    // iOS 包不带小红书、自定义 App（docs/ios-package.md）：快捷入口或旧代码直接打开也不进去。
     if ((appId === AppID.XhsFreeRoam || appId === AppID.XhsStock) && !packageHas('xiaohongshu')) return;
+    if ((appId === AppID.CustomApp || appId === AppID.AppManager || appId === AppID.AppMarket) && !packageHas('customApps')) return;
     setActiveApp(appId);
   };
+  const openCustomApp = (id: string, launch: CustomAppLaunch = LAUNCHER_LAUNCH) => {
+    const permissions = getInstalledCustomAppsSnapshot().apps.find((app) => app.id === id)?.permissions ?? [];
+    if (customAppPlaysSound(permissions)) primeCustomAppAudio();
+    setActiveCustomAppId(id);
+    setCustomAppLaunch(launch);
+    openApp(AppID.CustomApp);
+  };
+  const consumeCustomAppLaunch = () => setCustomAppLaunch(LAUNCHER_LAUNCH);
+  const openAppManager = (customAppId?: string) => {
+    setAppManagerFocusId(customAppId ?? null);
+    openApp(AppID.AppManager);
+  };
+  const openAppManagerToInstall = (pkg: CustomAppPackage) => {
+    if (!packageHas('customAppMaker')) return;
+    setAppManagerInstallPackage(pkg);
+    openApp(AppID.AppManager);
+  };
+  const openAppManagerToInstallLink = (fingerprint: string) => {
+    if (!packageHas('customApps')) { addToast(CUSTOM_APP_UNSUPPORTED_MESSAGE, 'info'); return; }
+    setAppManagerInstallLink(fingerprint);
+    openApp(AppID.AppManager);
+  };
+  const consumeAppManagerFocus = () => { setAppManagerFocusId(null); setAppManagerInstallPackage(null); setAppManagerInstallLink(null); };
   const closeApp = useCallback(() => setActiveApp(AppID.Launcher), []);
   const unlock = () => setIsLocked(false);
 
@@ -6170,6 +6218,17 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     suspendCall,
     resumeCall,
     clearSuspendedCall,
+    activeCustomAppId,
+    openCustomApp,
+    customAppLaunch,
+    consumeCustomAppLaunch,
+    appManagerFocusId,
+    openAppManager,
+    appManagerInstallPackage,
+    appManagerInstallLink,
+    openAppManagerToInstallLink,
+    openAppManagerToInstall,
+    consumeAppManagerFocus,
   };
 
   return (

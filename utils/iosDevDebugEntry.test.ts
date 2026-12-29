@@ -7,7 +7,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('./iosPackage', () => ({ IS_IOS_PACKAGE: true, packageHas: () => false }));
+vi.mock('./iosPackage', () => ({ IS_IOS_PACKAGE: true, IS_PACKAGED_APP: true, packageHas: () => false }));
 // 版本信息下面那几块诊断要 OSProvider，跟这里无关
 vi.mock('../components/SystemErrorDiagnosticDetails', () => ({ default: () => null }));
 vi.mock('../components/DatabaseDiagnosticDetails', () => ({ default: () => null }));

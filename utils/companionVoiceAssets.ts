@@ -1,6 +1,4 @@
-import type { CharacterProfile } from '../types';
 import { DB } from './db';
-import { collectCharacterCompanionVoiceAssetIds } from './companionPresets';
 
 export const COMPANION_STARTUP_VOICE_ASSET_PREFIX = 'companion-startup-voice:';
 export const COMPANION_TOUCH_VOICE_ASSET_PREFIX = 'companion-touch-voice:';
@@ -64,12 +62,7 @@ export const deleteCompanionVoiceBlob = async (assetId: string): Promise<void> =
   ]);
 };
 
-/** 在导出读取 assets store 前，把所有旧版 blob_assets 陪伴语音搬进可备份资产表。 */
-export const ensureCompanionVoiceAssetsForBackup = async (characters: CharacterProfile[]): Promise<number> => {
-  return ensureCompanionVoiceAssetIdsForBackup(collectCharacterCompanionVoiceAssetIds(characters));
-};
 
-/** Cursor export retains only referenced IDs, not every full character object. */
 export const ensureCompanionVoiceAssetIdsForBackup = async (assetIds: Iterable<string>): Promise<number> => {
   let migrated = 0;
   for (const assetId of assetIds) {

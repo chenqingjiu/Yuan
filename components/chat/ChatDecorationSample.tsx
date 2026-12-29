@@ -25,6 +25,8 @@ import baseCss from './chatPreview.generated.css?inline';
 import noticeCompatCss from './ChatNoticeCompat.css?inline';
 import inputIconCss from './chatInputIcon.css?inline';
 import cardCss from './ChatCardSurface.css?inline';
+import friendNoteCss from './friendFeedNote.css?inline';
+import friendShareCss from './friendFeedShareCard.css?inline';
 import contractCardCss from './ContractCardMessage.css?inline';
 import qixiCss from './QixiEventCard.css?inline';
 import christmasCss from './ChristmasEventCard.css?inline';

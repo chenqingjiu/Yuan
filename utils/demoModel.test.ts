@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./amsgStateSync', () => ({ syncAmsgLlmCredentials: vi.fn() }));
 
 import type { APIConfig } from '../types';
 import { mergeApiConfigUpdate } from './apiConfigNormalize';
 import { DEMO_MODEL_BASE, DEMO_MODEL_ID, demoModelFetch, enterDemoModel, exitDemoModel, isDemoModelUrl, isOnDemoModel } from './demoModel';
-import { extractContent } from './safeApi';
+import { getCollaborationMakerPrompt } from '../features/collaboration/makers';
+import { fetchLlm } from './anthropicApi';
+import { extractContent, parseSseToCompletion, safeFetchJson } from './safeApi';
 
 // 照 OSContext.updateApiConfig 落盘，和 fakeLlmSwitch.test.ts 同一写法。
 let current: APIConfig;

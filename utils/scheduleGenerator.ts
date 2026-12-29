@@ -642,3 +642,13 @@ ${chatSummary}
         return null;
     } finally { finish(); }
 }
+
+
+export const scheduleSubject = (date: string, char: Pick<CharacterProfile, 'scheduleStyle'>): string => `${date}#${char.scheduleStyle || 'lifestyle'}`;
+
+
+
+export class ScheduleChangedError extends Error {
+    constructor() { super('等待期间日程已被修改，本次结果未采用。请重新生成。'); }
+}
+

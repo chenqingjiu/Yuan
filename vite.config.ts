@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
 import { bakeVoiceMiddleware } from './server/bake-voice-middleware';
 import { staticCachePlugin } from './scripts/static-cache-build';
+import { customAppSandboxPlugin } from './scripts/custom-app-sandbox-plugin';
 import { homeResourcePacksPlugin } from './scripts/home-resource-packs.mjs';
 import { startupRecoveryPlugin } from './scripts/startup-recovery-plugin';
 import { pageBuildMetadataPlugin } from './scripts/build-metadata';
@@ -106,6 +107,7 @@ const sharedConfig: UserConfig = {
     startupRecoveryPlugin(appBuildId, releaseChannel, CANARY_HOST),
     pageBuildMetadataPlugin({ buildId: appBuildId, branch: gitInfo.branch, commit: gitInfo.commit, time: buildTime }),
     react(),
+    customAppSandboxPlugin(),
     staticCachePlugin({ buildId: appBuildId, appVersion: releaseUpdateVersion(APP_VERSION_TAG, releaseChannel, appBuildId) }),
     {
       name: 'bake-voice-middleware',
@@ -222,6 +224,8 @@ const sharedConfig: UserConfig = {
             // Optional parsers and UI must stay out of the eagerly loaded common vendor.
             if (/[\\/]node_modules[\\/]animal-island-ui[\\/]/.test(id)) return 'vendor-island';
             if (/[\\/]node_modules[\\/]ag-psd[\\/]/.test(id)) return 'vendor-psd';
+            // 内联的字符映射表只有遇到用得上的 PDF 才加载，不跟着解析器一起下载。
+            if (/[\\/]pdfjs-dist[\\/]cmaps[\\/]/.test(id)) return 'vendor-pdf-cmaps';
             if (/[\\/]node_modules[\\/]pdfjs-dist[\\/]/.test(id)) return 'vendor-pdf';
             // Pure-JS gzip fallback is loaded on demand only when native CompressionStream is unavailable or produces incomplete output.
             if (/[\\/]node_modules[\\/]fflate[\\/]/.test(id)) return 'vendor-fflate';

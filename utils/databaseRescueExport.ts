@@ -270,7 +270,7 @@ function buildRescueReportText(
     for (const c of healedCharacters) lines.push(`- 用户「${c.spaceName}」→ ${c.name} (${c.charId})`);
   }
   if (placeholderCharacters.length) {
-    lines.push('', '【已生成同编号占位壳的角色（恢复后聊天记录与记忆仍归在其名下，请手动补回人设）】');
+    lines.push('', '【已生成同编号占位档案的角色（恢复后聊天记录与记忆仍归在其名下，请手动补回人设）】');
     for (const c of placeholderCharacters) lines.push(`- 用户「${c.spaceName}」→ ${c.name} (${c.charId})`);
   }
   if (skippedRecords.length) {

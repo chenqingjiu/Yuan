@@ -89,6 +89,20 @@ it('applies everything by default, takes preset photos, and never deletes local 
  // 预设没带模板时本机的模板库也原样留着
  expect(mergeAppliedTheme({wallpaper:'w'},local()).launcherCustomWidgets).toHaveLength(2);
 });
+it('treats the system style like the widget style: listed, removable, and kept when unticked',()=>{
+ const theme={...desktopTheme(),systemCustomCss:'.sully-dock{color:red}'},pack={type:'sully_appearance_preset',version:1,name:'x',theme};
+ expect(beautyShareContents(pack)).toContainEqual({key:'systemCss',label:'系统样式'});
+ expect(beautyShareContents({...pack,theme:desktopTheme()}).map(item=>item.key)).not.toContain('systemCss');
+ expect(selectBeautyShareContents(pack,{systemCss:false}).theme.systemCustomCss).toBeUndefined();
+ const mine={...local(),systemCustomCss:'.sully-dock{color:blue}'};
+ expect(mergeAppliedTheme(theme,mine).systemCustomCss).toBe('.sully-dock{color:red}');
+ expect(mergeAppliedTheme(theme,mine,{systemCss:false}).systemCustomCss).toBe('.sully-dock{color:blue}');
+ // 预设里没有这一项（旧预设）时保留本机的，写了空的才清掉；不是文本的一律丢弃
+ expect(mergeAppliedTheme(desktopTheme(),mine).systemCustomCss).toBe('.sully-dock{color:blue}');
+ expect(mergeAppliedTheme({...desktopTheme(),systemCustomCss:''},mine).systemCustomCss).toBe('');
+ expect(mergeAppliedTheme({...desktopTheme(),systemCustomCss:42},mine).systemCustomCss).toBe('.sully-dock{color:blue}');
+ expect(mergeAppliedTheme({...desktopTheme(),systemCustomCss:42},{...local(),systemCustomCss:{}})).not.toHaveProperty('systemCustomCss');
+});
 it('keeps the local desktop, widget css and templates when they are unticked',()=>{
  const mine=local();
  const applied=mergeAppliedTheme(desktopTheme(),mine,{desktop:false,widgetCss:false,templates:false});

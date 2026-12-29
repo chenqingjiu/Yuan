@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dispatchMemberActions, type DispatchContext } from './dispatch';
 import { DB } from '../db';
+import { makePacketMeta } from './redpacket';
+import { newGroupRoundLanding } from './reroll';
+import { beginGroupRound, endGroupRound } from './roundRegistry';
 
 const ctx: DispatchContext = {
     groupId: 'g-emoji', memberIds: ['c-emoji'], characters: [{id:'c-emoji',name:'角色'}] as any,

@@ -24,20 +24,19 @@ export type RecallEntryPoint =
     | 'chat_app'
     | 'home_3d'
     | 'companion'
-    | 'garden'
     | 'collaboration'
     | 'emotion_eval'
     | 'proactive_chat'
     | 'vr_world'
+    | 'world_home'
     /** 群聊成员发言前的召回：交互式分析照做，但不写私聊的召回回执、不推进私聊的谈话状态。 */
     | 'group_chat'
     | 'chat_payload'
-    | 'watch_room'
     | 'direct';
 
 /** Direct conversation surfaces share recall and conversational guidance. */
 export const isChatConversationEntry = (entry?: RecallEntryPoint): boolean =>
-    entry === 'chat_app' || entry === 'home_3d' || entry === 'companion' || entry === 'garden';
+    entry === 'chat_app' || entry === 'home_3d' || entry === 'companion';
 
 export type RecallOutcome =
     | 'success'
@@ -155,7 +154,7 @@ interface SafeRuntimeConfigSnapshot {
     remoteVector: { enabled: boolean; initialized: boolean };
 }
 
-function fnv1a32Hex(input: string): string {
+export function fnv1a32Hex(input: string): string {
     let hash = 0x811c9dc5;
     for (let i = 0; i < input.length; i += 1) {
         hash ^= input.charCodeAt(i);

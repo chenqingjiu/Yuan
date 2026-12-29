@@ -12,18 +12,23 @@
  * @vitest-environment jsdom
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterAll, afterEach, vi } from 'vitest';
 
 const SCREEN_H = 852; // 竖屏可视高度
 const SAFE_BOTTOM = 34; // home 条安全区
 const SAFE_TOP = 44;
 const KEYBOARD_H = 336;
+const SCREEN_W = 393;
+// 横屏弹出键盘后只剩一百出头：iOS 26 模拟器里 402px 高的窗口剩 130px，矮一些的机型更少。
+const LANDSCAPE_KEYBOARD_VISIBLE_H = 120;
 
 type Listener = () => void;
 let vvListeners: Record<string, Listener[]>;
+let safeInsets: { paddingTop: string; paddingBottom: string; paddingLeft?: string; paddingRight?: string };
 let visualViewport: { height: number; offsetTop: number; addEventListener: (t: string, fn: Listener) => void; removeEventListener: () => void };
 
 const setupIOSStandalone = () => {
+    safeInsets = { paddingTop: `${SAFE_TOP}px`, paddingBottom: `${SAFE_BOTTOM}px` };
     vvListeners = { resize: [], scroll: [] };
     visualViewport = {
         height: SCREEN_H,
@@ -33,6 +38,9 @@ const setupIOSStandalone = () => {
     };
     Object.defineProperty(window, 'visualViewport', { value: visualViewport, configurable: true, writable: true });
     Object.defineProperty(window, 'innerHeight', { value: SCREEN_H, configurable: true, writable: true });
+    Object.defineProperty(window, 'innerWidth', { value: SCREEN_W, configurable: true, writable: true });
+    // iOS 的 screen 不随旋转交换宽高
+    Object.defineProperty(window, 'screen', { value: { width: SCREEN_W, height: SCREEN_H }, configurable: true });
     Object.defineProperty(navigator, 'userAgent', {
         value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15',
         configurable: true,
@@ -53,7 +61,7 @@ const setupIOSStandalone = () => {
     vi.spyOn(window, 'getComputedStyle').mockImplementation(((el: Element, pseudo?: string | null) => {
         const style = (el as HTMLElement).style;
         if (style?.position === 'fixed' && style?.visibility === 'hidden') {
-            return { paddingTop: `${SAFE_TOP}px`, paddingBottom: `${SAFE_BOTTOM}px` } as CSSStyleDeclaration;
+            return safeInsets as CSSStyleDeclaration;
         }
         return realGetComputedStyle(el as Element, pseudo as string | undefined);
     }) as typeof window.getComputedStyle);
@@ -72,6 +80,19 @@ const emitViewportResize = (height: number) => {
     vvListeners.resize.forEach(fn => fn());
 };
 
+/** iOS 转屏：宽高、可视区和安全区在同一次 resize 里一起换好，orientationchange 晚约 0.3 秒。 */
+const rotate = (landscape: boolean) => {
+    window.innerWidth = landscape ? SCREEN_H : SCREEN_W;
+    window.innerHeight = landscape ? SCREEN_W : SCREEN_H;
+    visualViewport.height = window.innerHeight;
+    safeInsets = landscape
+        ? { paddingTop: '0px', paddingBottom: '20px', paddingLeft: '59px', paddingRight: '59px' }
+        : { paddingTop: `${SAFE_TOP}px`, paddingBottom: `${SAFE_BOTTOM}px` };
+    window.dispatchEvent(new Event('resize'));
+    vvListeners.resize.forEach(fn => fn());
+    window.dispatchEvent(new Event('orientationchange'));
+};
+
 const focusTextarea = () => {
     const textarea = document.createElement('textarea');
     document.body.appendChild(textarea);
@@ -82,6 +103,9 @@ const focusTextarea = () => {
 const appHeight = () => document.documentElement.style.getPropertyValue('--app-height');
 const visibleAppHeight = () => document.documentElement.style.getPropertyValue('--app-visible-height');
 const inKeyboardMode = () => document.body.classList.contains('ios-keyboard-open');
+
+// 装载后最晚 3 秒还会重探一次安全区；测试环境先拆掉的话，那一次会在没有 document 时抛错、让整轮以失败退出
+afterAll(() => new Promise(resolve => setTimeout(resolve, 3100)));
 
 describe('iOS 全屏 PWA 键盘态', () => {
     beforeEach(() => {
@@ -123,6 +147,59 @@ describe('iOS 全屏 PWA 键盘态', () => {
         const outside = new Event('touchmove', { bubbles: true, cancelable: true });
         document.body.dispatchEvent(outside);
         expect(outside.defaultPrevented).toBe(true);
+    });
+
+    it('键盘态按实际能不能滚放行，不要求带可滚区的类名', async () => {
+        await install();
+        const sheet = document.createElement('div');
+        sheet.style.overflowY = 'auto';
+        Object.defineProperty(sheet, 'scrollHeight', { value: 300 });
+        Object.defineProperty(sheet, 'clientHeight', { value: 100 });
+        document.body.appendChild(sheet).appendChild(document.createElement('p'));
+        const blocked = () => {
+            const move = new Event('touchmove', { bubbles: true, cancelable: true });
+            sheet.firstElementChild!.dispatchEvent(move);
+            return move.defaultPrevented;
+        };
+        emitViewportResize(SCREEN_H - KEYBOARD_H);
+        expect(inKeyboardMode()).toBe(true);
+        expect(blocked()).toBe(false);
+        sheet.style.overflowY = 'hidden';
+        expect(blocked()).toBe(true);
+        sheet.remove();
+    });
+
+    // Safari 标签页弹键盘时会把整页往上推，小幅度的推动 scrollTo 拉不回来
+    it('整页没拉回顶部时，页面按实际偏移往下让，收起键盘后归零', async () => {
+        const pageTop = () => document.documentElement.style.getPropertyValue('--visible-page-top');
+        await install();
+        focusTextarea().focus();
+        Object.assign(visualViewport, { offsetTop: 22, pageTop: 22 });
+        emitViewportResize(SCREEN_H - KEYBOARD_H);
+        expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+        expect(pageTop()).toBe('22px');
+        // 位置被写回时只有 window 上的 scroll，跟随即可，不再拉一次
+        vi.mocked(window.scrollTo).mockClear();
+        Object.assign(visualViewport, { pageTop: 40 });
+        window.dispatchEvent(new Event('scroll'));
+        expect(pageTop()).toBe('40px');
+        expect(window.scrollTo).not.toHaveBeenCalled();
+        Object.assign(visualViewport, { offsetTop: 0, pageTop: 0 });
+        emitViewportResize(SCREEN_H);
+        expect(pageTop()).toBe('0px');
+    });
+
+    it('可见范围变矮后，把正在输入的框滚回可见范围', async () => {
+        await install();
+        const textarea = focusTextarea();
+        textarea.focus();
+        textarea.scrollIntoView = vi.fn();
+        const frames: FrameRequestCallback[] = [];
+        vi.mocked(window.requestAnimationFrame).mockImplementation(callback => frames.push(callback));
+        emitViewportResize(SCREEN_H - KEYBOARD_H);
+        expect(textarea.scrollIntoView).not.toHaveBeenCalled(); // 等新高度排好版
+        frames.forEach(callback => callback(0));
+        expect(textarea.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
     });
 
     it('无键盘时 app 高度 = 可视高度 + 底部安全区（那段溢出区留给 home 条）', async () => {
@@ -272,5 +349,163 @@ describe('iOS 全屏 PWA 键盘态', () => {
         emitViewportResize(SCREEN_H);
         expect(inKeyboardMode()).toBe(false);
         expect(appHeight()).toBe(`${SCREEN_H}px`);
+    });
+
+    describe('安卓窗口跟着键盘一起变矮', () => {
+        /** 安装包、以及支持 interactive-widget=resizes-content 的浏览器：窗口和可视区同时变，两者相减是 0。 */
+        const resizeWindow = (height: number, width = window.innerWidth) => {
+            window.innerWidth = width;
+            window.innerHeight = visualViewport.height = height;
+            window.dispatchEvent(new Event('resize'));
+            vvListeners.resize.forEach(fn => fn());
+        };
+        const locksScroll = () => {
+            const move = new Event('touchmove', { bubbles: true, cancelable: true });
+            document.body.dispatchEvent(move);
+            return move.defaultPrevented;
+        };
+        beforeEach(() => {
+            Object.defineProperty(navigator, 'userAgent', { value: 'Android', configurable: true });
+            safeInsets = { paddingTop: '0px', paddingBottom: '0px' };
+        });
+
+        it('正在输入时窗口变矮就是弹了键盘，横竖屏都认得出，收起后复原', async () => {
+            const { isSoftKeyboardOpen, onSoftKeyboardChange } = await install();
+            const changes: boolean[] = [];
+            const unsubscribe = onSoftKeyboardChange(() => changes.push(isSoftKeyboardOpen()));
+            const textarea = focusTextarea();
+            textarea.focus();
+            resizeWindow(SCREEN_H - KEYBOARD_H);
+            expect(inKeyboardMode()).toBe(true);
+            expect(appHeight()).toBe(`${SCREEN_H - KEYBOARD_H}px`);
+            // 窗口自己变矮时整页推不动，没有理由拦滑动
+            expect(locksScroll()).toBe(false);
+            resizeWindow(SCREEN_H);
+            expect(inKeyboardMode()).toBe(false);
+            textarea.blur();
+            resizeWindow(SCREEN_W, SCREEN_H);
+            expect(document.documentElement.dataset.sullyShort).toBe('');
+            expect(inKeyboardMode()).toBe(false);
+            textarea.focus();
+            resizeWindow(140);
+            expect(inKeyboardMode()).toBe(true);
+            expect(appHeight()).toBe('140px');
+            resizeWindow(SCREEN_W);
+            expect(changes).toEqual([true, false, true, false]);
+            unsubscribe();
+        });
+
+        it('没在输入时窗口变矮是分屏或地址栏，不算键盘，之后按新的高度判断', async () => {
+            await install();
+            resizeWindow(400);
+            expect(inKeyboardMode()).toBe(false);
+            expect(appHeight()).toBe('400px');
+            focusTextarea().focus();
+            resizeWindow(400);
+            expect(inKeyboardMode()).toBe(false);
+            resizeWindow(200);
+            expect(inKeyboardMode()).toBe(true);
+        });
+
+        it('焦点还在输入框里时转屏，没有弹键盘就不算', async () => {
+            await install();
+            focusTextarea().focus();
+            resizeWindow(SCREEN_W, SCREEN_H);
+            expect(inKeyboardMode()).toBe(false);
+            resizeWindow(SCREEN_H, SCREEN_W);
+            expect(inKeyboardMode()).toBe(false);
+        });
+
+        it('只有可视区变矮的浏览器，横屏剩一百多像素也避让，并锁住外层滑动', async () => {
+            await install();
+            resizeWindow(SCREEN_W, SCREEN_H);
+            focusTextarea().focus();
+            emitViewportResize(LANDSCAPE_KEYBOARD_VISIBLE_H);
+            expect(inKeyboardMode()).toBe(true);
+            expect(appHeight()).toBe(`${LANDSCAPE_KEYBOARD_VISIBLE_H}px`);
+            expect(locksScroll()).toBe(true);
+        });
+
+        describe('安装包听键盘插件', () => {
+            // 安装包的窗口和高度一致时写 100dvh，换算回像素再比
+            const pixels = () => appHeight() === '100dvh' ? `${window.innerHeight}px` : appHeight();
+            const listeners: Record<string, (info: { keyboardHeight: number }) => void> = {};
+            const keyboard = (name: string, keyboardHeight = 0) => listeners[name]({ keyboardHeight });
+            beforeEach(() => {
+                vi.doMock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android', isPluginAvailable: () => true }, registerPlugin: () => ({}) }));
+                vi.doMock('@capacitor/keyboard', () => ({ Keyboard: { addListener: async (name: string, fn: never) => { listeners[name] = fn; } } }));
+            });
+            afterEach(() => { vi.doUnmock('@capacitor/core'); vi.doUnmock('@capacitor/keyboard'); });
+
+            it('插件报弹出就避让，窗口还没变矮时先按报来的高度扣，变矮后跟窗口', async () => {
+                await install();
+                keyboard('keyboardWillShow', KEYBOARD_H);
+                expect(inKeyboardMode()).toBe(true);
+                expect(pixels()).toBe(`${SCREEN_H - KEYBOARD_H}px`);
+                resizeWindow(SCREEN_H - KEYBOARD_H - 10);
+                keyboard('keyboardDidShow', KEYBOARD_H);
+                expect(pixels()).toBe(`${SCREEN_H - KEYBOARD_H - 10}px`);
+                keyboard('keyboardWillHide');
+                expect(inKeyboardMode()).toBe(false);
+                resizeWindow(SCREEN_H);
+                keyboard('keyboardDidHide');
+                expect(inKeyboardMode()).toBe(false);
+                expect(pixels()).toBe(`${SCREEN_H}px`);
+            });
+
+            it('开着键盘第一次转横屏也认得出，不会把键盘高度扣两遍', async () => {
+                await install();
+                focusTextarea().focus();
+                keyboard('keyboardDidShow', KEYBOARD_H);
+                resizeWindow(SCREEN_H - KEYBOARD_H);
+                resizeWindow(70, SCREEN_H);
+                expect(inKeyboardMode()).toBe(true);
+                expect(pixels()).toBe('70px');
+                keyboard('keyboardWillHide');
+                resizeWindow(SCREEN_W);
+                expect(inKeyboardMode()).toBe(false);
+                expect(pixels()).toBe(`${SCREEN_W}px`);
+            });
+
+            it('刚收起又弹出、窗口尺寸还没跟上时，不把键盘高度扣两遍', async () => {
+                await install();
+                keyboard('keyboardDidShow', KEYBOARD_H);
+                resizeWindow(SCREEN_H - KEYBOARD_H);
+                keyboard('keyboardWillHide');
+                keyboard('keyboardWillShow', KEYBOARD_H);
+                expect(inKeyboardMode()).toBe(true);
+                expect(pixels()).toBe(`${SCREEN_H - KEYBOARD_H}px`);
+            });
+
+            it('在后台被收走键盘、没有事件，回来后恢复整屏', async () => {
+                await install();
+                keyboard('keyboardDidShow', KEYBOARD_H);
+                resizeWindow(SCREEN_H - KEYBOARD_H);
+                const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+                document.dispatchEvent(new Event('visibilitychange'));
+                hidden.mockReturnValue(false);
+                resizeWindow(SCREEN_H);
+                expect(inKeyboardMode()).toBe(false);
+                expect(pixels()).toBe(`${SCREEN_H}px`);
+            });
+
+            it('接着实体键盘、只出现一条工具条时不算弹出键盘', async () => {
+                await install();
+                focusTextarea().focus();
+                keyboard('keyboardDidShow', 72);
+                resizeWindow(SCREEN_H - 48);
+                expect(inKeyboardMode()).toBe(false);
+                expect(pixels()).toBe(`${SCREEN_H - 48}px`);
+            });
+
+            it('正在输入时窗口变矮、插件说没有键盘，按分屏处理', async () => {
+                await install();
+                focusTextarea().focus();
+                keyboard('keyboardDidHide');
+                resizeWindow(400);
+                expect(inKeyboardMode()).toBe(false);
+                expect(pixels()).toBe('400px');
+            });
+        });
     });
 });

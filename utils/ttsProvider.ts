@@ -63,3 +63,9 @@ export function getVoicePromptOverride(key: VoicePromptKey): string | undefined 
   const v = voicePromptOverrides[key];
   return v && v.trim() ? v : undefined;
 }
+
+
+export function getFishS3Directions(): boolean {
+  return currentFishS3Directions;
+}
+

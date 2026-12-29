@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { appShortcutLaunch } from './appShortcutLaunch';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -6,15 +7,15 @@ import Chat from '../apps/Chat';
 import { AppID } from '../types';
 import { DB } from './db';
 
-const state = vi.hoisted(() => ({ characters: [] as any[], close: vi.fn(), open: vi.fn() }));
+const state = vi.hoisted(() => ({ characters: [] as any[], active: 'missing', close: vi.fn(), open: vi.fn(), clearUnread: vi.fn() }));
 vi.mock('../context/OSContext', () => { const context = {
-    activeApp: 'chat', activeCharacterId: 'missing',
+    activeApp: 'chat',
     theme: {}, userProfile: { name: '测试用户', avatar: '', bio: '' },
     apiConfig: {}, apiPresets: [], availableModels: [], customThemes: [], groups: [], characterGroups: [],
     unreadMessages: {}, realtimeConfig: {}, memoryPalaceConfig: {}, remoteVectorConfig: {},
-    closeApp: state.close, openApp: state.open, clearUnread: vi.fn(), setActiveCharacterId: vi.fn(),
+    closeApp: state.close, openApp: state.open, clearUnread: state.clearUnread, setActiveCharacterId: vi.fn(),
     addToast: vi.fn(), updateCharacter: vi.fn(), updateUserProfile: vi.fn(),
-}; return { useOS: () => ({ ...context, characters: state.characters }) }; });
+}; return { useOS: () => ({ ...context, characters: state.characters, activeCharacterId: state.active }) }; });
 vi.mock('../hooks/useChatAI', () => ({ useChatAI: () => ({
     isTyping: false, streamingBubbles: [], streamingThinking: '', streamingHandoverIds: [], triggerAI: vi.fn(),
     setLastTokenUsage: vi.fn(), setLastDigestResult: vi.fn(), setMemoryPalaceResult: vi.fn(),
@@ -29,7 +30,7 @@ vi.mock('../components/chat/MemoryContextSelfCheck', () => ({ default: () => nul
 vi.mock('../components/chat/ChatHeaderShell', () => ({ default: () => React.createElement('header', null, '聊天标题') }));
 vi.mock('../components/chat/ChatInputArea', () => ({ default: () => React.createElement('footer', null, '聊天输入') }));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
-afterEach(() => { state.characters = []; vi.restoreAllMocks(); vi.clearAllMocks(); });
+afterEach(() => { state.characters = []; state.active = 'missing'; appShortcutLaunch.consume(AppID.Chat); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 it('renders an empty space and remains stable when characters appear and disappear', async () => {
     vi.spyOn(DB, 'initializeEmojiData').mockResolvedValue(undefined);
@@ -38,7 +39,7 @@ it('renders an empty space and remains stable when characters appear and disappe
     const host = document.createElement('div'), root = createRoot(host);
     try {
         await act(async () => root.render(React.createElement(Chat)));
-        expect(host.textContent).toContain('暂时没有可用的角色');
+        expect(host.textContent).toContain('暂无可用的角色');
         const entry = Array.from(host.querySelectorAll('button')).find(b => b.textContent === '前往神经链接');
         expect(entry).toBeDefined();
         await act(async () => entry!.click());
@@ -50,7 +51,7 @@ it('renders an empty space and remains stable when characters appear and disappe
 
         state.characters = [];
         await act(async () => root.render(React.createElement(Chat)));
-        expect(host.textContent).toContain('暂时没有可用的角色');
+        expect(host.textContent).toContain('暂无可用的角色');
         await act(async () => Array.from(host.querySelectorAll('button')).find(b => b.textContent === '返回桌面')!.click());
         expect(state.close).toHaveBeenCalledOnce();
     } finally { await act(async () => root.unmount()); }

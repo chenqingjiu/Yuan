@@ -1,4 +1,8 @@
 
+import { getGenerationState } from '../../utils/generationRuns';
+import { useGeneration } from '../../hooks/useGeneration';
+import GenerationStatus from '../os/GenerationStatus';
+import { memoryRunKey, recallRunInput, rememberRunInput } from '../../utils/memoryRuns';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { MemoryFragment } from '../../types';
 import { Archive } from '@phosphor-icons/react';
@@ -8,6 +12,7 @@ import { DEFAULT_REFINE_PROMPTS } from '../../components/chat/ChatConstants';
 import { buildMemoryArchiveIndex } from '../../utils/memoryArchiveIndex';
 
 interface MemoryArchivistProps {
+    charId: string;
     memories: MemoryFragment[];
     refinedMemories: Record<string, string>;
     activeMemoryMonths: string[];
@@ -30,39 +35,44 @@ interface MemoryArchivistProps {
     forceArchiveDefaultPromptId?: string;
 }
 
-const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ memories, refinedMemories, activeMemoryMonths, charName, userName, onRefine, onDeleteMemories, onUpdateMemory, linkedMemoryEnabled, onToggleActiveMonth, onUpdateRefinedMemory, onDeleteRefinedMemory, onForceArchiveDate, forceArchiveTemplates, forceArchiveDefaultPromptId }) => {
+/** 某一天的重新总结：各天分开跑，状态各看各的 */
+const DaySummaryStatus: React.FC<{ charId: string; date: string; onRetry: (date: string, promptId?: string) => void }> = ({ charId, date, onRetry }) => {
+    const key = memoryRunKey.summarizeDay(charId, date);
+    return <GenerationStatus layout="inline" className="mb-2" generation={useGeneration(key)} onRetry={() => onRetry(date, recallRunInput(key))} />;
+};
+
+const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ charId, memories, refinedMemories, activeMemoryMonths, charName, userName, onRefine, onDeleteMemories, onUpdateMemory, linkedMemoryEnabled, onToggleActiveMonth, onUpdateRefinedMemory, onDeleteRefinedMemory, onForceArchiveDate, forceArchiveTemplates, forceArchiveDefaultPromptId }) => {
     const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
-    // 每个日期的"强制重总结"运行状态
-    const [forcingDate, setForcingDate] = useState<string | null>(null);
     // 重总结前弹出模板选择器：把 date 存起来打开 modal
     const [forcePickerDate, setForcePickerDate] = useState<string | null>(null);
     const [forcePickerPromptId, setForcePickerPromptId] = useState<string>(forceArchiveDefaultPromptId || '');
 
+    const runForceArchive = (date: string, promptId?: string) => {
+        // 失败后重试沿用这次选的模板
+        rememberRunInput(memoryRunKey.summarizeDay(charId, date), promptId);
+        void onForceArchiveDate?.(date, promptId);
+    };
     const openForcePicker = (date: string) => {
-        if (!onForceArchiveDate || forcingDate) return;
+        if (!onForceArchiveDate || getGenerationState(memoryRunKey.summarizeDay(charId, date)).status === 'running') return;
         // 如果没有模板数据，就退回到原行为——直接跑
         if (!forceArchiveTemplates || forceArchiveTemplates.length === 0) {
-            setForcingDate(date);
-            onForceArchiveDate(date).finally(() => setForcingDate(null));
+            runForceArchive(date);
             return;
         }
         setForcePickerPromptId(forceArchiveDefaultPromptId || forceArchiveTemplates[0].id);
         setForcePickerDate(date);
     };
-    const confirmForcePicker = async () => {
-        if (!forcePickerDate || !onForceArchiveDate) return;
-        const date = forcePickerDate;
-        const promptId = forcePickerPromptId;
+    const confirmForcePicker = () => {
+        if (!forcePickerDate) return;
         setForcePickerDate(null);
-        setForcingDate(date);
-        try { await onForceArchiveDate(date, promptId); } finally { setForcingDate(null); }
+        runForceArchive(forcePickerDate, forcePickerPromptId);
     };
     const [viewState, setViewState] = useState<{
         level: 'root' | 'year' | 'month';
         selectedYear: string | null;
         selectedMonth: string | null;
     }>({ level: 'root', selectedYear: null, selectedMonth: null });
-    const [isRefining, setIsRefining] = useState(false);
+    const refineRun = useGeneration(memoryRunKey.refineMonth(charId, `${viewState.selectedYear}-${viewState.selectedMonth}`));
     const [isManageMode, setIsManageMode] = useState(false);
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
     const [editMemory, setEditMemory] = useState<MemoryFragment | null>(null);
@@ -115,10 +125,13 @@ const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ memories, refinedMemo
         else if (viewState.level === 'year') setViewState({ level: 'root', selectedYear: null, selectedMonth: null });
     };
 
-    const triggerRefine = async () => {
+    /** 重试时上一次已经确认过覆盖，不再问一遍；失败之后又手改过的要重新确认 */
+    const triggerRefine = async (retry = false) => {
         if (!viewState.selectedYear || !viewState.selectedMonth) return;
         const monthKey = `${viewState.selectedYear}-${viewState.selectedMonth}`;
-        if (refinedMemories?.[monthKey]) {
+        const confirmedKey = `${memoryRunKey.refineMonth(charId, monthKey)}:confirmed`;
+        const current = refinedMemories?.[monthKey] ?? '';
+        if (current && !(retry && recallRunInput(confirmedKey) === current)) {
             const ok = await requestConfirm({
                 title: '重新精炼本月核心记忆？',
                 message: '现有的月度核心记忆及手动修改将被覆盖。',
@@ -127,7 +140,7 @@ const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ memories, refinedMemo
             });
             if (!ok) return;
         }
-        setIsRefining(true);
+        rememberRunInput(confirmedKey, current);
         const monthMems = tree[viewState.selectedYear][viewState.selectedMonth];
         const combinedText = monthMems.map(m => `${m.date}: ${m.summary} (${m.mood || '无'})`).join('\n');
 
@@ -147,7 +160,7 @@ const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ memories, refinedMemo
             formattedPrompt = `[角色记忆精炼: ${charName} - ${dateStr}]\n${formattedPrompt}`;
         }
 
-        try { await onRefine(viewState.selectedYear, viewState.selectedMonth, combinedText, formattedPrompt); } finally { setIsRefining(false); }
+        await onRefine(viewState.selectedYear, viewState.selectedMonth, combinedText, formattedPrompt);
     };
 
     const toggleSelection = (id: string) => {
@@ -171,7 +184,7 @@ const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ memories, refinedMemo
         const hasPalaceLink = memories.some(memory => selectedIds.has(memory.id) && memory.palaceMemoryId);
         const ok = await requestConfirm({
             title: '删除记忆',
-            message: <>确定删除选中的 {selectedIds.size} 条记忆吗？此操作不可恢复。{hasPalaceLink && <span className="block mt-1">这里只删除神经链接的档案记录，关联的宫殿记忆仍保留。</span>}</>,
+            message: <>确定删除选中的 {selectedIds.size} 条记忆吗？此操作不可恢复。{hasPalaceLink && <span className="block mt-1">仅删除神经链接的档案记录，关联的宫殿记忆仍保留。</span>}</>,
             confirmText: '删除',
         });
         if (!ok) return;
@@ -207,7 +220,7 @@ const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ memories, refinedMemo
         const { year, month } = editingCore;
         const ok = await requestConfirm({
             title: '删除核心记忆',
-            message: '确定要删除该月的核心记忆吗？删除后会丢失该月给角色用的核心记忆摘要。',
+            message: '确定要删除该月的核心记忆吗？删除后，角色将无法使用该月的核心记忆摘要。',
             confirmText: '删除',
         });
         if (!ok) return;
@@ -295,7 +308,7 @@ const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ memories, refinedMemo
                                  title={rawMemories.length === 0 ? '没有日度记录，无法重新精炼' : undefined}
                                  className="text-[10px] bg-white text-primary px-3 py-1 rounded-full border border-primary/30 shadow-sm hover:bg-primary/90 hover:text-white transition-colors flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
                              >
-                                 {isRefining ? '...' : (refinedContent ? '重新精炼' : '生成')}
+                                 {refinedContent ? '重新精炼' : '生成'}
                              </button>
                         </div>
                     </div>
@@ -313,6 +326,7 @@ const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ memories, refinedMemo
                             <p className="text-[8px] text-primary/50 mt-2 leading-tight">角色月度精炼专用提示词，与聊天归档独立。</p>
                         </div>
                     )}
+                    <GenerationStatus layout="inline" className="mb-3" generation={refineRun} onRetry={() => void triggerRefine(true)} />
                     {/* Display Refined Memory Content if exists */}
                     {refinedContent && (
                         <div 
@@ -359,14 +373,14 @@ const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ memories, refinedMemo
                                 {onForceArchiveDate && (
                                     <button
                                         onClick={(e) => { e.stopPropagation(); openForcePicker(date); }}
-                                        disabled={forcingDate === date}
                                         title={`从原始聊天重新总结 ${date}（忽略已隐藏状态）`}
                                         className="ml-auto text-[10px] font-normal text-slate-400 hover:text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md px-2 py-0.5 transition-colors disabled:opacity-50"
                                     >
-                                        {forcingDate === date ? '总结中…' : '重新总结'}
+                                        重新总结
                                     </button>
                                 )}
                             </div>
+                            {onForceArchiveDate && <DaySummaryStatus charId={charId} date={date} onRetry={runForceArchive} />}
                             <div className="bg-white rounded-xl rounded-tl-none border border-slate-100 shadow-sm divide-y divide-slate-100">
                                 {dayMemories.map((mem) => (
                                     <div 
@@ -421,8 +435,8 @@ const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ memories, refinedMemo
                 </div>
             </div>
             {viewState.level === 'root' && renderYears()}
-            {viewState.level === 'year' && <><div className="mb-4 flex items-center gap-2"><button onClick={handleBack} className="p-1.5 bg-white rounded-full text-slate-400 hover:text-slate-600 shadow-sm"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4"><path fillRule="evenodd" d="M17 10a.75.75 0 0 1-.75.75H5.612l4.158 3.96a.75.75 0 1 1-1.04 1.08l-5.5-5.25a.75.75 0 0 1 0-1.08l5.5-5.25a.75.75 0 1 1 1.04 1.08L5.612 9.25H16.25A.75.75 0 0 1 17 10Z" clipRule="evenodd" /></svg></button><h3 className="text-sm font-medium text-slate-600">选择月份</h3></div>{renderMonths()}</>}
-            {viewState.level === 'month' && <><div className="mb-4 flex items-center gap-2"><button onClick={handleBack} className="p-1.5 bg-white rounded-full text-slate-400 hover:text-slate-600 shadow-sm"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4"><path fillRule="evenodd" d="M17 10a.75.75 0 0 1-.75.75H5.612l4.158 3.96a.75.75 0 1 1-1.04 1.08l-5.5-5.25a.75.75 0 0 1 0-1.08l5.5-5.25a.75.75 0 1 1 1.04 1.08L5.612 9.25H16.25A.75.75 0 0 1 17 10Z" clipRule="evenodd" /></svg></button><h3 className="text-sm font-medium text-slate-600">本月记忆 (点击眼睛图标激活详细回忆)</h3></div>{renderMemories()}</>}
+            {viewState.level === 'year' && <><div className="mb-4 flex items-center gap-2"><button onClick={handleBack} className="relative before:absolute before:-inset-1.5 before:content-[''] p-1.5 bg-white rounded-full text-slate-400 hover:text-slate-600 shadow-sm"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4"><path fillRule="evenodd" d="M17 10a.75.75 0 0 1-.75.75H5.612l4.158 3.96a.75.75 0 1 1-1.04 1.08l-5.5-5.25a.75.75 0 0 1 0-1.08l5.5-5.25a.75.75 0 1 1 1.04 1.08L5.612 9.25H16.25A.75.75 0 0 1 17 10Z" clipRule="evenodd" /></svg></button><h3 className="text-sm font-medium text-slate-600">选择月份</h3></div>{renderMonths()}</>}
+            {viewState.level === 'month' && <><div className="mb-4 flex items-center gap-2"><button onClick={handleBack} className="relative before:absolute before:-inset-1.5 before:content-[''] p-1.5 bg-white rounded-full text-slate-400 hover:text-slate-600 shadow-sm"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4"><path fillRule="evenodd" d="M17 10a.75.75 0 0 1-.75.75H5.612l4.158 3.96a.75.75 0 1 1-1.04 1.08l-5.5-5.25a.75.75 0 0 1 0-1.08l5.5-5.25a.75.75 0 1 1 1.04 1.08L5.612 9.25H16.25A.75.75 0 0 1 17 10Z" clipRule="evenodd" /></svg></button><h3 className="text-sm font-medium text-slate-600">本月记忆 (点击眼睛图标激活详细回忆)</h3></div>{renderMemories()}</>}
 
             <Modal isOpen={!!editMemory} title="编辑记忆" onClose={() => { if (!savingMemory) setEditMemory(null); }} footer={<button disabled={savingMemory || !editMemory?.summary.trim()} onClick={() => void saveEditedMemory()} className="w-full py-3 bg-primary text-white font-bold rounded-2xl disabled:opacity-50">{savingMemory ? '保存中…' : '保存修改'}</button>}>
                 {editMemory && <div className="space-y-3"><div className="text-xs text-slate-400">日期: {editMemory.date}</div>{linkedMemoryEnabled && editMemory.palaceMemoryId && <p className="text-xs text-primary">此条关联记忆宫殿。修改正文会同步修改宫殿并更新向量，可能产生 Embedding API 费用。</p>}<textarea disabled={savingMemory} value={editMemory.summary} onChange={e => setEditMemory({...editMemory, summary: e.target.value})} className="w-full h-40 bg-slate-100 rounded-xl p-3 text-sm resize-none focus:outline-primary"/>{memorySaveError && <p role="alert" className="text-xs text-red-500">{memorySaveError}</p>}</div>}
@@ -466,8 +480,8 @@ const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ memories, refinedMemo
             >
                 <div className="space-y-3">
                     <p className="text-xs text-slate-500 leading-relaxed">
-                        即将从原始聊天重新总结 <b className="text-slate-700">{forcePickerDate}</b> 这一天。
-                        此操作忽略隐藏起点，直接读当天全部原始消息。选择你想用的提示词风格：
+                        即将从原始聊天重新总结 <b className="text-slate-700">{forcePickerDate}</b> 的内容。
+                        此操作忽略隐藏起点，直接读取当天全部原始消息。请选择提示词风格：
                     </p>
                     <div className="space-y-1.5 max-h-[40vh] overflow-y-auto">
                         {(forceArchiveTemplates || []).map(p => (

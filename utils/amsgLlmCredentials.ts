@@ -69,9 +69,7 @@ export const normalizeChatApiUrl = (baseUrl: string, apiType?: LlmApiType): stri
  *   instant  即时对话，使用当轮请求终值（OpenAI 兼容模式可包含 -thinking 后缀）。
  *            与 chat 分开，防止刷新配置时覆盖正在生成的这一轮请求。
  *   emotion  即时对话那一轮的情绪评估（副 API；没单独配就回落到全局聊天 API）
- *   memory   记忆宫殿的后台活儿（门牌整理这类）。用的是记忆宫殿副 API
- *            （memoryPalaceConfig.lightLLM），跟上面三份都不是同一个——它现在是全局
- *            一份配置，但照旧按角色存一行：删角色时跟着一起清，将来真做成分角色也不用动。
+ *   memory   旧版门牌整理用的那一行，已经不再写入，留在清单里只为删角色时一起清掉。
  *   gen-*    代跑（本机拼、云端代跑）各功能这一次实际使用的那套 API，每次交任务都覆盖：
  *            gen-schedule（日程）、gen-dream（梦境）。各功能用的 API 不一样，不能借用 chat 那一行。
  */
@@ -168,23 +166,6 @@ export const buildCharEmotionCredRow = (
 };
 
 /**
- * 记忆宫殿后台活儿那一行的值：优先解析记忆宫殿副 API（memoryPalaceConfig.lightLLM，含 presetId 引用）；
- * 若副 API 留空且调用方提供了有效主 API（fallbackApi），回退使用主 API，与本地全链路回退口径保持一致。
- */
-export const buildCharMemoryCredRow = (
-  charId: string,
-  lightLLM: { baseUrl?: string; apiKey?: string; model?: string; apiType?: LlmApiType; presetId?: string; presetFp?: string } | null | undefined,
-  fallbackApi?: Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model' | 'apiType' | 'presetId' | 'presetFp'> | null,
-): LlmCredentialRow | null => {
-  const resolvedLight = resolveEffectiveSlot(lightLLM);
-  const resolvedFallback = fallbackApi ? resolveGlobalMainApi(fallbackApi as APIConfig) : null;
-  const source = resolvedLight ?? resolvedFallback;
-  if (!source?.baseUrl || !source.apiKey) return null;
-  const value = toCredentialValue(source);
-  return value ? { credId: charCredId(charId, 'memory'), value } : null;
-};
-
-/**
  * 代跑那一行的值：调用方给的就是本地这次请求会用的那套 API（模型名原样，不加任何后缀）。
  * 缺字段返回 null，调用方留在本机生成，不回落到别的 API 冒充。
  */
@@ -273,8 +254,13 @@ export const forgetAllCredIds = (): void => writeCredFingerprints({});
 /** 底账里现在记着哪些 credId（后台补传按它决定要重算哪几行）。 */
 export const knownCredIds = (): string[] => Object.keys(readCredFingerprints());
 
-/** 上游单批 PUT 的上限，超了要自己切片。 */
-export const CRED_PUT_BATCH_MAX = 100;
+/**
+ * 一次 PUT 最多带的凭据条数，超了要自己切片。
+ *
+ * 上游按条数收到 100 条，先撞到的是 Cloudflare 免费套餐每次请求 50 次 D1 查询的上限：
+ * 每条要 2 次，另有整批共用的 2 次，最多放得下 24 条（transferReduction.e2e.test.ts 按真上游数着）。
+ */
+export const CRED_PUT_BATCH_MAX = 20;
 
 export const chunkCredRows = (rows: LlmCredentialRow[], size = CRED_PUT_BATCH_MAX): LlmCredentialRow[][] => {
   const out: LlmCredentialRow[][] = [];

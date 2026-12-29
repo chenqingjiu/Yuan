@@ -20,6 +20,7 @@
     "lockWallpaper": ""
   },
   "customIcons": {
+    "app_manager": "/themes/sully/icon-app_manager.webp",
     "appearance": "/themes/sully/icon-appearance.webp",
     "bank": "/themes/sully/icon-bank.webp",
     "call": "/themes/sully/icon-call.webp",
@@ -43,6 +44,7 @@
     "settings": "/themes/sully/icon-settings.webp",
     "social": "/themes/sully/icon-social.webp",
     "songwriting": "/themes/sully/icon-songwriting.webp",
+    "space_manager": "/themes/sully/icon-space_manager.webp",
     "special_moments": "/themes/sully/icon-special_moments.webp",
     "user": "/themes/sully/icon-user.webp",
     "vrworld": "/themes/sully/icon-vrworld.png",

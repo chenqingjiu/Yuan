@@ -4,6 +4,8 @@ import {Simulate} from 'react-dom/test-utils';
 import {createRoot} from 'react-dom/client';
 import {expect,it,vi} from 'vitest';
 import BeautyShareChannel from '../components/appearance/BeautyShareChannel';
+import {DecorationTrialContext} from '../components/chat/ChatDecorationTrial';
+import {trackEvent} from './analytics';
 import {PRESET_THEMES} from '../components/chat/ChatConstants';
 import { handleLocalBack } from './localBackHandlers';
 const mocks=vi.hoisted(()=>({update:vi.fn(),open:vi.fn(),active:vi.fn(),done:vi.fn(),read:vi.fn<(...args:any[])=>Promise<any>>(async()=>null),share:vi.fn(),wardrobe:vi.fn(),theme:vi.fn()}));
@@ -13,7 +15,10 @@ vi.mock('./chatDecoration',async importOriginal=>({...await importOriginal<typeo
 vi.mock('./beautyUsage',()=>({startBeautyUsage:vi.fn(),decorationSourceKey:async()=>'test',rememberBeautySource:vi.fn()}));
 vi.mock('../components/share/BeautyRepoInvitation',()=>({BeautyRepoLibrary:()=>null}));
 vi.mock('../components/share/BeautySharePanel',()=>({default:(props:any)=>{mocks.share(props);return null;}}));
-vi.mock('../components/appearance/BeautyWardrobe',()=>({default:({onApply,entries,title}:any)=>{mocks.wardrobe(entries,title);return React.createElement('button',{onClick:()=>onApply({kind:'chat-decoration',read:async()=>({name:'测试心象',parts:{psyche:{styleId:'echo'}}})})},'测试应用');}}));
+vi.mock('../components/appearance/BeautyWardrobe',()=>({default:({onApply,entries,title}:any)=>{
+ mocks.wardrobe(entries,title,onApply,React.useContext(DecorationTrialContext));
+ return React.createElement('button',{onClick:()=>onApply({kind:'chat-decoration',read:async()=>({name:'测试心象',parts:{psyche:{styleId:'echo'}}})})},'测试应用');
+}}));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
 it('returns through application confirmation and import page before leaving decorations', async()=>{
  const host=document.createElement('div'), root=createRoot(host), back=vi.fn();

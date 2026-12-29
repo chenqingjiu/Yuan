@@ -2,6 +2,7 @@ import { CharacterProfile, DailySchedule } from '../types';
 import { contractSlotsForDay, overlayContractSlots } from './contractAppointments';
 import { DB } from './db';
 import { getLocalDateKey } from './localDate';
+import { fnv1a32Hex } from './memoryPalace/trace';
 import { nowInTimeZone, resolveCharTimeZone } from './timezone';
 
 /**

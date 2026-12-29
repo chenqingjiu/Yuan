@@ -8,6 +8,7 @@
  */
 
 import type { MemoryFragment } from '../../types';
+import { getLocalDateKey } from '../localDate';
 import { MemoryNodeDB } from './db';
 import type { MemoryNode, RemoteVectorConfig } from './types';
 
@@ -36,7 +37,7 @@ export function hasAnyPartialDateInput(draft: PartialDateDraft): boolean {
 export function formatLocalDateKey(timestamp: number): string | null {
     const d = new Date(timestamp);
     if (Number.isNaN(d.getTime())) return null;
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return getLocalDateKey(d);
 }
 
 export function parsePartialDateDraft(
@@ -117,15 +118,8 @@ export function applyPartialDatePatchToTimestamp(
     const targetMonth = patch.month ?? (orig.getMonth() + 1);
     const targetDay = patch.day ?? orig.getDate();
 
-    const next = new Date(
-        targetYear,
-        targetMonth - 1,
-        targetDay,
-        orig.getHours(),
-        orig.getMinutes(),
-        orig.getSeconds(),
-        orig.getMilliseconds(),
-    );
+    const next = new Date(orig);
+    next.setFullYear(targetYear, targetMonth - 1, targetDay);
 
     if (
         next.getFullYear() !== targetYear
@@ -145,17 +139,25 @@ export function applyPartialDatePatchToNode(
     node: MemoryNode,
     patch: PartialDatePatch,
 ): MemoryNode {
+    const hasPatch = patch.year !== null || patch.month !== null || patch.day !== null;
+    if (!hasPatch) return node;
+
     const nextCreatedAt = applyPartialDatePatchToTimestamp(node.createdAt, patch);
-    if (nextCreatedAt === node.createdAt) return node;
+    const clearsDemotedRange = !node.isBoxSummary && node.summaryDateRange !== undefined;
+    if (nextCreatedAt === node.createdAt && !clearsDemotedRange) return node;
 
     // 尚未被检索命中过的记忆（例如刚从外部导入的记录）lastAccessedAt 等于初始 createdAt；
     // 改回真实历史日期时同步调整 lastAccessedAt，让时近性衰减与真实日期一致。
     const syncLastAccessed = (node.accessCount || 0) === 0 || node.lastAccessedAt === node.createdAt;
-    return {
+    const updated: MemoryNode = {
         ...node,
         createdAt: nextCreatedAt,
         lastAccessedAt: syncLastAccessed ? nextCreatedAt : node.lastAccessedAt,
     };
+    if (clearsDemotedRange) {
+        delete updated.summaryDateRange;
+    }
+    return updated;
 }
 
 /** 根据当前选中的节点集合推算年/月/日输入框的占位提示（全一致时展示共同值，否则展示字段名）。 */

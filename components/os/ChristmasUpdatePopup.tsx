@@ -5,6 +5,7 @@ import { useUpdateDialog } from './useUpdateDialog';
 import './ChristmasUpdatePopup.css';
 
 import { CHRISTMAS_UPDATE_KEY } from '../../utils/novemberNotices';
+import { IS_IOS_PACKAGE } from '../../utils/iosPackage';
 
 const version = { 版本: 'changelog-2026-12-21-christmas' };
 

@@ -1667,3 +1667,30 @@ ${xhsEnabled ? `${[notionEnabled, feishuEnabled, notionNotesEnabled].filter(Bool
         };
     }
 };
+
+/** 角色当前真正可用的外部能力（与主提示词里同一份判定，供主动消息等旁路复用）。 */
+export interface PromptLookups {
+    searchEnabled: boolean;
+    notionEnabled: boolean;
+    notionNotesEnabled: boolean;
+    feishuEnabled: boolean;
+    xhsEnabled: boolean;
+}
+
+export function resolvePromptLookups(
+    char: CharacterProfile,
+    realtimeConfig?: RealtimeConfig,
+    forFirePack = false,
+): PromptLookups {
+    const searchEnabled = !!(realtimeConfig?.newsEnabled && realtimeConfig?.newsApiKey);
+    const notionEnabled = !!(realtimeConfig?.notionEnabled && realtimeConfig?.notionApiKey && realtimeConfig?.notionDatabaseId);
+    const notionNotesEnabled = !!(realtimeConfig?.notionEnabled && realtimeConfig?.notionApiKey && realtimeConfig?.notionNotesDatabaseId);
+    const feishuEnabled = !!(realtimeConfig?.feishuEnabled && realtimeConfig?.feishuAppId && realtimeConfig?.feishuAppSecret && realtimeConfig?.feishuBaseId && realtimeConfig?.feishuTableId);
+    const xhsServerUrl = realtimeConfig?.xhsMcpConfig?.serverUrl;
+    const mcpXhsAvailable = !!(
+        realtimeConfig?.xhsMcpConfig?.enabled && xhsServerUrl
+        && (!forFirePack || isWorkerReachableUrl(xhsServerUrl))
+    );
+    const xhsEnabled = !!(char.xhsEnabled && mcpXhsAvailable);
+    return { searchEnabled, notionEnabled, notionNotesEnabled, feishuEnabled, xhsEnabled };
+}

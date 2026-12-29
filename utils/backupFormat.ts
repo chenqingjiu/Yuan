@@ -601,7 +601,7 @@ async function openV2Backup(
         options.onShardProgress?.('memoryVectors', fields.length, fields.length + 1);
     }
 
-    aborted = '恢复已中断，请重新导入这份备份。';
+    aborted = '恢复已中断，请重新导入此备份。';
 
     // 没有分片的字段就是空数组，不用占位。
     for (const field of fields) {

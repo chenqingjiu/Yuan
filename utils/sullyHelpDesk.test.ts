@@ -111,10 +111,27 @@ it.each([
     ['怎么换房间中央小人的立绘', '小小窝', '透明立绘'],
     ['只想在一个角色面前换头像和身份', '档案', '在 TA 面前的我'],
     ['去年的流水也能一起导出 CSV 吗', '存钱罐', '「导出全部 CSV」'],
+    ['梦境盲盒怎样切换系列', '小小窝', '点系列名切换系列'],
+    ['怎么重看雪落，故事未完的更新日志', '使用帮助', '使用帮助 → 更新日志 → 雪落，故事未完'],
+    ['私聊的黑猫织雪白框在哪里试用', 'Message', '内置白框'],
+    ['虚构剧场里长文总结怎么设置', '见面', '累计多少层后归档'],
+    ['梦境盲盒夜之藏书票在哪里看', '小小窝', '点小图放大'],
+    ['梦境盲盒的隐藏款是什么', '小小窝', '隐藏款的名字和图案要等拾获后才揭晓'],
+    ['梦境剧场里重看失物系列会变吗', '小小窝', '保留第一次的画面、排版和原文'],
+    ['虚构剧场的记忆输入和最近原文怎么设置', '见面', '填 0 只带记忆'],
+    ['虚构剧场的剧情记忆怎么只记录人物关系，哪里看本轮前情', '见面', '暂时关掉它的召回'],
+    ['虚构剧场的世界状态怎么固定设定，能查变化来源吗', '见面', '固定这条设定'],
+    ['虚构剧场的前情目录每 40 层归档吗', '见面', '合并较早章节'],
+    ['虚构剧场的创作纪念怎么保存在角色记忆宫殿里', '见面', '按实际保存时间记录'],
+    ['虚构剧场的几百层回忆怎么按过去的日期转为角色记忆，作为真实往事', '见面', '默认按真实往事处理'],
+    ['虚构剧场的事件盒怎样作为虚构剧情转入，失败了怎么接着转', '见面', '选择未转化'],
+    ['桌面组件的未读红点刷新以后还在吗', '桌面', '在前台打开对应聊天'],
     ['保存了自己的日记，TA 怎么还没写另一页', '交换日记', '写好后点交换'],
     ['马甲发的推荐帖可以分享到群里吗', 'Spark', '目标聊天收到社交卡片'],
     ['D20 怎么决定玩家行动？想回退这一段', 'TRPG', '重新推演'],
     ['歌词已经写完了，怎么变成音频放到音乐专辑', '写歌', '成功后自动加入音乐 App'],
+    ['MiniMax 写歌出歌报错 2153 怎么办', '写歌', '音乐权限受限'],
+    ['鱼声怎么刷新模型列表，只有一个角色没变', '接口排查', '跟随全局'],
     ['移除书籍分类会把书和批注一起删了吗', '彼方', '书移回未分类、批注保留'],
     ['已经完成的待办没看到监督人的评价', '时光契约', '点角色气泡才会请求见证'],
     ['生理期开始日期记错了怎么更正', '生活记录', '更正生理期记录'],
@@ -132,7 +149,7 @@ it.each([
     ['iPhone 怎么从场景布置的浅色阅读模式返回', '见面', '状态栏下方的左上角箭头'],
     ['我想要气泡下面的外挂字幕，在哪里调字的颜色', '掉格式', '字幕设置与预览'],
     ['怎么让这一个角色知道伦敦的天气', '实时感知', '按角色设置城市'],
-    ['不想让他知道我家在哪，怎么把家隐藏起来', '实时感知', '把当前位置设为隐藏地点'],
+    ['不想让他知道我家在哪，怎么把家隐藏起来', '实时感知', '将当前位置设为隐藏地点'],
     ['怎么让某一个角色换模型', '神经链接', '为角色使用独立 API'],
     ['自动回复的开关在哪', 'Message', '发完后自动生成回复'],
     ['同一个 API 地址怎么复制预设换模型', '设置', '沿用已有预设'],
@@ -146,7 +163,7 @@ it.each([
     ['手动线校准选了第 500 条，下一次是从哪句开始总结？', '记忆宫殿', '第 501 条就是待整理起点'],
     ['哪里可以手动安排明天的主动消息', '主动消息 2.0', '新建定时任务'],
     ['从其他网址迁入能单独放一个用户吗', '设置', '从其他网址 / App 迁入独立用户'],
-    ['怎么把悬浮球找回来', '桌面', '悬浮球复位抢救'],
+    ['怎么把悬浮球找回来', '桌面', '恢复悬浮球默认位置'],
     ['桌面上怎么加小组件', '桌面', '点左上角的加号打开组件库'],
     ['照片组件怎么换一张图', '桌面', '「移除图片」'],
     ['自己写的组件模板 JSON 在哪导入', '桌面', '管理自制模板'],
@@ -166,6 +183,9 @@ it.each([
     ['iOS 版想用 Bark 收推送怎么配', '主动消息 2.0', '「第三方推送 App」→ Bark 等'],
     ['私聊里突然弹出心理援助热线卡片是怎么回事', 'Message', '判断只在本机进行'],
     ['iOS 版彼方的邮局在哪，想写漂流信', '彼方', 'iOS 安装包里没有邮局和漂流瓶'],
+    ['彼方想钓雪灯鱼怎么修改气候', '彼方', '每个用户空间每周 2 次'],
+    ['彼方扭蛋机抽卡的芯片怎么用', '彼方', '组装柜 → 铸造'],
+    ['彼方模块商店里的纯颜文字怎么装载', '彼方', '聊天气泡下方可切回「原台词」'],
     ['iOS 版怎么投稿美化拿分享码', '外观', 'iOS 安装包里没有美化投稿'],
 ])('finds the workflow behind “%s”', (question, chapter, detail) => {
     const result = buildHelpDeskKnowledge([], [])([{ role: 'user', content: question }]);
@@ -293,7 +313,7 @@ it('opens from chat, looks up missing areas once, and resumes the same local que
         expect(button('指定角色').getAttribute('aria-pressed')).toBe('true');
         await click('所有角色');
         expect(host.querySelector('form select')).toBeNull();
-        expect(host.querySelector('.s11-config p')?.textContent).toContain('只查看所有角色共用的设置');
+        expect(host.querySelector('.s11-config p')?.textContent).toContain('仅查看所有角色共用的设置');
         await ask('大家的自动回复开了吗？');
         transport.mockResolvedValueOnce(response('自动回复已开启。'));
         await click('生成回复');
@@ -347,6 +367,60 @@ it('opens from chat, looks up missing areas once, and resumes the same local que
         expect(saved.at(-1)?.consultationId).toBe(saved.find(row => row.content === '看社区的管理规则。')?.consultationId);
     } finally {
         localStorage.removeItem(CHAT_INPUT_PREFERENCES_KEY);
+        await act(async () => root.unmount());
+        await DB.deleteAsset('sully-11-history-v1');
+        host.remove();
+    }
+});
+
+it('回复期间能停、能翻目录；离开后照常写回，失败写明原因可重试', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    let root = createRoot(host);
+    const button = (text: string) => [...host.querySelectorAll('button')].find(b => b.textContent?.includes(text) || b.getAttribute('aria-label') === text)!;
+    const pause = (ms = 40) => act(() => new Promise(resolve => setTimeout(resolve, ms)));
+    const click = async (text: string) => { expect(button(text), text).toBeDefined(); await act(async () => button(text).click()); await pause(); };
+    const mount = async () => { await act(async () => root.render(React.createElement(FAQApp))); await pause(); await click('问 Sully-11'); };
+    let finish!: (text: string) => void;
+    let fail!: (error: Error) => void;
+    vi.mocked(safeFetchJson).mockReset().mockImplementation((_url, init: any) => new Promise((resolve, reject) => {
+        finish = text => resolve({ choices: [{ message: { content: text } }] });
+        fail = reject;
+        init.signal.addEventListener('abort', () => reject(init.signal.reason));
+    }));
+    const contents = async () => (await loadHelpHistory()).map(row => row.content);
+    try {
+        await DB.deleteAsset('sully-11-history-v1');
+        localStorage.removeItem('sully-11-current-consultation');
+        await mount();
+        await act(async () => {
+            const field = host.querySelector<HTMLTextAreaElement>('textarea')!;
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, '闪电在哪？');
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await click('发送文字');
+        await click('生成回复');
+        await pause(520);
+        await click('停止');
+        expect(vi.mocked(safeFetchJson).mock.calls[0][1]!.signal!.aborted).toBe(true);
+        expect(host.querySelector('[role="alert"]')).toBeNull();
+
+        await click('生成回复');
+        await act(async () => fail(new TypeError('Failed to fetch')));
+        await pause();
+        expect(host.querySelector('[role="alert"]')?.textContent).toContain('API 请求失败');
+        await click('重试');
+        await click('功能目录');
+        expect(host.querySelector('.s11-sheet')).not.toBeNull();
+        await act(async () => root.unmount());
+        root = createRoot(host);
+        await mount();
+        expect(button('停止')).toBeDefined();
+        await act(async () => finish('在右下角。'));
+        await pause();
+        expect(host.querySelector('.s11-turn.assistant')?.textContent).toBe('在右下角。');
+        expect(await contents()).toEqual(['闪电在哪？', '在右下角。']);
+    } finally {
         await act(async () => root.unmount());
         await DB.deleteAsset('sully-11-history-v1');
         host.remove();

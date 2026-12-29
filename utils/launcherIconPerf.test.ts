@@ -8,6 +8,7 @@ import * as os from '../context/OSContext';
 import { setReducedBlurPreference } from './blurPolicy';
 import { handleLocalBack } from './localBackHandlers';
 import { trackEvent } from './analytics';
+import { stepSpring } from '../components/launcher/dragGhost';
 
 const stub = vi.hoisted(() => ({
     platform: 'web', packageOn: true,
@@ -311,7 +312,7 @@ it.each([
 it('Android 长按整理时移动副本且不加载 App，松手移除副本', async () => {
     stub.platform = 'android';
     const { openApp } = await render();
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame'] });
     const surface = host.querySelector<HTMLElement>('.launcher-desktop')!;
     surface.setPointerCapture = vi.fn();
     const icon = button(AppID.SpaceManager);
@@ -319,10 +320,13 @@ it('Android 长按整理时移动副本且不加载 App，松手移除副本', a
     act(() => vi.advanceTimersByTime(550));
     const ghost = document.querySelector<HTMLElement>('.launcher-drag-ghost')!;
     expect(surface.classList.contains('launcher-editing')).toBe(true);
+    const item = icon.parentElement!;
     const left = ghost.style.left;
+    expect(item.style.visibility).toBe('hidden');
     fire(icon, 'pointermove', 124);
     expect(ghost.style.left).toBe(left);
-    expect(ghost.style.transform).toContain('translate3d(24px, 0px, 0)');
+    act(() => vi.advanceTimersByTime(400));
+    expect(parseFloat(ghost.style.transform.slice('translate3d('.length))).toBeCloseTo(24, 0);
     fire(icon, 'pointerup', 124);
     fire(button(AppID.Chat), 'click');
     expect(document.querySelector('.launcher-drag-ghost')).toBeNull();

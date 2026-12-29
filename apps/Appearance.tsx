@@ -1,11 +1,17 @@
+import { CARD_CLASS, ROW_CLASS, ROW_TITLE_CLASS } from '../components/os/fieldStyles';
+import { ElementPickOrigin, usePickReopen } from '../utils/elementPickSession';
 import { resolveTimeContractTheme, TIME_CONTRACT_THEMES } from '../utils/timeContract';
+import { twemojiUrl } from '../utils/twemoji';
 
 import React, { useState, useRef, useCallback, useEffect } from 'react';
+import DecorationImage from '../components/appearance/DecorationImage';
 import { useOS, DEFAULT_WALLPAPER, DEFAULT_PAPER_APPEARANCE, NOSTALGIA_APPEARANCE } from '../context/OSContext';
 import { AppID, OSTheme, DesktopDecoration, AppearancePreset, Toast } from '../types';
 import { INSTALLED_APPS, Icons } from '../constants';
 import { processImage, processImageToBlob } from '../utils/file';
-import { deleteBlobRef, putImageBlob, useBlobRefUrl } from '../utils/blobRef';
+import { imageFailure } from '../hooks/useImagePicker';
+import { deleteBlobRef, isBlobRef, putImageBlob, useBlobRefUrl } from '../utils/blobRef';
+import { useCropPicker } from '../components/os/ImageCropDialog';
 import TokenImg from '../components/os/TokenImg';
 import {
     companionAvatarSource,
@@ -21,10 +27,12 @@ import FullscreenSettings from '../components/appearance/FullscreenSettings';
 import FontLibraryPanel from '../components/appearance/FontLibraryPanel';
 import { importFontFile, isSavedFontId } from '../utils/fontLibrary';
 import { shareOrDownloadBlob } from '../utils/shareExport';
+import { systemCssText, useSystemStyleState } from '../utils/systemStyleState';
 import { readShareFile } from '../utils/pngShare';
 import BeautyShareChannel from '../components/appearance/BeautyShareChannel';
 import { BeautyContentsDialog } from '../components/share/BeautyShareContents';
-import { presetSelectionAnalytics, type BeautyShareSelection } from '../utils/beautyShareContents';
+import { presetSelectionAnalytics, selectBeautyShareContents, type BeautyShareSelection } from '../utils/beautyShareContents';
+import { checkSharedBeauty } from '../utils/importedCssGate';
 import { homeWidgetPatch, isSpecialHome } from '../utils/homeWidgetPage';
 import { hasBeautyReceiveRequest,hasBeautyLibraryRequest } from '../utils/beautyNavigation';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
@@ -119,7 +127,7 @@ const LongPressArea: React.FC<{
 };
 
 const TwemojiImg: React.FC<{ code: string; alt?: string; className?: string }> = ({ code, alt, className = 'w-4 h-4 inline-block' }) => (
-  <img src={`https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/${code}.png`} alt={alt || ''} className={className} draggable={false} />
+  <img src={twemojiUrl(code)} alt={alt || ''} className={className} draggable={false} />
 );
 
 const CATEGORY_LABELS: Record<string, { code: string; label: string }> = {
@@ -342,6 +350,8 @@ const PresetManager: React.FC<PresetManagerProps> = ({ presets, onSave, onApply,
     const handleExport = async (id: string, selection: BeautyShareSelection) => {
         try {
             const preset = presets.find(p => p.id === id);
+            const pack = { type: 'sully_appearance_preset', ...preset };
+            const remoteStyles = checkSharedBeauty(selectBeautyShareContents(pack, selection));
             // 导出前明文密钥体检 + 二次确认（外观预设正常不含密钥 → 提示「安全，可分享」）。
             if (!(await confirmExportSafety(preset))) return;
             const blob = await onExport(id, selection);
@@ -350,8 +360,8 @@ const PresetManager: React.FC<PresetManagerProps> = ({ presets, onSave, onApply,
 
             const result = await shareOrDownloadBlob({ blob, fileName, shareTitle: title, card: { kind: 'appearance', title: preset?.name || '外观预设' } });
             if (result === 'cancelled') return;
-            trackEvent('按内容导出外观预设', presetSelectionAnalytics({ type: 'sully_appearance_preset', ...preset }, selection, 'share'));
-            addToast(result === 'shared' ? '已打开预设分享面板' : '预设已导出', 'success');
+            trackEvent('按内容导出外观预设', presetSelectionAnalytics(pack, selection, 'share'));
+            addToast((result === 'shared' ? '已打开预设分享面板' : '预设已导出') + (remoteStyles && `。${remoteStyles}`), 'success');
         } catch (e: any) {
             addToast(e.message || '导出失败', 'error');
         }
@@ -364,7 +374,7 @@ const PresetManager: React.FC<PresetManagerProps> = ({ presets, onSave, onApply,
             await onImport(await readShareFile(file, 'appearance'));
             trackEvent('导入外观预设文件');
         } catch (err: any) {
-            addToast(err.message || '导入失败', 'error');
+            addToast(err.message || '导入失败', err?.name === 'AbortError' ? 'info' : 'error');
         }
         if (importRef.current) importRef.current.value = '';
     };
@@ -469,7 +479,7 @@ const PresetManager: React.FC<PresetManagerProps> = ({ presets, onSave, onApply,
                                             onClick={async () => {
                                                 const ok = await requestConfirm({
                                                     title: '删除外观预设',
-                                                    message: `删除「${preset.name}」后无法恢复，当前正在用的外观不受影响。`,
+                                                    message: `删除「${preset.name}」后无法恢复，当前使用的外观不受影响。`,
                                                     confirmText: '删除',
                                                 });
                                                 if (ok) onDelete(preset.id);
@@ -509,10 +519,19 @@ const PresetManager: React.FC<PresetManagerProps> = ({ presets, onSave, onApply,
     );
 };
 
+// 带着 postcss，点进来才加载
+const SystemStyleEditor = React.lazy(() => import('../components/appearance/SystemStyleEditor'));
+
 const Appearance: React.FC = () => {
   const { theme, updateTheme, closeApp, openApp, setCustomIcon, customIcons, addToast, appearancePresets, saveAppearancePreset, applyAppearancePreset, deleteAppearancePreset, renameAppearancePreset, exportAppearancePreset, importAppearancePreset, characters, activeCharacterId, updateCharacter } = useOS();
+  const systemStyle = systemCssText(theme.systemCustomCss), systemStyleRejected = useSystemStyleState(systemStyle).rejected;
   const { requestConfirm, confirmDialog } = useConfirmDialog();
-  const [activeTab, setActiveTab] = useState<'theme' | 'icons' | 'presets' | 'sharing'>(() => (hasBeautyReceiveRequest()||hasBeautyLibraryRequest()) ? 'sharing' : 'theme');
+  const [activeTab, setActiveTab] = useState<'theme' | 'icons' | 'presets' | 'sharing' | 'system-style'>(() => (hasBeautyReceiveRequest()||hasBeautyLibraryRequest()) ? 'sharing' : 'theme');
+  // 外观装扮和系统样式是自带顶栏的整页，不显示这里的标题和标签行
+  const fullPage = activeTab === 'sharing' || activeTab === 'system-style';
+  // 「选择元素」从系统样式或外观装扮的制作器出发，选完回来重新打开那一页
+  const pickRound = usePickReopen(ShortcutAppID.Appearance, () => true, () => setActiveTab('system-style'));
+  const libraryPickRound = usePickReopen(ShortcutAppID.Appearance, () => true, () => setActiveTab('sharing'), 'library');
   const [reducedBlurOn, setReducedBlurOn] = useState(getReducedBlurPreference);
   // 开关关着、减弱样式却已生效 = 浏览器或系统设置自动关掉了模糊，这时开关不改变画面。
   const reducedBlurAuto = useReducedBlur() && !reducedBlurOn;
@@ -528,7 +547,6 @@ const Appearance: React.FC = () => {
   const [lockWallpaperUrl, setLockWallpaperUrl] = useState('');
   const widgetInputRef = useRef<HTMLInputElement>(null);
   const [activeWidgetSlot, setActiveWidgetSlot] = useState<string | null>(null);
-  const iconInputRef = useRef<HTMLInputElement>(null);
   const fontInputRef = useRef<HTMLInputElement>(null);
   const companionPortraitInputRef = useRef<HTMLInputElement>(null);
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
@@ -698,7 +716,7 @@ const Appearance: React.FC = () => {
 
   const removeDecoration = useCallback(async (id: string) => {
     const ok = await requestConfirm({
-      title: '删除这个装饰贴纸？',
+      title: '删除此装饰贴纸？',
       message: '将从桌面移除该装饰贴纸。',
       confirmText: '确认删除',
       variant: 'danger',
@@ -715,7 +733,7 @@ const Appearance: React.FC = () => {
       addDecoration(dataUrl, 'image');
       addToast('装饰已添加', 'success');
     } catch (e: any) {
-      addToast(e.message, 'error');
+      addToast(imageFailure('桌面装饰', e, file), 'error');
     }
   };
 
@@ -728,6 +746,27 @@ const Appearance: React.FC = () => {
       { id: 'Sunset', name: '日落', config: { hue: 20, saturation: 90, lightness: 60 }, color: 'hsl(20, 90%, 60%)' },
   ];
 
+  // 看起来是默认壁纸时，可能只是本次启动暂时读不到原图。只在长按重置时核对。
+  const confirmHiddenWallpaperReset = async (slot: 'wallpaper' | 'lock_wallpaper') => {
+      const lock = slot === 'lock_wallpaper';
+      try {
+          if (!isBlobRef(await DB.getAsset(slot))) {
+              addToast(lock ? '锁屏当前已跟随桌面壁纸' : '当前已是默认壁纸', 'info');
+              return false;
+          }
+      } catch (error) {
+          console.warn('[外观] 无法核对已保存的壁纸', slot, error);
+          addToast('暂时无法核对原壁纸，请稍后重试', 'error');
+          return false;
+      }
+      return requestConfirm({
+          title: lock ? '锁屏恢复跟随桌面？' : '恢复默认手机壁纸？',
+          message: '已保存的壁纸暂时没有显示。继续会移除这张壁纸的设置，想保留请取消并重新打开应用。',
+          confirmText: lock ? '跟随桌面' : '恢复默认',
+          variant: 'warning',
+      });
+  };
+
   const handleWallpaperUpload = async (file: File) => {
       try {
           addToast('正在处理壁纸 (原画质)...', 'info');
@@ -737,7 +776,7 @@ const Appearance: React.FC = () => {
           await updateTheme({ wallpaper: ref });
           addToast('壁纸更新成功', 'success');
       } catch (e: any) {
-          addToast(e.message, 'error');
+          addToast(imageFailure('手机壁纸', e, file), 'error');
       }
   };
 
@@ -761,7 +800,7 @@ const Appearance: React.FC = () => {
           await updateTheme({ lockWallpaper: ref });
           addToast('锁屏壁纸更新成功', 'success');
       } catch (e: any) {
-          addToast(e.message, 'error');
+          addToast(imageFailure('锁屏壁纸', e, file), 'error');
       }
   };
 
@@ -787,7 +826,7 @@ const Appearance: React.FC = () => {
           updateTheme({ launcherWidgets: { ...current, [activeWidgetSlot]: ref } });
           addToast('小组件已更新', 'success');
       } catch (e: any) {
-          addToast(e.message, 'error');
+          addToast(imageFailure('桌面小组件图片', e, file), 'error');
       }
   };
 
@@ -879,21 +918,16 @@ const Appearance: React.FC = () => {
       trackEvent('切换桌面整机风格', { skin: skin.id });
   };
 
-  const handleIconUpload = async (file: File) => {
+  const iconPicker = useCropPicker('应用图标', async file => {
       if (!selectedAppId) return;
-      try {
-          const blob = await processImageToBlob(file, { maxWidth: 512, quality: 0.92 });
-          const ref = await putImageBlob(blob);
-          await setCustomIcon(selectedAppId, ref);
-          addToast('应用图标已更新', 'success');
-      } catch (e: any) {
-          addToast(e.message, 'error');
-      }
-  };
+      const blob = await processImageToBlob(file, { maxWidth: 512, quality: 0.92 });
+      await setCustomIcon(selectedAppId, await putImageBlob(blob));
+      addToast('应用图标已更新', 'success');
+  }, { skipTransparent: true });
 
   return (
-    <div className="h-full w-full bg-slate-50 flex flex-col font-light">
-      {activeTab !== 'sharing' && <><div className="bg-white/70 backdrop-blur-md border-b border-white/40 shrink-0 z-10 sticky top-0" style={{ paddingTop: 'var(--chrome-top)' }}>
+    <div className={`h-full w-full bg-slate-50 flex flex-col font-light ${fullPage ? 'px-0' : ''}`}>
+      {!fullPage && <><div className="sully-side-bleed short-kb:hidden bg-white/70 backdrop-blur-md border-b border-white/40 shrink-0 z-10 sticky top-0" style={{ paddingTop: 'var(--chrome-top)' }}>
         <div className="flex items-center px-4 py-3">
           <div className="flex items-center gap-2 w-full">
               <button disabled={shareBusy} onClick={closeApp} className="p-2 -ml-2 rounded-full hover:bg-black/5 active:scale-90 transition-transform">
@@ -917,9 +951,16 @@ const Appearance: React.FC = () => {
           <button onClick={() => { setActiveTab('presets'); trackEvent('切换外观定制标签页', { tab: 'presets' }); }} className={`flex-1 py-3 text-sm font-medium transition-colors ${activeTab === 'presets' ? 'text-primary border-b-2 border-primary' : 'text-slate-400'}`}>外观预设</button>
       </fieldset></>}
 
-      <div className={activeTab === 'sharing' ? 'flex-1 overflow-y-auto min-h-0 no-scrollbar' : 'flex-1 overflow-y-auto p-5 space-y-6 no-scrollbar'}>
+      <div className={fullPage ? `sully-side-inset flex-1 overflow-y-auto min-h-0 no-scrollbar ${activeTab === 'sharing' ? 'bg-[#f5f5f5]' : ''}` : 'flex-1 overflow-y-auto p-5 space-y-6 no-scrollbar'}>
         {activeTab === 'theme' ? (
             <>
+                <section className={CARD_CLASS}>
+                    <button type="button" onClick={() => setActiveTab('system-style')} className={ROW_CLASS}>
+                        <span className="min-w-0 flex-1"><span className={ROW_TITLE_CLASS}>系统样式</span></span>
+                        {!!systemStyle.trim() && <span className="shrink-0 text-xs text-slate-500">{systemStyleRejected ? '未生效' : '已启用'}</span>}
+                        <CaretRight size={16} className="shrink-0 text-slate-400" aria-hidden="true" />
+                    </button>
+                </section>
                 <section className="bg-white rounded-3xl p-5 shadow-sm border border-slate-100">
                     <h2 className="text-sm font-bold text-slate-400 uppercase tracking-widest mb-1">时光契约与桌面日历</h2>
                     <p className="text-xs text-slate-500 mb-4">统一应用到纪念日、待办事项和桌面日历。</p>
@@ -976,8 +1017,8 @@ const Appearance: React.FC = () => {
                                 <div className="text-xs font-bold text-slate-700">减弱模糊</div>
                                 <div className="mt-0.5 text-[10px] leading-relaxed text-slate-400">
                                     {reducedBlurAuto
-                                        ? '浏览器或系统设置已经自动关掉了毛玻璃效果，这个开关开不开都一样。'
-                                        : '关掉毛玻璃效果，换成纯色底。滚动更顺，也更省电。默认关闭。'}
+                                        ? `${IS_PACKAGED_APP ? '' : '浏览器或'}系统设置已自动关闭毛玻璃效果，此开关不影响当前显示。`
+                                        : '关闭毛玻璃效果，改用纯色背景。滚动更流畅，也更省电。默认关闭。'}
                                 </div>
                             </div>
                             <Switch
@@ -1156,12 +1197,12 @@ const Appearance: React.FC = () => {
                             <div className="flex gap-4 items-center bg-slate-50 p-2 rounded-xl border border-slate-100">
                                 <div 
                                     onClick={() => updateTheme({ contentColor: '#ffffff' })}
-                                    className={`w-8 h-8 rounded-full border-2 cursor-pointer shadow-sm ${theme.contentColor === '#ffffff' ? 'border-primary ring-2 ring-primary/20' : 'border-slate-200'}`} 
+                                    className={`relative before:absolute before:-inset-1 before:content-[''] w-8 h-8 rounded-full border-2 cursor-pointer shadow-sm ${theme.contentColor === '#ffffff' ? 'border-primary ring-2 ring-primary/20' : 'border-slate-200'}`} 
                                     style={{ backgroundColor: '#ffffff' }}
                                 />
                                 <div 
                                     onClick={() => updateTheme({ contentColor: '#334155' })} // Slate-700
-                                    className={`w-8 h-8 rounded-full border-2 cursor-pointer shadow-sm ${theme.contentColor === '#334155' ? 'border-primary ring-2 ring-primary/20' : 'border-slate-200'}`} 
+                                    className={`relative before:absolute before:-inset-1 before:content-[''] w-8 h-8 rounded-full border-2 cursor-pointer shadow-sm ${theme.contentColor === '#334155' ? 'border-primary ring-2 ring-primary/20' : 'border-slate-200'}`} 
                                     style={{ backgroundColor: '#334155' }}
                                 />
                                 <div className="h-6 w-px bg-slate-200 mx-1"></div>
@@ -1262,9 +1303,9 @@ const Appearance: React.FC = () => {
                     <h2 className="text-sm font-bold text-slate-400 uppercase tracking-widest mb-4">状态栏</h2>
                     <div className="grid grid-cols-3 gap-2">
                         {([
-                            { id: 'standard', label: '安全显示', hint: '额外留一行', icon: '◫' },
+                            { id: 'standard', label: '安全显示', hint: '额外保留一行', icon: '◫' },
                             { id: 'compact', label: '紧凑显示', hint: '保留时间并上移', icon: '⌃' },
-                            { id: 'hidden', label: '隐藏时间', hint: '只留安全区', icon: '—' },
+                            { id: 'hidden', label: '隐藏时间', hint: '仅保留安全区', icon: '—' },
                         ] as Array<{ id: StatusBarMode; label: string; hint: string; icon: string }>).map(option => {
                             const active = resolveStatusBarMode(theme.statusBarMode, theme.hideStatusBar) === option.id;
                             return (
@@ -1320,14 +1361,12 @@ const Appearance: React.FC = () => {
                 <section className="bg-white rounded-3xl p-5 shadow-sm border border-slate-100">
                     <h2 className="text-sm font-bold text-slate-400 uppercase tracking-widest mb-4">手机壁纸</h2>
                     <LongPressArea
-                        className="aspect-[9/16] w-1/2 mx-auto bg-slate-100 rounded-2xl overflow-hidden relative shadow-inner mb-4 group cursor-pointer"
+                        className="aspect-[9/16] w-1/2 short:w-[39dvh] mx-auto bg-slate-100 rounded-2xl overflow-hidden relative shadow-inner mb-4 group cursor-pointer"
                         onClick={() => wallpaperInputRef.current?.click()}
                         onLongPress={async () => {
-                            if (theme.wallpaper === DEFAULT_WALLPAPER) {
-                                addToast('当前已是默认壁纸', 'info');
-                                return;
-                            }
-                            const ok = await requestConfirm({
+                            const ok = theme.wallpaper === DEFAULT_WALLPAPER
+                              ? await confirmHiddenWallpaperReset('wallpaper')
+                              : await requestConfirm({
                                 title: '恢复默认手机壁纸？',
                                 message: '将把当前桌面壁纸恢复为系统默认壁纸。',
                                 confirmText: '恢复默认',
@@ -1385,13 +1424,10 @@ const Appearance: React.FC = () => {
                     </div>
                     <p className="text-[10px] text-slate-400 mb-4">单独设置锁屏画面，不会修改桌面壁纸。</p>
                     <LongPressArea
-                        className="aspect-[9/16] w-1/2 mx-auto bg-slate-100 rounded-2xl overflow-hidden relative shadow-inner mb-4 group cursor-pointer"
+                        className="aspect-[9/16] w-1/2 short:w-[39dvh] mx-auto bg-slate-100 rounded-2xl overflow-hidden relative shadow-inner mb-4 group cursor-pointer"
                         onClick={() => lockWallpaperInputRef.current?.click()}
                         onLongPress={async () => {
-                            if (!theme.lockWallpaper) {
-                                addToast('锁屏当前已跟随桌面壁纸', 'info');
-                                return;
-                            }
+                            if (!theme.lockWallpaper && !(await confirmHiddenWallpaperReset('lock_wallpaper'))) return;
                             await updateTheme({ lockWallpaper: undefined });
                             addToast('锁屏已恢复跟随桌面壁纸', 'success');
                         }}
@@ -1523,7 +1559,7 @@ const Appearance: React.FC = () => {
                     <input type="file" ref={decoInputRef} className="hidden" accept="image/*" onChange={(e) => { if (e.target.files?.[0]) handleDecoUpload(e.target.files[0]); e.target.value = ''; }} />
 
                     {/* Live Preview */}
-                    <div className="relative w-full aspect-[9/16] bg-slate-100 rounded-2xl overflow-hidden mb-4 border border-slate-200 shadow-inner"
+                    <div className="relative w-full short:w-[42dvh] short:mx-auto short:[--deco-preview-scale:0.5] aspect-[9/16] bg-slate-100 rounded-2xl overflow-hidden mb-4 border border-slate-200 shadow-inner"
                          style={{ background: theme.wallpaper ? `url(${theme.wallpaper}) center/cover` : `linear-gradient(135deg, hsl(${theme.hue}, ${theme.saturation}%, ${theme.lightness}%), hsl(${theme.hue + 30}, ${theme.saturation}%, ${Math.max(theme.lightness - 15, 10)}%))` }}>
                         <div className="absolute inset-0 bg-black/10"></div>
                         {/* Render widget previews */}
@@ -1549,14 +1585,14 @@ const Appearance: React.FC = () => {
                         {/* Render decorations in preview */}
                         {decorations.map(deco => (
                             <div key={deco.id}
-                                className={`absolute cursor-pointer transition-all duration-100 ${editingDecoId === deco.id ? 'ring-2 ring-primary ring-offset-1' : ''}`}
+                                className={`absolute short:w-16 cursor-pointer transition-all duration-100 ${editingDecoId === deco.id ? 'ring-2 ring-primary ring-offset-1' : ''}`}
                                 style={{
                                     left: `${deco.x}%`, top: `${deco.y}%`,
-                                    transform: `translate(-50%, -50%) scale(${deco.scale * 0.4}) rotate(${deco.rotation}deg)${deco.flip ? ' scaleX(-1)' : ''}`,
+                                    transform: `translate(-50%, -50%) scale(calc(${deco.scale * 0.4} * var(--deco-preview-scale, 1))) rotate(${deco.rotation}deg)${deco.flip ? ' scaleX(-1)' : ''}`,
                                     opacity: deco.opacity, zIndex: deco.zIndex,
                                 }}
                                 onClick={() => setEditingDecoId(editingDecoId === deco.id ? null : deco.id)}>
-                                <img src={deco.content} className="w-16 h-16 object-contain pointer-events-none select-none" draggable={false} />
+                                <DecorationImage content={deco.content} className="w-16 h-16 pointer-events-none select-none" />
                             </div>
                         ))}
                         {decorations.length === 0 && (
@@ -1564,7 +1600,7 @@ const Appearance: React.FC = () => {
                                 {/* 壁纸明暗不定，提示放在压暗的胶囊里才保证看得清 */}
                                 <div className="flex flex-col items-center gap-2 rounded-2xl bg-black/40 px-4 py-3 text-white">
                                     <Sparkle size={32} weight="fill" className="text-white/90" />
-                                    <div className="text-[11px] font-bold">添加装饰开始 DIY</div>
+                                    <div className="text-xs font-bold">添加装饰开始 DIY</div>
                                 </div>
                             </div>
                         )}
@@ -1619,7 +1655,7 @@ const Appearance: React.FC = () => {
                                     {/* Decoration header row */}
                                     <div className="flex items-center gap-2 p-2.5 cursor-pointer" onClick={() => setEditingDecoId(editingDecoId === deco.id ? null : deco.id)}>
                                         <div className="w-10 h-10 bg-white rounded-lg border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
-                                            <img src={deco.content} className="w-8 h-8 object-contain" style={{ transform: deco.flip ? 'scaleX(-1)' : undefined }} />
+                                            <DecorationImage content={deco.content} className="w-8 h-8" flip={deco.flip} />
                                         </div>
                                         <div className="flex-1 min-w-0">
                                             <div className="text-xs font-bold text-slate-600">装饰 #{idx + 1}</div>
@@ -1758,7 +1794,7 @@ const Appearance: React.FC = () => {
                         <div key={app.id} className="flex flex-col items-center gap-2">
                               <div
                                 className={`w-16 h-16 relative group cursor-pointer ${preserveOutline ? '' : 'rounded-2xl shadow-sm bg-slate-200 overflow-hidden'}`}
-                                onClick={() => { setSelectedAppId(app.id); iconInputRef.current?.click(); }}
+                                onClick={() => { setSelectedAppId(app.id); iconPicker.open(); }}
                               >
                                   {customUrl ? (
                                      <CustomIconImage value={customUrl} alt={`${app.name} 自定义图标`} preserveOutline={preserveOutline} />
@@ -1786,7 +1822,7 @@ const Appearance: React.FC = () => {
                         </div>
                     );
                 })}
-                <input type="file" ref={iconInputRef} className="hidden" accept="image/*" onChange={(e) => e.target.files?.[0] && handleIconUpload(e.target.files[0])} />
+                {iconPicker.element}
               </div>
             </div>
         ) : activeTab === 'presets' ? (
@@ -1803,7 +1839,13 @@ const Appearance: React.FC = () => {
             />
 
         ) : activeTab === 'sharing' ? (
-            <BeautyShareChannel presets={appearancePresets} onExport={exportAppearancePreset} onImport={importAppearancePreset} onBusyChange={setShareBusy} onBack={() => setActiveTab('theme')}/>
+            <ElementPickOrigin.Provider key={`pick:${libraryPickRound}`} value={{ appId: ShortcutAppID.Appearance, place: 'library', close: closeApp, onError: message => addToast(message, 'error') }}>
+                <BeautyShareChannel presets={appearancePresets} onExport={exportAppearancePreset} onImport={importAppearancePreset} onBusyChange={setShareBusy} onBack={() => setActiveTab('theme')}/>
+            </ElementPickOrigin.Provider>
+        ) : activeTab === 'system-style' ? (
+            <ElementPickOrigin.Provider key={`pick:${pickRound}`} value={{ appId: ShortcutAppID.Appearance, close: closeApp, onError: message => addToast(message, 'error') }}>
+                <React.Suspense fallback={null}><SystemStyleEditor onBack={() => setActiveTab('theme')} /></React.Suspense>
+            </ElementPickOrigin.Provider>
         ) : null}
       </div>
       {confirmDialog}
@@ -1814,3 +1856,4 @@ const Appearance: React.FC = () => {
 export default Appearance;
 import { useAppShortcut } from '../utils/appShortcutLaunch';
 import { AppID as ShortcutAppID } from '../types';
+import { IS_PACKAGED_APP } from '../utils/iosPackage';

@@ -1,6 +1,6 @@
 import {it,expect,vi} from 'vitest';
 import {trackEvent} from './analytics';
-import {trackBeauty, trackBeautyInbox, trackBeautyWithdraw} from './beautyAnalytics';
+import {trackBeauty, trackBeautyInbox, trackBeautyWithdraw, trackBuiltinWhiteboxApplied} from './beautyAnalytics';
 vi.mock('./analytics',()=>({trackEvent:vi.fn()}));
 it('emits fixed enums and drops private or unknown values',()=>{
  vi.mocked(trackEvent).mockClear();trackBeauty('apply','bubbles');trackBeauty('submit','revision');
@@ -11,6 +11,17 @@ it('emits fixed enums and drops private or unknown values',()=>{
  }
  expect(trackEvent).toHaveBeenCalledTimes(2);
 });
+it('only reports known built-in whiteboxes by fixed event name without any payload', () => {
+  vi.mocked(trackEvent).mockClear();
+  trackBuiltinWhiteboxApplied('builtin-silver-halo');
+  trackBuiltinWhiteboxApplied('builtin-snow-knit');
+  for (const value of ['黑猫织雪', '银晕', 'builtin-snow-knit-copy', 'private-css', 'S-123456789ABC',
+    'constructor', '__proto__', {id: 'builtin-snow-knit', author: 'private'}, null]) {
+    trackBuiltinWhiteboxApplied(value);
+  }
+  expect(vi.mocked(trackEvent).mock.calls).toEqual([['应用内置银晕白框'], ['应用内置黑猫织雪白框']]);
+});
+
 it('counts inbox use without sending any information about its letters or author', () => {
   vi.mocked(trackEvent).mockClear();
   trackBeautyInbox('open');

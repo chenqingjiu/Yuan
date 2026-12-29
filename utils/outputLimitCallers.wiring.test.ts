@@ -1,7 +1,7 @@
 // 输出上限相关的调用点接线守卫（源码级：这几处都挂在大组件里，同 chatOutputLimit.wiring.test.ts 的做法）。
 // 见 docs/api-call-log.md「达到输出上限且没有正文」「达到输出上限、回复被截断」。
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
@@ -30,24 +30,28 @@ describe('群聊：主发言跟随对话 API 的「私聊最大生成 Token」',
 describe('单日记忆归档 / 批量总结：撞上限的那天不存，结束时说原因', () => {
     it('消息 App 的单日归档', () => {
         const chat = read('../apps/Chat.tsx');
-        const loop = chat.slice(chat.indexOf("purpose: '单日记忆归档'"), chat.indexOf('归档中断'));
+        const loop = chat.slice(chat.indexOf('const runFullArchive = async'), chat.indexOf("window.addEventListener('home-secrets-updated'"));
         // 判断在存之前：空的和半句的都不存
         expect(loop.indexOf('isOutputLimitReason(readFinishReason(data))')).toBeGreaterThan(0);
-        expect(loop.indexOf('isOutputLimitReason(readFinishReason(data))')).toBeLessThan(loop.indexOf('newMemories.push'));
+        expect(loop.indexOf('isOutputLimitReason(readFinishReason(data))')).toBeLessThan(loop.indexOf('landArchivedDay('));
         expect(loop).toContain('hitOutputLimit = true');
-        expect(loop.match(/outputLimitShortMessage\(true\)/g)?.length).toBe(2);
+        // 全部没成、部分没成两种收尾共用同一句原因
+        expect(loop).toContain('const advice = hitOutputLimit ? outputLimitShortMessage(true)');
+        expect(loop.match(/\$\{advice\}/g)?.length).toBe(2);
         // 一天失败不连累别的天：空正文仍放行，不抛
-        expect(loop).toContain('allowEmptyAtOutputLimit: true');
+        expect(loop).toContain('__sullyAllowEmptyOutput: true');
     });
     it('神经链接的单日强制归档与批量总结', () => {
         const character = read('../apps/Character.tsx');
         const single = character.slice(character.indexOf("purpose: '单日记忆强制归档'"), character.indexOf('重总结失败'));
         expect(single).toContain('if (isTruncatedCompletionAtOutputLimit(data)) throw new Error(outputLimitIncompleteMessage(true));');
         expect(requestFor(character, "purpose: '单日记忆强制归档'")).toContain('__sullyFixedOutputLimit: true');
-        const batch = character.slice(character.indexOf("purpose: '批量记忆总结'"), character.indexOf('批量总结失败: ${e.message}'));
-        expect(batch).toContain('if (isOutputLimitError(e)) hitOutputLimit = true;');
-        expect(batch).toMatch(/if \(data && isTruncatedCompletionAtOutputLimit\(data\)\) \{\s*hitOutputLimit = true;\s*data = null;/);
-        expect(batch).toContain('outputLimitShortMessage(true)');
+        const batch = character.slice(character.indexOf("purpose: '批量记忆总结'"), character.indexOf('批量总结完成，已生成'));
+        // 半句的在写入之前就抛出，算这一天失败；原因带到结束时的说明里
+        expect(batch).toContain('if (isTruncatedCompletionAtOutputLimit(data)) throw new Error(outputLimitIncompleteMessage(true));');
+        expect(batch.indexOf('outputLimitIncompleteMessage(true)')).toBeLessThan(batch.indexOf('writeBackToCharacter('));
+        expect(batch).toContain('lastError = e;');
+        expect(batch).toContain('error: lastError');
     });
 });
 
@@ -68,6 +72,13 @@ describe('上限写死的功能声明给公共层，报短版文案', () => {
         const call = read('../apps/CallApp.tsx');
         const send = call.slice(call.indexOf('const sendChatRequest'), call.indexOf('}, maxRetries, 0'));
         expect(send).toContain('__sullyFixedOutputLimit: true');
+    });
+    it('旧版圣诞活动的每一处请求', () => {
+        const calls = readdirSync(fileURLToPath(new URL('./christmas2026/', import.meta.url))).filter(file => !file.includes('.test.'))
+            .flatMap(file => read(`./christmas2026/${file}`).split('await safeFetchJson(').slice(1));
+        // 记忆编织、祈愿回音、约会章节与结局、守夜对白。第五、第六分钟不走 safeFetchJson，也不显示公共层的上限说明
+        expect(calls).toHaveLength(4);
+        for (const call of calls) expect(call.slice(0, call.indexOf('body:'))).toContain('__sullyFixedOutputLimit: true');
     });
     it('使用帮助答疑：用户设了上限就跟随用户，只有默认值才算写死', () => {
         expect(read('./sullyHelpDesk.ts')).toContain('__sullyFixedOutputLimit: api.maxTokens == null');

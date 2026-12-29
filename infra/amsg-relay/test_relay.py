@@ -95,6 +95,69 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
         await self.relay.close()
         self.tmp.cleanup()
 
+    # 和 worker/app-review 的送审记录同样的行为：先建记录，发到审核频道后填回消息 ID，更晚的顶掉同一种更早的
+
+    def find_sub(self, body):
+        ref = body.get("submissionId")
+        return next((v for v in [*self.subs.values(), *self.unsent.values()] if ref and v.get("id") == ref), None) \
+            or self.subs.get(body.get("messageId"))
+
+    @staticmethod
+    def refuse(row):
+        """通过、退回时这条不能处理的回话。"""
+        return (409, {"code": "already_decided", "error": "此送审已被处理"}) if row else (
+            404, {"code": "submission_not_found", "error": "此送审没有登记记录，请联系作者重新提交"})
+
+    def submissions_api(self, path, query, body):
+        if path == "/admin/submissions":
+            rows = [*self.subs.values(), *self.unsent.values()]
+            row = self.subs.get(query.get("message")) or next(
+                (v for v in rows if v.get("uploadId") and v["uploadId"] == query.get("upload")), None)
+            return 200, {"submission": row, "today": self.sent_today(query.get("author"))}
+        if path == "/admin/submissions/history":
+            return 200, {"submissions": [
+                {"id": v.get("id", k), "name": v["name"], "status": v["decision"] or "pending", "note": v.get("note"),
+                 "versionStatus": "reviewed"} for k, v in self.subs.items() if v["authorId"] == query["author"]]}
+        row = self.find_sub(body)
+        if not row or (path.endswith("/reject") and row["decision"]):
+            return self.refuse(row)
+        if path.endswith("/reject"):
+            row.update(decision="rejected", note=body.get("note"))
+            return 200, {"submission": row}
+        if self.unsent.pop(row["id"], None):
+            row["messageId"] = body["messageId"]
+            self.subs[body["messageId"]] = row
+        old = [k for k, v in self.subs.items() if v is not row and v["decision"] is None
+               and all(v[f] == row[f] for f in ("kind", "authorId", "appId"))]
+        for k in old:
+            self.subs[k]["decision"] = "superseded"
+        return 200, {"superseded": old}
+
+    def open_submission(self, kind, value, body):
+        content = [body.get("appId"), body.get("notes") or body.get("description"), body.get("attachmentUrl"), body.get("screenshotUrls"),
+                   value.get("package")]
+        rows = [*self.subs.values(), *self.unsent.values()]
+        row = next((v for v in rows if v.get("uploadId") and v["uploadId"] == body.get("uploadId")), None) or next(
+            (v for v in rows if not body.get("uploadId") and v["decision"] is None and v.get("content") == content and v["authorId"] == body["authorId"]), None)
+        if row and row["content"] != content:
+            return 409, {"code": "upload_changed", "error": "提交的内容与上次不一致，请重新上传"}
+        repeat = bool(row)
+        if not row:
+            self.made = self.__dict__.get("made", 0) + 1
+            row = {**self.sub(kind, body["authorId"], body.get("appId") or value.get("appId"), value["name"], value.get("version"),
+                              body.get("notes") or body.get("description")), "id": R.hash_token(str(self.made))[:32], "messageId": None, "content": content,
+                   "uploadId": body.get("uploadId"), "fingerprint": value.get("fingerprint"), "createdAt": int(R.time.time() * 1000)}
+            self.unsent[row["id"]] = row
+        return 200, {**value, "submission": {**row, "repeat": repeat}}
+
+    @staticmethod
+    def sub(kind="package", author="5", app_id="app.diary", name="日记", version="1.0.0", notes=None):
+        return {"kind": kind, "authorId": author, "appId": app_id, "name": name, "version": version, "notes": notes,
+                "decision": None}
+
+    def sent_today(self, author):
+        return sum(v["authorId"] == author and v["kind"] == "package" for v in self.subs.values())
+
     def command(self, name, user="1", roles=(ROLE,), permissions="0", options=None, guild=GUILD):
         return {"type": 2, "guild_id": guild, "data": {"name": name, "options": options or []},
                 "member": {"user": {"id": user}, "roles": list(roles), "permissions": permissions}}
@@ -200,9 +263,9 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
         h = self.relay.handle_command
         self.assertIsNone(h({"type": 2, "guild_id": GUILD, "data": {"name": "判断有误"}}))  # 别的进程的命令不回
         self.assertIn("已验证", h(self.command("中转令牌", roles=())))
-        self.assertIn("只能在", h(self.command("中转令牌", guild="999")))
+        self.assertIn("仅可在", h(self.command("中转令牌", guild="999")))
         self.issue(user="7")
-        self.assertIn("只有管理员", h(self.command("中转吊销", options=[{"name": "用户", "value": "7"}])))
+        self.assertIn("仅管理员", h(self.command("中转吊销", options=[{"name": "用户", "value": "7"}])))
         h(self.command("中转吊销", roles=(ROLE, ADMIN_ROLE),
                        options=[{"name": "用户", "value": "7"}, {"name": "禁止重新领取", "value": True}]))
         self.assertIn("停用", h(self.command("中转令牌", user="7")))
@@ -212,9 +275,9 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_panel_buttons_act_like_commands(self):
         h = self.relay.handle_command
-        self.assertIn("只有管理员", h(self.command("中转面板")))
+        self.assertIn("仅管理员", h(self.command("中转面板")))
         # 服务器管理员权限不算数，只认「中转管理」身份组
-        self.assertIn("只有管理员", h(self.command("中转面板", permissions=str(1 << 3))))
+        self.assertIn("仅管理员", h(self.command("中转面板", permissions=str(1 << 3))))
         panel = h(self.command("中转面板", roles=(ROLE, ADMIN_ROLE)))
         ids = [b["custom_id"] for row in panel["components"] for b in row["components"]]
         self.assertEqual(set(ids), set(R.BUTTON_ACTIONS))
@@ -234,7 +297,7 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_overall_stats_admin_only_and_counts_distinct_users(self):
         h = self.relay.handle_command
-        self.assertIn("只有管理员", h(self.command("中转统计")))
+        self.assertIn("仅管理员", h(self.command("中转统计")))
         self.issue(user="1")
         self.issue(user="2")
         self.relay.record_usage("1", 100, 200)

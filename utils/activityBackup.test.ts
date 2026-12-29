@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
-import { readFileSync } from 'node:fs';
 import { DB, openDB } from './db';
 import { exportActivityTextAsset, isActivityTextAsset } from './activityBackup';
 import { assembleV2Backup, writeV2Backup } from './backupFormat';
@@ -10,9 +9,11 @@ import { assignHalloweenCostume, finishHalloweenDialogue, giveHalloweenCandy } f
 import { assignChristmasCostume, finishChristmasDialogue } from './vrWorld/kanataChristmas';
 import { addCatchToState, createFishingMarketState, readFishingMarketState, rollFishingCatch, saveFishingMarketState } from './vrWorld/fishingMarket';
 import { ensureDinosaurGarden } from './vrWorld/dinosaurGarden';
-import { collectSARLocalBackup, restoreSARLocalBackup } from './vrWorld/sarBackup';
+import { restoreSARLocalBackup } from './vrWorld/sarBackup';
 import { sarCollectionEntries } from './vrWorld/sarCollection';
 import { removeSharedBlob } from './sharedBlobPool';
+import { assembleV2Backup, exportActivityTextAsset, streamBackupArrayStore, writeV2Backup, writeBlobsToZip } from '../test/fixtures/legacyBackupWriter';
+import { collectSARLocalBackup } from '../test/fixtures/legacySarBackup';
 
 async function clearAssets() {
     const db = await openDB();

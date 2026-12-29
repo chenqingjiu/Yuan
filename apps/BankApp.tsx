@@ -96,7 +96,6 @@ const BankApp: React.FC = () => {
 
     // Staff Edit Form
     const [editingStaff, setEditingStaff] = useState<ShopStaff | null>(null);
-    const staffImageInputRef = useRef<HTMLInputElement>(null);
 
     // Guestbook Processing
     const [isRefreshingGuestbook, setIsRefreshingGuestbook] = useState(false);
@@ -1109,7 +1108,7 @@ ${previousGuestbook}
                             value={txNote}
                             onChange={e => setTxNote(e.target.value)}
                             className="w-full bg-[#FDF6E3] border-2 border-[#E8DCC8] rounded-2xl px-4 py-4 text-base font-medium text-[#5D4037] focus:border-[#FF7043] outline-none transition-colors"
-                            placeholder={txType === 'income' ? '收入来源（工资 / 奖金…）' : '买什么了？'}
+                            placeholder={txType === 'income' ? '收入来源（工资 / 奖金…）' : '支出内容'}
                         />
                     </div>
                 </div>

@@ -227,8 +227,8 @@ async function callWakeModel(deps: WishWakeDeps, convo: { role: 'user' | 'assist
     const baseUrl = String(api.baseUrl || '').replace(/\/+$/, '');
     if (!baseUrl || !api.model) throw new Error('还没有配置可用的对话模型');
     const built = await ContextBuilder.buildCharacterRequest(
-        { char: deps.char as any, user: deps.user, includeDetailedMemories: true, scene: 'apps.freeRoam' } as any,
-        convo as any,
+        { char: deps.char, user: deps.user, includeDetailedMemories: true, scene: 'apps.freeRoam' },
+        convo,
     );
     const res = await fetch(`${baseUrl}/chat/completions`, {
         method: 'POST',

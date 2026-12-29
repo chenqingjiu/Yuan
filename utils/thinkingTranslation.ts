@@ -6,6 +6,7 @@ import {
     readStoredMainApi,
     resolveAuxiliaryApi,
 } from './apiSlots';
+import { throwIfAborted } from './abortSignal';
 import { DB, openDB } from './db';
 import { pickDialogueApi } from './characterApi';
 import { extractContent, safeFetchJson } from './safeApi';
@@ -87,7 +88,7 @@ async function saveTranslation(message: Message, translation: ThinkingTranslatio
         request.onsuccess = () => {
             const current = request.result as Message | undefined;
             if (!current || current.charId !== message.charId || String(current.metadata?.thinkingChain || '').trim() !== translation.source) {
-                failure = new Error('这条心象已修改或删除，请重新打开。');
+                failure = new Error('该心象已修改或删除，请重新打开。');
                 tx.abort(); return;
             }
             store.put({ ...current, metadata: { ...current.metadata, thinkingChainTranslation: translation } });
@@ -101,6 +102,7 @@ export function translateThinkingMessage(
     config: DialogueApiConfig | undefined,
     charName?: string,
     fallbackApi?: APIConfig | DialogueApiConfig,
+    signal?: AbortSignal,
 ): Promise<ThinkingTranslation> {
     const source = String(message.metadata?.thinkingChain || '').trim();
     const existing = pending.get(message.id);
@@ -108,7 +110,7 @@ export function translateThinkingMessage(
     const task = (async () => {
         const current = await DB.getMessageById(message.id);
         if (!source || !current || current.charId !== message.charId || String(current.metadata?.thinkingChain || '').trim() !== source) {
-            throw new Error('这条心象已修改或删除，请重新打开。');
+            throw new Error('该心象已修改或删除，请重新打开。');
         }
         const cached = readThinkingTranslation(source, current.metadata?.thinkingChainTranslation);
         if (cached) return current.metadata.thinkingChainTranslation as ThinkingTranslation;
@@ -158,6 +160,7 @@ export function translateThinkingMessage(
                 if (completed.size > 32) completed.delete(completed.keys().next().value!);
             } finally { clearTimeout(timer); }
         }
+        throwIfAborted(signal);
         await saveTranslation(message, translation);
         return translation;
     })();

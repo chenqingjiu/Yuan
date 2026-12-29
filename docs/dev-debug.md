@@ -62,6 +62,7 @@ isDevDebugAvailable()  // utils/devDebug.ts
 | `skipPromptBuild` | `utils/chatRequestPayload.ts:266` |
 | `skipEmotionEval` | `context/OSContext.tsx`（`isEmotionEvalSkipped()`）、`hooks/useChatAI.ts`（`emotionEvalEnabled`） |
 | `mergeSystemMessages` | `utils/chatRequestPayload.ts`（fullMessages 组装末尾）+ `utils/systemMessageMerge.ts` |
+| `yearReviewPreview` | `utils/yearReview/opening.ts`（开放判断、开场期判断）、`utils/yearReview/previewPercentiles.ts`（`activeYearReviewPercentiles`，报告和开场页共用） |
 | 捕获类 `api` | `utils/safeApi.ts`（调 `appendDevDebugApiLog`，普通聊天直发 + Character 的记忆精炼/归档/导入/批量总结/印象生成，凡走 `safeFetchJson` 的 chat completions 都算） |
 | 捕获类 `amsg` | `utils/activeMsgRuntime.ts`（模块顶 `makeDebugLogger('amsg', …)` + `activeMsgTrace` 镜像） |
 | 捕获类 `lifecycle` | `utils/devDebug.ts` 自带的 `installDevDebugLifecycleCapture()`（`App.tsx` 启动时挂一次，监听器常驻、抓不抓走门禁） |
@@ -80,7 +81,7 @@ isDevDebugAvailable()  // utils/devDebug.ts
 
 > 还有个**总开关** `captureEnabled`（本质也是个 boolean 行为开关）：勾选只是「选类型」，真正抓不抓 = `captureEnabled && captureLogs.includes(category)`。面板上**总开关用 switch、类型用并排 checkbox**，且**总开关打开后才露出类型 checkbox**（无逐条说明）。
 
-> **面板文案约定（用就默认看得懂）**：标题写清"是什么"；说明（`detail`）只留**非显而易见的坑**，能省则省、不写教程。能从标题猜到的（总开关、类型 checkbox）干脆不写说明。例：「记录完整内容」说明只留一句「只对新条目生效」——为什么折叠、怎么导出这些写在 doc（第六、第九节），不挤进面板。新增开关 / 类别时照此办，详尽解释放 doc、面板只留必要提示。
+> **面板文案约定（用就默认看得懂）**：标题写清"是什么"；说明（`detail`）只留**非显而易见的坑**，能省则省、不写教程。能从标题猜到的（总开关、类型 checkbox）干脆不写说明。例：「记录完整内容」说明只留一句「仅对新条目生效」——为什么折叠、怎么导出这些写在 doc（第六、第九节），不挤进面板。新增开关 / 类别时照此办，详尽解释放 doc、面板只留必要提示。
 
 捕获类共用同一套底座（存储、脱敏、限容、复制 / 下载），所以加新类很便宜——这也是为什么日志系统设计成"分类"而不是给每种日志单独开一个 boolean。
 
@@ -135,6 +136,7 @@ sullyos.devDebug.log.v1.<branch>        ← 分类捕获日志（各类混存，
 | `skipEmotionEval` | 行为 | 主回复照常，但不跑情绪副评估（本地和即时对话都算） | 关掉后情绪不更新 |
 | `forceHomeSecretRoll` | 行为 | 「秘密必定命中」：跳过本地秘密任务的 20% 抽签；即时对话缺少完整回合绑定时不生成秘密 | 默认关；仍需情绪评估开启、有 3D 小屋、已完成素材对话及本轮成功回复的明确来源，同一片段不重复；没有宠物仍不生成宠物事件。调试不可用时不生效，测试后关闭恢复 20% |
 | `mergeSystemMessages` | 行为 | 把聊天请求的多条 `role:system`（稳定前缀 / 易变尾段 / 双语·MCP 提醒条）合并成开头一条再发送（`utils/systemMessageMerge.ts`）。用途：A/B 对照中转适配层对多 system 请求的计量——同一段聊天开关各发一条，对比中转记的 prompt_tokens；合并后骤降 = 中转把「历史后的 system」重复拼接了 | 易变尾段失去 recency 位置、稳定前缀缓存失效；只作临时排障，测完关掉 |
+| `yearReviewPreview`<br>（提前看年度报告） | 行为 | 年度报告按已开放处理：特别时光的卡片、使用情况页的入口和启动时的开场页都会出现（开场页照样只出一次）。正式分位点表还没生成时，全体对比用 `utils/yearReview/previewPercentiles.ts` 的示例表，App 名都带「示例」 | 默认关；调试不可用时不生效。正式表存在时不用示例表。下面的「重置年度报告开场页」按钮清掉这个用户空间的开场页已看标记，下次启动再出一次 |
 | `captureEnabled`<br>（记录日志·总开关） | 行为 | 日志录制总闸：关掉时所有捕获类都不抓 | 默认关；关掉只是停录，**不清**已抓日志 |
 | 捕获类 `api` | 捕获 | 抓所有走 `safeFetchJson`（`safeApi`）的 chat completions 请求 + 响应：普通聊天直发，外加 Character 里的记忆精炼/强制归档/导入清洗/批量总结/印象生成。每条带 `durationMs`（最后一次 attempt 从发起到成功/报错的耗时）和 `requestChars`（请求体字符数，messages 折叠后靠它看体积） | 取消勾选只停此后抓取，**不清**已有日志 |
 | 捕获类 `amsg` | 捕获 | 抓主动消息 2.0 的收发链路：收件箱冲刷、推送落库、即时对话回合的 trace（`[ActiveMsg]` / `[amsg]` 两个 tag） | 同上，取消勾选不清日志 |
@@ -145,10 +147,10 @@ sullyos.devDebug.log.v1.<branch>        ← 分类捕获日志（各类混存，
 
 面板里的「假模型」区用来把全局主对话 API 一键换成 `worker/fake-llm` 假模型，测完一键换回。场景清单、各链路读哪个 API 槽位、怎么起假模型，见 [`fake-llm.md`](./fake-llm.md)。
 
-- 填地址 → 「拉场景」（请求 `<地址>/models`）→ 选场景 →「换成 fake/…」；测完点「换回 <原来的域名>」。
+- 填地址 → 「获取场景」（请求 `<地址>/models`）→ 选场景 →「切换为 fake/…」；测完点「恢复为 <原来的域名>」。
 - 换过去和换回来都走设置页保存 API 的同一出口：`updateApiConfig` 写本机，再 `syncAmsgLlmCredentials` 强制覆盖云端凭据，云端的 Worker 跟着换。不要在这里直接写 `os_api_config`，那样云端拿到的还是真 API（`utils/fakeLlmSwitch.test.ts` 有一条检查）。
 - 换之前把整套连接字段（地址、Key、模型、接口类型、流式、温度、输出上限、预设引用）备份到 `sullyos_dev_fake_llm_v1`。已经在假模型上换场景时不覆盖备份；换回来写完才删。这个键全局共用、不按分支隔离：全局 API 不分分支，备份分了分支的话，构建一换分支就找不回原来的 Key。它不进备份导出。
-- 「换回」之前绝不能丢真 Key：`utils/fakeLlmSwitch.test.ts` 钉住「换过去再换回来，配置和原来一模一样」「连换几个场景备份不变」「备份写不进去就不换」。
+- 「恢复为」之前绝不能丢真 Key：`utils/fakeLlmSwitch.test.ts` 钉住「换过去再换回来，配置和原来一模一样」「连换几个场景备份不变」「备份写不进去就不换」。
 - 设了独立 API 的角色不走全局 API，面板会列出这些角色。
 - 不埋点：这是开发调试功能。
 
@@ -158,9 +160,9 @@ sullyos.devDebug.log.v1.<branch>        ← 分类捕获日志（各类混存，
 
 「追加写压力测试」往同一个 OPFS 文件连续追加写 1MB，写满 2048 次（2GB）或写入被拒绝为止，然后删掉，实现是 `runOpfsAppendStress`。它回答的问题是：浏览器报的用量随写入次数成平方增长，账面远超配额、磁盘实际还空着的时候，写入会不会被拒绝。结果里每 128 次有一组用量和配额，被拒绝时带上是第几次和报错原文。
 
-「选文件测读取速度」从系统文件选择器选一个文件（选备份包本身最有代表性），读文件末尾、在 8 个位置由前到后再由后到前各读 1MB、再顺序读开头 32MB，记下每次的耗时，实现是 `measureFileReads`。耗时和位置无关，说明文件能直接跳到任意位置读；越靠后越慢，说明每次读都要从文件开头跳过去，这类文件上按需读包会很慢。它不读文件名，也不保留读到的内容。
+「选择文件测试读取速度」从系统文件选择器选一个文件（选备份包本身最有代表性），读文件末尾、在 8 个位置由前到后再由后到前各读 1MB、再顺序读开头 32MB，记下每次的耗时，实现是 `measureFileReads`。耗时和位置无关，说明文件能直接跳到任意位置读；越靠后越慢，说明每次读都要从文件开头跳过去，这类文件上按需读包会很慢。它不读文件名，也不保留读到的内容。
 
-「塞 100 万条测试关联」往当前用户空间的记忆关联表里追加测试行（再点一次会继续累加），用来在真机上复现「关联表很大时导出备份」。测试行的编号统一以 `ml_seed_` 开头，「清掉测试关联」按这个前缀删，不碰真实关联。实现在 `utils/devSeedMemoryLinks.ts`。测试行指向不存在的记忆节点，不会被召回用到，但会计入存储占用和备份体积，测完要清掉。
+「写入 100 万条测试关联」往当前用户空间的记忆关联表里追加测试行（再点一次会继续累加），用来在真机上复现「关联表很大时导出备份」。测试行的编号统一以 `ml_seed_` 开头，「清除测试关联」按这个前缀删，不碰真实关联。实现在 `utils/devSeedMemoryLinks.ts`。测试行指向不存在的记忆节点，不会被召回用到，但会计入存储占用和备份体积，测完要清掉。
 
 「上次多用户导出的统计」显示最近一次多空间导出写到了磁盘还是内存（`onDisk`）、文件大小、耗时、压缩包条目数，以及耗时较长的各张表的页数、行数和用时，页面刷新后清空。
 
@@ -168,7 +170,7 @@ sullyos.devDebug.log.v1.<branch>        ← 分类捕获日志（各类混存，
 
 要顺便核对 WebKit 319985（落盘的文件上传时发出 0 字节），有两种上传方式：
 
-- **「探针 + 传到已配置的 WebDAV」**：配了 WebDAV 云备份时才出现。走云备份自己的上传通道，把 OPFS 文件按原文件、整段 `slice`、部分 `slice` 三种请求体各传一次，传完删除。上传自带远端大小核对，哪一种发出去是 0 字节，结果里会直接写明云端收到的字节数。
+- **「探针 + 上传至已配置的 WebDAV」**：配了 WebDAV 云备份时才出现。走云备份自己的上传通道，把 OPFS 文件按原文件、整段 `slice`、部分 `slice` 三种请求体各传一次，传完删除。上传自带远端大小核对，哪一种发出去是 0 字节，结果里会直接写明云端收到的字节数。
 - **填上传地址**：往这个地址 PUT 同样三种请求体，再用 HEAD 读远端大小。地址要允许匿名写入和跨域。
 
 不用 Service Worker 回显：请求体被 SW 接走之后，就不再经过出问题的那条上传路径，测出来全是正常值。
@@ -324,7 +326,7 @@ LLM 日志里的聊天历史动辄几十条，整段塞进 localStorage 很快�
 
 需要更新网页（包含推送 SW）和主动消息 Worker。创建前检查 Worker 的 `diagnosticReproduction: 1` 能力；旧 Worker 会提示更新，不发送测试任务。旧 SW 的通知记录可能缺失，不能据此判断没有送达。
 
-- 真实经过云端定时调度、所选 API 生成、正式分段、推送服务、设备收件、系统通知接口和补收。固定短提示词，输出最多 512 tokens；生成失败不自动重试，已生成内容的投递沿用正式重试。
+- 真实经过云端定时调度、所选 API 生成、正式分段、推送服务、设备收件、系统通知接口和补收。固定短提示词，输出最多 512 tokens；生成失败只做同一次触发里的短重试，不进分钟级重试，已生成内容的投递沿用正式重试。
 - 独立诊断身份与 `AmsgReproduction` 本机库，消息只进入诊断区，不写真实聊天、记忆、情绪或角色计数，不执行工具。API 配置不会覆盖全局或角色配置，Key 只随加密任务上云。
 - 报告合并复现前后的环境、订阅匹配状态、Worker 执行和推送阶段、SW 收件和 `showNotification` 结果、补收及用户观察。一次探针失败不会丢掉其他证据。通知接口完成不代表用户看到横幅，报告明确保留这一区别。
 - 云端阶段记录存于加密的 `amsg:diagnostic` client_state，保留 7 天；开始新一轮时清理本机旧记录，最多保留最近 10 轮。报告不含 API Key、完整推送订阅或普通聊天正文，但包含测试模型、环境和生成的测试消息。
@@ -346,7 +348,7 @@ LLM 日志里的聊天历史动辄几十条，整段塞进 localStorage 很快�
 
 | 字段 | 在哪条记录上 | 说明 |
 |---|---|---|
-| `trigger` | `runtime-flush-start` | 这趟冲刷是谁发起的。`生成前收件` 是聊天组装上下文前的本机收件（当前角色没有待收消息时不留这条）；`SW通知` 是推送直达的那条；`本地巡查` 是页面自己隔几秒数收件箱数出来的（见下）；`第三方补收` 是第三方推送模式下页面在前台时定期去云端账本拉回来的（见下）；`云端生成补收` 是有云端生成在等结果时页面在前台每 60 秒去云端账本拉回来的；其余（`回到前台` / `启动` / `轮询补收` / `上线补收`…）各自带着更长的固有延迟 |
+| `trigger` | `runtime-flush-start` | 这趟冲刷是谁发起的。`生成前收件` 是聊天组装上下文前的本机收件（当前角色没有待收消息时不留这条）；`SW通知` 是推送直达的那条；`本地巡查` 是页面自己隔几秒数收件箱数出来的（见下）；`第三方补收` 是第三方推送模式下页面在前台时定期去云端账本拉回来的（见下）；`云端生成补收` 是有云端生成在等结果时页面在前台去云端账本拉回来的，每 60 秒一次，用户在原处等的（见面、哔哔、查手机，和正在等云端结果的手动记忆整理）交出 5 秒后每 3 秒一次，去问任务状态、发现任务不在跑了时也会拉一次（跑了超过 20 分钟的巡查，和重新发起之前先问上一份）；其余（`回到前台` / `启动` / `轮询补收` / `上线补收`…）各自带着更长的固有延迟 |
 | `waitedMs` | `runtime-inbox-message` | 这条消息在收件箱里躺了多久才轮到它。跟正文长短无关，纯粹是「没人来捞」的时间。算的是它**第一次**落到这台设备的时刻——补收把同一条重新写一遍时会保住这个值，否则它永远显示「刚到」 |
 | `charId` / `waitedMs` | `runtime-before-chat-inbox-timeout` | 生成前收件等待达到 30 秒，本轮先继续，原收件管线仍在工作。这一趟跑完之前，同角色后续的生成不再等、也不再记这条 |
 | `charId` / `count` | `runtime-before-chat-inbox-pending` | 生成前收件结束时，当前角色还有 `count` 条留在收件箱（多段没到齐被扣住，或处理失败等重试）；本轮先继续 |
@@ -444,6 +446,8 @@ SW 跑在自己的 context，没法直接访问 page 的 `localStorage` / `appen
 
 日常展示的外链表情、图片和字体读取失败时沿用各自的占位图或备用字体。全局 fetch 拦截器对已识别的跨站图片、字体读取跳过系统报错和域名复检，原响应或异常仍交给调用方。表情原图缓存、分享卡预览、装扮封面取图和微博配图下载通过 `__sullyHandlesFailure` 处理无扩展名图床及图片代理。手动排查、导出或分享的结果在各自操作界面显示。
 
+自定义 App 的联网请求（`utils/customApps/networkSend.ts`）整个绕过全局 fetch 拦截器：`__sullyMeta.appId` 是 `custom_app_network` 的请求原样交给浏览器，不改写请求体、不升级成流式、不进 API 调用记录和「查看报错」。发出去的必须和用户在确认框里看到的一样，里面还可能带着用户的密钥。安装包走 `CapacitorHttp`，本来就不经过 fetch。失败由发送函数记一条 `console.warn`，只有失败种类（跳转、超过大小、超时或中止、代理报错、错误类型名），不写主机，不写地址、请求头、内容和报错原文；App 那边只拿到短码 `network_failed`。
+
 `utils/networkRequestSource.ts` 负责识别请求所属的具体业务子系统并对 URL 脱敏，`utils/networkFailureDiagnosis.ts` 负责把连接层与流式阶段的旁证补齐，`context/OSContext.tsx` 的全局拦截器统一组装为 `SystemLog`：
 
 - **业务模块来源（`source`、`context.category` 与自检提示）**：按协议头、接口路径和本机已配置的服务端点（仅比对域名/路径前缀，不读密钥）区分对话模型（OpenAI `/chat/completions`、`/responses`、Anthropic `/messages`、`/models`）、记忆宫殿（Embedding / Rerank / Supabase 向量库）、主动消息 2.0（直连 Worker 或经大陆中转 `amsg-relay`）、主代理 Worker 各子路由（网易云 `/netease/*`、微博 `/weibo`、WebDAV `/webdav`、GitHub `/github`、点单 MCP、Notion、飞书、小红书、Replicate、网页抓取等）、语音 TTS/STT（MiniMax / ElevenLabs / Fish Audio）、通用 MCP（直连或 `?target=` 代理）、彼方邮局与合写诗、装扮服务及本机静态资源。旁路服务附带 `影响范围` 提示，标明该报错是否与主对话或主动消息推送无关。
@@ -469,7 +473,7 @@ SW 跑在自己的 context，没法直接访问 page 的 `localStorage` / `appen
 - `stream-interrupted` = 响应头已到达、正文流中途断开，域名与 CORS 均已验证通过，不做复检；
 - `timeout` / `blocked` / `unknown` = 需要继续排查连通性，统一由 `shouldProbeReachability(kind)` 放行复检。
 
-终端顶部的「网络连接失败？按这个顺序自查」折叠卡片统一走 `shouldShowNetworkSelfCheck(systemLogs)` 判断，不依赖硬编码的 `source` 字符串。
+终端顶部的「网络连接失败？请按以下顺序自查」折叠卡片统一走 `shouldShowNetworkSelfCheck(systemLogs)` 判断，不依赖硬编码的 `source` 字符串。
 
 ### 「失败得多快」也是证据
 
@@ -490,13 +494,13 @@ SW 跑在自己的 context，没法直接访问 page 的 `localStorage` / `appen
   日志里明说「看上一条」，不能一声不吭让人以为漏了。
 - **哪些类要复检看 `shouldProbeReachability()`**：主动取消 / 混合内容 / 地址非法 / 离线已经有确定结论，再打一次纯属浪费。
 - 判定全是纯函数，回归守卫在 `utils/networkFailureDiagnosis.test.ts`——改文案时先看那份测试想守的是什么。
-- **输出上限太小的自检**：`textErrorAdvice` 认出「输出上限（max_tokens）太小」（公共层统一文案，见 [`api-call-log.md`](./api-call-log.md)「达到输出上限且没有正文」）或「用完输出额度」时，归成「输出上限太小」，建议调大这项功能用的最大输出（多数在 API 配置「高级」的「私聊最大生成 Token」，剧情见面等有自己的「最大输出」），或调低、关闭思考；上限写死的短版文案（按固定片段 `OUTPUT_LIMIT_FIXED_MARKER`「这项功能的上限是固定的」认出）只建议调低思考并反馈；排在通用「回复被截断」之前。「被截断」那条也指向调上限：额度不够时原样重新生成大概率还是一样。`errorSelfCheck.ts` 引 `utils/outputLimit.ts` 只用一个字符串常量；`outputLimit.ts` 里不放顶层拼接出来的常量，免得被一起打进 amsg Worker。
-- **iOS 安装包文案靠调用方传参**：`networkFailureDiagnosis.ts` 和 `errorSelfCheck.ts` 有一部分会被打进 amsg Worker，所以这两个文件不读平台、不引用 `utils/iosPackage.ts`。客户端调用方（`OSContext.tsx`、`StatusBar.tsx`）把 `IS_IOS_PACKAGE` 作为 `isIosPackage` 传进来，为 true 时「浏览器」换成「系统」，扩展相关的原因和排查项去掉；不传时与网页版逐字一致。`networkRequestSource.ts` 的来源识别和自检提示沿用同一个参数，影响范围里的「浏览器」换成「应用」。
+- **输出上限太小的自检**：`textErrorAdvice` 认出「输出上限（max_tokens）太小」（公共层统一文案，见 [`api-call-log.md`](./api-call-log.md)「达到输出上限且没有正文」）或「用完输出额度」时，归成「输出上限太小」，建议调大这项功能用的最大输出（多数在 API 配置「高级」的「私聊最大生成 Token」，剧情见面等有自己的「最大输出」），或调低、关闭思考；上限写死的短版文案（按固定片段 `OUTPUT_LIMIT_FIXED_MARKER`「此功能的上限是固定的」认出）只建议调低思考并反馈；排在通用「回复被截断」之前。「被截断」那条也指向调上限：额度不够时原样重新生成大概率还是一样。`errorSelfCheck.ts` 引 `utils/outputLimit.ts` 只用一个字符串常量；`outputLimit.ts` 里不放顶层拼接出来的常量，免得被一起打进 amsg Worker。
+- **安装包文案靠调用方传参**：`networkFailureDiagnosis.ts` 和 `errorSelfCheck.ts` 有一部分会被打进 amsg Worker，所以这两个文件不读平台、不引用 `utils/iosPackage.ts`。客户端调用方（`OSContext.tsx`、`StatusBar.tsx`）把 `IS_PACKAGED_APP` 作为 `isPackagedApp` 传进来（iOS 与安卓安装包都为 true），为 true 时「浏览器」换成「系统」，扩展相关的原因和排查项去掉；不传时与网页版逐字一致。`networkRequestSource.ts` 的来源识别和自检提示沿用同一个参数，影响范围里的「浏览器」换成「应用」。
 
 ### 用户侧自查清单
 
-`NETWORK_SELF_CHECK_STEPS` 同时被调试终端（`components/os/StatusBar.tsx`，网络类错误时折叠展示）复用。
-改文案改那一处即可，两边不会不同步。
+`networkSelfCheckSteps`（`utils/networkFailureDiagnosis.ts`）给调试终端（`components/os/StatusBar.tsx`，网络类错误时折叠展示）用。
+步骤表里只在网页版或只在安装包里做得到的几步用 `only` 登记，不要在界面上按文字过滤。
 
 ## SAR 剧情与表情校对
 

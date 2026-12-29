@@ -40,6 +40,10 @@ import {
 import { AMSG_CHAT_PRESENCE_KEY } from '../../../utils/amsgChatPresence';
 import { AMSG_GLOBAL_NAMESPACE, AMSG_TOOL_CONFIG_KEY, AMSG_TOOL_PACK_KEY } from '../../../utils/amsgToolPack';
 import { AMSG_LIMITS_KEY } from '../../../utils/amsgLimits';
+import {
+  CLOUD_GEN_KIND, CLOUD_GEN_NAMESPACE, CLOUD_GEN_PURPOSE_META_KEY, buildCloudGenJobInput, cloudGenJobKey,
+} from '../../../utils/amsgCloudGenJob';
+import { AMSG_JOB_ID_KEY, AMSG_TASK_KIND_KEY } from '../../../utils/amsgTaskKinds';
 import { parseFireSkipResult } from '../../../utils/amsgFireSkipResult';
 import { buildAmsg2NoticesText } from '../../../utils/amsg2TaskContext';
 

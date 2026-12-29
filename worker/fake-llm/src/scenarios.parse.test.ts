@@ -16,8 +16,10 @@ import { extractAppLockDirectives } from '../../../utils/appLockParse';
 import { buildAppLockTeaching } from '../../../utils/appLockPrompt';
 
 
-/** 两种排程标签的教学句（渲染后的样子），合集场景只认它们。 */
-const TAUGHT = '请单独起一行输出: `[schedule_message | YYYY-MM-DD HH:MM:SS | fixed | 消息内容]`；需要时单独输出一行 schedule_active_message({"send_at":"…"})';
+/** 两种排程标签和应用快捷方式清单的教学句（渲染后的样子），合集场景只认它们。 */
+const TAUGHT = `请单独起一行输出: \`[schedule_message | YYYY-MM-DD HH:MM:SS | fixed | 消息内容]\`；需要时单独输出一行 schedule_active_message({"send_at":"…"})
+### 应用快捷方式
+    标签：[[APP:com.example.fake:open]]`;
 
 it('排程教学句还在提示词源码里：改了措辞这里先挂，合集就不会悄悄少带排程标签', () => {
     const src = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');

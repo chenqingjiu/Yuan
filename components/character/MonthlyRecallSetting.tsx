@@ -4,9 +4,9 @@ import Switch from '../os/Switch';
 
 const MemoryEyeExplanation = () => (
     <div className="space-y-3 text-sm leading-relaxed text-slate-600">
-        <p><strong className="text-slate-800">开启小眼睛：</strong>每次聊天都会带上该月已保存的全部详细记忆，会增加输入 Token。</p>
-        <p><strong className="text-slate-800">关闭小眼睛：</strong>不再每次带上整月详细记忆，仍会按你的设置使用月度总结、记忆宫殿召回等内容。</p>
-        <p>如果允许自主查阅，角色仍可以临时查看这个月。这里的详细记忆指已归档的记忆条目，不是整月聊天原文。</p>
+        <p><strong className="text-slate-800">开启小眼睛：</strong>每次聊天都会附带该月已保存的全部详细记忆，会增加输入 Token。</p>
+        <p><strong className="text-slate-800">关闭小眼睛：</strong>不再每次附带整月详细记忆，仍会按你的设置使用月度总结、记忆宫殿召回等内容。</p>
+        <p>如果允许自主查阅，角色仍可临时查看该月的记忆。此处的详细记忆指已归档的记忆条目，不是整月聊天原文。</p>
     </div>
 );
 

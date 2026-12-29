@@ -9,12 +9,18 @@ const legacyTextCalls: Record<string, number> = {
     // 群聊成员档案（导演 / 轮询两种模式共用），世界书另经 buildGroupWorldbookRequest 放置。
     'utils/groupChat/requestPipeline.ts': 1,
     'apps/GameApp.tsx': 1,
-    'components/date/story/StoryTheaterSession.tsx': 2,
     'utils/socialGeneration.ts': 1,
     // 记忆诊断、迁移、后台门牌任务目前的契约是序列化文本，不是角色对话。
     'apps/MemoryPalaceApp.tsx': 1,
     'utils/memoryPalace/memoryRepair.ts': 1,
     'utils/memoryPalace/roomPlates.ts': 1,
+};
+
+// 已审计的旧文本消费者：只能继续用序列化文本契约（不是角色对话），不得再扩散。
+// 番外生成按「小说人物设定」口吻单独组装世界书（含强制全量注入的 NSFW 情节），
+// 不能换成对话用的 buildCoreContext，也不共享对话的消息管线。
+const auditedLegacyWorldbookImporters: Record<string, string> = {
+    'utils/fanwaiGenerator.ts': '番外小说人物设定的序列化文本契约，不经过对话管线',
 };
 
 function sourceFiles(dir: string): string[] {
@@ -36,6 +42,7 @@ it('世界书底层处理只允许 ContextBuilder 调用；旧文本调用点不
         if (!/buildCoreContext|resolveWorldbookEntries|resolveWorldbookDepthEntries|injectWorldbookDepthEntries|splitWorldbookSections/.test(source)) continue;
         const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
         const visit = (node: ts.Node) => {
+            if (auditedLegacyWorldbookImporters[name]) return;
             if (ts.isCallExpression(node) && node.expression.getText(file) === 'ContextBuilder.buildCoreContext') {
                 actual[name] = (actual[name] || 0) + 1;
             }
@@ -79,7 +86,6 @@ it('异步上下文必须等待完成，不能把 Promise 拼进提示词或请�
 // 否则读到的是别的 App 刚留在共享对象上的召回。下列文件是已审计的例外。
 const recallExemptions: Record<string, string> = {
     'utils/chatPrompts.ts': '被调用的那一层，召回由上游调用方准备',
-    'components/date/story/StoryTheaterSession.tsx': '用 retrieveMemories 自算召回后显式挂到副本上',
     'apps/MemoryPalaceApp.tsx': '记忆诊断输出序列化文本，不是角色对话',
     'utils/memoryPalace/memoryRepair.ts': '记忆修复的序列化文本契约',
     'utils/memoryPalace/roomPlates.ts': '后台门牌整理的序列化文本契约',

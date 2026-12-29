@@ -20,4 +20,3 @@
 .navigation-picker:focus{outline:none}
 .navigation-picker-header-spacer{width:36px;height:36px;flex-shrink:0}
 .navigation-picker-symbol{overflow:hidden}
-.navigation-picker-search button{display:grid;place-items:center;min-width:28px;min-height:28px;flex-shrink:0}

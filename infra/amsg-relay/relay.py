@@ -72,6 +72,13 @@ PROXY_DAILY_BYTES_CAP = 200 * 1024 ** 2       # 每个账号每天上下行合�
 # 所有人每天合计。机器的月流量是进出都算，1 字节要占 2 字节；3 GB 一天约占每月 180 GB，给主动消息留足余量。
 # 到了上限客户端会自动改回直连。
 PROXY_TOTAL_DAILY_BYTES_CAP = 3 * 1024 ** 3
+# 应用内送审：只收小的 JSON，包和截图由应用直传审核 Worker。iOS 包没有送审入口，不放行它的来源
+APPS_BLOCKED_ORIGINS = {"capacitor://localhost"}
+APPS_MAX_BODY = 64 * 1024
+APPS_SUBMIT_BURST, APPS_SUBMIT_PER_SEC = 12, 1 / 300  # 提交送审、换图、改简介合计：连着 12 次，之后每 5 分钟 1 次
+APPS_MEMBER_TTL = 600.0   # 核对过社区成员身份的，多久之内不再问 Discord
+# 应用里用 Discord 登录换来的送审凭证，由审核 Worker 签发；按前缀和长度与中转令牌（43 个字符）分开
+APPS_CREDENTIAL = re.compile(r"aps_[A-Za-z0-9_-]{43}")
 CORS_HEADERS = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
@@ -101,6 +108,7 @@ DROP_RESPONSE_HEADERS = {"connection", "keep-alive", "transfer-encoding", "upgra
 
 API = "https://discord.com/api/v10"
 GATEWAY = "wss://gateway.discord.gg/?v=10&encoding=json"
+DISCORD_EPOCH_MS = 1420070400000  # Discord 的 ID 里，时间从 2015 年起算
 USER_AGENT = "DiscordBot (https://sullyos.invalid, 1.0)"
 FATAL_GATEWAY_CLOSE = {4004, 4010, 4011, 4012, 4013, 4014}
 
@@ -110,23 +118,23 @@ _GUILD_ONLY = {"type": 1, "contexts": [0], "integration_types": [0]}
 _ADMIN = {**_GUILD_ONLY, "default_member_permissions": None}
 COMMANDS = [
     {**_GUILD_ONLY, "name": "中转令牌", "description": "领取或重置主动消息 2.0 的中转令牌（旧令牌立即作废）"},
-    {**_GUILD_ONLY, "name": "中转流量", "description": "查看自己最近经中转用了多少流量"},
-    {**_ADMIN, "name": "中转吊销", "description": "（管理员）吊销某人的中转令牌", "options": [
-         {"type": 6, "name": "用户", "description": "要吊销的人", "required": True},
-         {"type": 5, "name": "禁止重新领取", "description": "打开后此人不能再领令牌", "required": False},
+    {**_GUILD_ONLY, "name": "中转流量", "description": "查看自己近期的中转流量用量"},
+    {**_ADMIN, "name": "中转吊销", "description": "（管理员）吊销指定用户的中转令牌", "options": [
+         {"type": 6, "name": "用户", "description": "要吊销的用户", "required": True},
+         {"type": 5, "name": "禁止重新领取", "description": "开启后该用户不可再领取令牌", "required": False},
      ]},
-    {**_ADMIN, "name": "中转解封", "description": "（管理员）允许被禁止的人重新领取中转令牌", "options": [
-         {"type": 6, "name": "用户", "description": "要解封的人", "required": True},
+    {**_ADMIN, "name": "中转解封", "description": "（管理员）允许被禁止的用户重新领取中转令牌", "options": [
+         {"type": 6, "name": "用户", "description": "要解封的用户", "required": True},
      ]},
-    {**_ADMIN, "name": "中转统计", "description": "（管理员）看中转的使用人数和总流量"},
-    {**_ADMIN, "name": "中转面板", "description": "（管理员）在当前频道发一条带「领令牌」「查流量」按钮的消息"},
+    {**_ADMIN, "name": "中转统计", "description": "（管理员）查看中转的使用人数和总流量"},
+    {**_ADMIN, "name": "中转面板", "description": "（管理员）在当前频道发送带「领取 / 重置令牌」「查看流量」按钮的消息"},
 ]
 COMMAND_NAMES = {c["name"] for c in COMMANDS}
 # 面板按钮的 custom_id → 等同的命令。点按钮不需要频道的「使用应用命令」权限
 BUTTON_ACTIONS = {"amsg_relay:token": "中转令牌", "amsg_relay:usage": "中转流量"}
 PANEL_MESSAGE = {
     "content": "**主动消息 2.0 · 中转令牌**\n"
-               "点下面的按钮领取令牌或查看流量，回复只有你自己看得到。再领一次就是重置，旧令牌立即作废。",
+               "点击下方按钮领取令牌或查看流量，回复仅你自己可见。再次领取即为重置，旧令牌立即作废。",
     "components": [{"type": 1, "components": [
         {"type": 2, "style": 1, "label": "领取 / 重置令牌", "custom_id": "amsg_relay:token"},
         {"type": 2, "style": 2, "label": "查看流量", "custom_id": "amsg_relay:usage"},
@@ -164,6 +172,16 @@ class PinnedCloudflareResolver(AbstractResolver):
 
     async def close(self):
         pass
+
+
+@web.middleware
+async def close_if_body_unread(req: web.Request, handler) -> web.StreamResponse:
+    """没读完请求体就拒绝的，回完关掉这条连接：aiohttp 攒满缓冲后停在「暂停接收」，不会自己恢复，
+    Caddy 复用这条连接时，别人的下一个请求会一直卡住。"""
+    resp = await handler(req)
+    if req.can_read_body and not resp.prepared:
+        resp.force_close()
+    return resp
 
 
 class Relay:
@@ -275,14 +293,15 @@ class Relay:
             self.db.execute("UPDATE tokens SET last_used_day=? WHERE user_id=?", (t.isoformat(), user_id))
         return user_id, checked
 
-    def take_rate(self, user_id: str) -> float:
+    def take_rate(self, user_id: str, burst: float | None = None, per_sec: float | None = None) -> float:
         """令牌桶。放行返回 0，否则返回要等的秒数。"""
+        burst, per_sec = burst or RATE_BURST, per_sec or RATE_PER_SEC
         now = time.monotonic()
-        level, at = self.buckets.get(user_id, (RATE_BURST, now))
-        level = min(RATE_BURST, level + (now - at) * RATE_PER_SEC)
+        level, at = self.buckets.get(user_id, (burst, now))
+        level = min(burst, level + (now - at) * per_sec)
         if level < 1:
             self.buckets[user_id] = (level, now)
-            return (1 - level) / RATE_PER_SEC
+            return (1 - level) / per_sec
         self.buckets[user_id] = (level - 1, now)
         return 0
 
@@ -372,23 +391,23 @@ class Relay:
         调用方要用 `is not None` 判断：aiohttp 的响应对象是个空字典，直接当布尔值是假。"""
         auth = self.authenticate(token)
         if not auth:
-            return None, self.relay_error(401, "invalid_token", "令牌无效或已过期，请在 Discord 群里重新发 /中转令牌")
+            return None, self.relay_error(401, "invalid_token", "令牌无效或已过期，请在 Discord 群内重新发送 /中转令牌")
         user_id, checked_day = auth
         if checked_day != today().isoformat():
             asyncio.create_task(self.recheck_member(user_id))
         # 其他联网功能用自己的令牌桶和额度：刷歌刷帖用完了，主动消息照常
         wait = self.take_rate(f"proxy:{user_id}" if proxy else user_id)
         if wait:
-            return None, self.relay_error(429, "rate_limited", "请求太频繁，稍后再试", **{"Retry-After": str(int(wait) + 1)})
+            return None, self.relay_error(429, "rate_limited", "请求过于频繁，请稍后再试", **{"Retry-After": str(int(wait) + 1)})
         if proxy:
             used = self.usage_since(user_id, 1, "proxy_usage")
             if (used["up"] + used["down"] >= PROXY_DAILY_BYTES_CAP
                     or self.proxy_total_today() >= PROXY_TOTAL_DAILY_BYTES_CAP):
-                return None, self.relay_error(429, "quota_exceeded", "今天其他联网功能的中转流量用完了，已改为直连")
+                return None, self.relay_error(429, "quota_exceeded", "今日其他联网功能的中转流量已用完，已改为直连")
             return user_id, None
         used = self.usage_since(user_id, 1)
         if used["up"] + used["down"] >= DAILY_BYTES_CAP:
-            return None, self.relay_error(429, "quota_exceeded", "今天的中转流量用完了，明天恢复；急用可以先关掉中转直连")
+            return None, self.relay_error(429, "quota_exceeded", "今日的中转流量已用完，明天恢复；如需立即使用，可关闭中转改为直连")
         return user_id, None
 
     async def handle_deploy_asset(self, req: web.Request, token: str, filename: str) -> web.Response:
@@ -476,7 +495,7 @@ class Relay:
                 resp_ct = upstream.headers.get("Content-Type") or "application/json; charset=utf-8"
         except (aiohttp.ClientError, asyncio.TimeoutError):
             self.record_usage(user_id, len(cf_body), 0)
-            return self.relay_error(502, "upstream_unreachable", "中转连不上 Cloudflare 接口")
+            return self.relay_error(502, "upstream_unreachable", "中转无法连接 Cloudflare 接口")
         self.record_usage(user_id, len(cf_body), len(resp_body))
         return web.Response(body=resp_body, status=status, headers={**CORS_HEADERS, "Content-Type": resp_ct})
 
@@ -495,7 +514,7 @@ class Relay:
             return err
         body = await req.read()
         if len(body) > PROXY_MAX_BODY:
-            return self.relay_error(413, "body_too_large", "请求太大，中转不转发")
+            return self.relay_error(413, "body_too_large", "请求过大，无法经中转转发")
         return await self.forward(req, user_id, PROXY_HOST, path, body, proxy=True)
 
     async def handle(self, req: web.Request) -> web.StreamResponse:
@@ -503,11 +522,11 @@ class Relay:
         if not m:
             return self.relay_error(404, "not_relayable", "不是中转支持的地址")
         token, rest = m.groups()
-        if req.headers.get("Origin") not in ALLOWED_ORIGINS:
+        if req.headers.get("Origin") not in self.allowed_origins:
             return self.relay_error(403, "unofficial_client",
                                     "为防止二改中修改过的主动消息逻辑产生未经认证的流量，非官方版本不能使用官方中转")
         if "Upgrade" in req.headers:
-            return self.relay_error(404, "not_relayable", "中转只转发主动消息 2.0 的接口")
+            return self.relay_error(404, "not_relayable", "中转仅转发主动消息 2.0 的接口")
 
         if rest == "_usage":
             if req.method == "OPTIONS":
@@ -516,7 +535,7 @@ class Relay:
                 return self.relay_error(404, "not_relayable", "不是中转支持的地址")
             auth = self.authenticate(token)
             if not auth:
-                return self.relay_error(401, "invalid_token", "令牌无效或已过期，请在 Discord 群里重新发 /中转令牌")
+                return self.relay_error(401, "invalid_token", "令牌无效或已过期，请在 Discord 群内重新发送 /中转令牌")
             return web.json_response(self.usage_summary(auth[0]), headers=CORS_HEADERS)
 
         if rest.startswith("_deploy/"):
@@ -528,16 +547,202 @@ class Relay:
         if rest.startswith("_proxy/"):
             return await self.handle_proxy(req, token, rest[len("_proxy/"):])
 
+        if rest.startswith("_apps/"):
+            return await self.handle_apps(req, token, rest[len("_apps/"):])
+
         host, _, tail = rest.partition("/")
         path = "/" + tail
         if req.method not in ALLOWED_METHODS or not HOST_RE.match(host) or not PATH_ALLOWLIST.match(path):
-            return self.relay_error(404, "not_relayable", "中转只转发主动消息 2.0 的接口")
+            return self.relay_error(404, "not_relayable", "中转仅转发主动消息 2.0 的接口")
 
         user_id, err = self.check_token_and_quota(token)
         if err is not None:
             return err
 
         return await self.forward(req, user_id, host, path, await req.read())
+
+    # ----- 应用内送审 -----
+    #
+    # 认人之后走和 Discord 命令同一段处理。报错都是 {error, message}，error 是给应用判断的代号。
+
+    async def handle_apps(self, req: web.Request, token: str, action: str) -> web.Response:
+        if req.headers.get("Origin") in APPS_BLOCKED_ORIGINS:
+            return self.relay_error(403, "unofficial_client", "此版本不提供应用内送审，请前往官方 Discord 社区送审")
+        if req.method == "OPTIONS":
+            return web.Response(status=204, headers=CORS_HEADERS)
+        logout = (req.method, action) == ("POST", "logout")
+        job = self.APP_ACTIONS.get((req.method, action))
+        if not job and not logout:
+            return self.relay_error(404, "not_relayable", "不是中转支持的地址")
+        if not self.review_configured():
+            return self.relay_error(503, "not_open", "应用内送审尚未开放")
+        try:
+            if logout:  # 退出登录不用核对身份；中转令牌不在这里作废，也不往外发
+                if APPS_CREDENTIAL.fullmatch(token):
+                    await self.call_review("POST", "/admin/session", json={"credential": token, "end": True})
+                return web.json_response({"ok": True}, headers=CORS_HEADERS)
+            user_id = await self.apps_user(token)
+            if self.take_rate(f"apps:{user_id}"):
+                raise Refused("rate_limited", "请求过于频繁，请稍后再试", 429)
+            if self.is_banned(user_id):  # 令牌被停用且禁止重新领取的人，换成 Discord 登录也不行
+                raise Refused("blocked", "你的账号已被管理员停用，不能送审", 403)
+            await self.check_member(user_id)
+            # 身份、频率、成员都核对过才读请求体：来源头可以伪造，不能让没凭证的人把内容堆进内存
+            try:
+                raw = await req.clone(client_max_size=APPS_MAX_BODY + 1).read()  # 到上限就断，不整个读完再量
+                body = json.loads(raw) if raw else {}
+            except (ValueError, web.HTTPRequestEntityTooLarge):
+                body = None
+            if not isinstance(body, dict):
+                raise Refused("invalid_request", "请求内容有误", 400)
+            return web.json_response(await job(self, user_id, body), headers=CORS_HEADERS)
+        except Refused as e:
+            return web.json_response({"error": e.code, "message": e.plain, **e.extra}, status=e.status, headers={
+                **CORS_HEADERS, "X-Amsg-Relay-Error": e.code})
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            log.warning("apps %s unreachable: %s", action, type(e).__name__)
+            return self.relay_error(502, "review_unavailable", "无法连接审核服务或 Discord，请稍后再试")
+        except Exception as e:
+            log.error("apps %s failed: %s", action, type(e).__name__)
+            return self.relay_error(502, "review_unavailable", "处理时发生错误，请稍后再试")
+
+    async def apps_user(self, token: str) -> str:
+        """中转令牌或送审凭证 → Discord 账号 ID，两条路归到同一个人，次数和封禁共用。"""
+        if APPS_CREDENTIAL.fullmatch(token):
+            status, result = await self.call_review("POST", "/admin/session", json={"credential": token})
+            if status != 200 or not isinstance(result, dict):
+                raise self.refused(status, result)
+            if not result.get("authorId"):
+                raise Refused("invalid_session", "登录已失效，请重新登录", 401)
+            return str(result["authorId"])
+        auth = self.authenticate(token)
+        if not auth:
+            raise Refused("invalid_token", "中转令牌无效或已过期，请在 Discord 群内重新领取", 401)
+        return auth[0]
+
+    async def check_member(self, user_id: str):
+        """在 Discord 里送审，前提是人在社区里、没被禁言；应用里送审照同样的条件核对。被封禁的人查不到成员信息。"""
+        now = time.monotonic()
+        if now - self.members.get(user_id, -APPS_MEMBER_TTL) < APPS_MEMBER_TTL:
+            return
+        status, member = await self.bot_api("GET", f"/guilds/{self.guild_id}/members/{user_id}", "member check")
+        if status == 404:
+            raise Refused("not_member", "你的 Discord 账号不在官方社区中，请加入社区后再试", 403)
+        if status >= 300 or not isinstance(member, dict):
+            raise Refused("discord_unavailable", "无法向 Discord 核对账号，请稍后再试", 502)
+        muted = member.get("communication_disabled_until")
+        if member.get("pending") or (muted and datetime.fromisoformat(muted.replace("Z", "+00:00")) > datetime.now(timezone.utc)):
+            raise Refused("blocked", "你的 Discord 账号目前无法在社区中发言，不能送审", 403)
+        self.members = {u: t for u, t in self.members.items() if now - t < APPS_MEMBER_TTL}
+        self.members[user_id] = now
+
+    async def apps_submission(self, user_id: str, job) -> dict:
+        """送审、换截图、改简介：和 Discord 里共用「同一人同时只办一件」。"""
+        if user_id in self.submitting:
+            raise Refused("busy", self.SUBMITTING)
+        # 送审另有每天的次数；这一道防的是拿脚本反复验包，或者往审核频道连发换图、改简介
+        if self.take_rate(f"submit:{user_id}", APPS_SUBMIT_BURST, APPS_SUBMIT_PER_SEC):
+            raise Refused("rate_limited", "提交过于频繁，请稍后再试", 429)
+        self.submitting.add(user_id)
+        try:
+            return {"ok": True, "superseded": await job()}
+        finally:
+            self.submitting.discard(user_id)
+
+    @staticmethod
+    def apps_field(body: dict, name: str, kind: type = str):
+        value = body.get(name)
+        if not isinstance(value, kind) or value == "" or (name == "appId" and not APP_ID_RE.fullmatch(value)):
+            raise Refused("invalid_request", "请求内容有误", 400)
+        return value
+
+    async def apps_overview(self, user_id: str, body: dict) -> dict:
+        (rows, state, (status, history)) = await asyncio.gather(
+            self.lookup_rows(user_id, "author"), self.submission_state(author=user_id),
+            self.call_review("GET", "/admin/submissions/history", params={"author": user_id}))
+        if rows is None or state is None or status != 200 or not isinstance(history, dict):
+            raise Refused("review_unavailable", self.STATE_FAILED, 502)
+        keep = ("appId", "name", "version", "fingerprint", "status", "revokeReason", "description", "zipBytes",
+                "approvedAt", "contentFlags", "screenshots", "postUrl", "listed", "unlistedReason")
+        return {
+            "today": {"used": state.get("today", 0), "limit": REVIEW_SUBMITS_PER_DAY},
+            "limits": {"packageBytes": REVIEW_PACKAGE_MAX, "screenshots": REVIEW_SHOTS_MAX,
+                       "screenshotBytes": REVIEW_SHOT_MAX, "notes": REVIEW_NOTES_MAX, "description": REVIEW_DESCRIPTION_MAX},
+            # publicListing 是作者开没开展示，listed 是应用市场里现在有没有，没有时 unlistedReason 写着原因
+            "apps": [{**{k: r.get(k) for k in keep}, "publicListing": bool(r.get("publicListing")),
+                      "autoPublish": bool(r.get("autoPublish")),
+                      "canPublish": r.get("status") == "reviewed" and not r.get("postUrl")
+                      and bool(self.market_forum(normalize_flags(r.get("contentFlags"))))} for r in rows],
+            "submissions": history.get("submissions") or [],
+        }
+
+    async def apps_upload(self, user_id: str, body: dict) -> dict:
+        """发上传凭单。包和截图由应用拿着它直接传给审核 Worker，不经过中转机。"""
+        if body.get("kind") == "package":  # 次数用完了就别让人白传一遍
+            self.check_quota(await self.submission_state(author=user_id))
+        status, result = await self.call_review("POST", "/admin/uploads/create", json={
+            "authorId": user_id, "kind": body.get("kind"), "screenshots": body.get("screenshots", 0)})
+        if status != 200 or not isinstance(result, dict):
+            raise self.refused(status, result)
+        return {"uploadId": result["uploadId"], "uploadUrl": f"{self.app_review_url}/uploads/{result['uploadId']}",
+                "expiresAt": result["expiresAt"]}
+
+    async def apps_submit(self, user_id: str, body: dict) -> dict:
+        upload_id = self.apps_field(body, "uploadId")
+        notes = str(body.get("notes") or "").strip()
+        if len(notes) > REVIEW_NOTES_MAX:
+            raise Refused("invalid_request", f"更新内容最多 {REVIEW_NOTES_MAX} 字", 400)
+        return await self.apps_submission(user_id, lambda: self.submit_package(user_id, notes, upload_id=upload_id))
+
+    async def apps_screenshots(self, user_id: str, body: dict) -> dict:
+        app_id, upload_id = self.apps_field(body, "appId"), self.apps_field(body, "uploadId")
+        return await self.apps_submission(user_id, lambda: self.submit_shots(user_id, app_id, upload_id=upload_id))
+
+    async def apps_description(self, user_id: str, body: dict) -> dict:
+        app_id, text = self.apps_field(body, "appId"), self.apps_field(body, "description").strip()
+        return await self.apps_submission(user_id, lambda: self.submit_desc(user_id, app_id, text))
+
+    async def apps_consent(self, user_id: str, body: dict) -> dict:
+        return await self.apps_switch("/admin/set-consent", {
+            "appId": self.apps_field(body, "appId"), "authorId": user_id, "public": self.apps_field(body, "public", bool)},
+            ("public", "listed", "unlistedReason"))
+
+    async def apps_auto_publish(self, user_id: str, body: dict) -> dict:
+        return await self.apps_switch("/admin/set-auto-publish", {
+            "appId": self.apps_field(body, "appId"), "authorId": user_id,
+            "autoPublish": self.apps_field(body, "autoPublish", bool)}, ("autoPublish",))
+
+    async def apps_switch(self, path: str, payload: dict, keep: tuple) -> dict:
+        status, result = await self.call_review("POST", path, json=payload)
+        if status != 200 or not isinstance(result, dict):
+            raise self.refused(status, result)
+        return {"ok": True, **{k: result.get(k) for k in keep}}
+
+    async def apps_publish(self, user_id: str, body: dict) -> dict:
+        app_id = self.apps_field(body, "appId")
+        rows = await self.lookup_rows(user_id, "author")
+        if rows is None:
+            raise Refused("review_unavailable", self.LOOKUP_FAILED, 502)
+        row = next((r for r in rows if r.get("appId") == app_id), None)
+        if not row:
+            raise Refused("app_not_found", "未在你名下找到此 App，可能已被删除", 404)
+        try:
+            posted = await self.publish_once(user_id, str(row.get("fingerprint")))
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            log.warning("publish unreachable: %s", type(e).__name__)
+            raise Refused("publish_failed", self.PUBLISH_UNKNOWN, 502)
+        return {"ok": True, "postUrl": posted.url, "recorded": posted.recorded, "note": posted.note}
+
+    async def apps_delete(self, user_id: str, body: dict) -> dict:
+        result, failed = await self.delete_app(user_id, self.apps_field(body, "appId"))
+        return {"ok": True, "incomplete": bool(failed or result.get("cleanupFailed"))}
+
+    APP_ACTIONS = {
+        ("GET", "overview"): apps_overview, ("POST", "upload"): apps_upload, ("POST", "submit"): apps_submit,
+        ("POST", "screenshots"): apps_screenshots, ("POST", "description"): apps_description,
+        ("POST", "consent"): apps_consent, ("POST", "auto-publish"): apps_auto_publish,
+        ("POST", "publish"): apps_publish, ("POST", "delete"): apps_delete,
+    }
 
     async def forward(self, req: web.Request, user_id: str, host: str, path: str, body: bytes,
                       proxy: bool = False) -> web.StreamResponse:
@@ -553,9 +758,9 @@ class Relay:
                                                  allow_redirects=False, skip_auto_headers=("User-Agent",), **extra)
             except (aiohttp.ClientError, asyncio.TimeoutError):
                 if not proxy:
-                    return self.relay_error(502, "upstream_unreachable", "中转连不上你的 Worker")
+                    return self.relay_error(502, "upstream_unreachable", "中转无法连接你的 Worker")
                 if not trace["sent"]:
-                    return self.relay_error(502, "upstream_unreachable", "中转连不上网络代理")
+                    return self.relay_error(502, "upstream_unreachable", "中转无法连接网络代理")
                 return self.relay_error(502, "upstream_interrupted", "中转和网络代理的连接中断，请求可能已经送达")
             async with upstream:
                 resp = web.StreamResponse(status=upstream.status, reason=upstream.reason)
@@ -575,7 +780,7 @@ class Relay:
             self.record_usage(user_id, len(body), down, "proxy_usage" if proxy else "usage")
 
     def make_runner(self) -> web.AppRunner:
-        app = web.Application(client_max_size=MAX_BODY)
+        app = web.Application(client_max_size=MAX_BODY, middlewares=[close_if_body_unread])
         app.router.add_route("*", "/{tail:.*}", self.handle)
         # 不写访问日志；auto_decompress=False 让 gzip 请求体原样转给 Worker（默认会被 aiohttp 解压，Worker 再解一次就坏了）
         # 默认单个请求头只收 8 KB，整段粘贴的网易云、小红书 Cookie 可能更长
@@ -602,19 +807,19 @@ class Relay:
             return None
         member = it.get("member")
         if it.get("guild_id") != self.guild_id or not member:
-            return "这个命令只能在 SullyOS 的群里用。"
+            return "此命令仅可在 SullyOS 群内使用。"
         user_id = member["user"]["id"]
 
         if name == "中转令牌":
             if self.is_banned(user_id):
                 return "你的中转权限已被管理员停用。"
             if self.verified_role_ids.isdisjoint(member.get("roles", [])):
-                return "要先完成群里的验证（拿到「已验证」身份组）才能领中转令牌。"
+                return "请先完成群内验证（获得「已验证」身份组），再领取中转令牌。"
             token = self.issue_token(user_id)
-            return ("你的中转令牌（只显示这一次，之前的令牌已作废）：\n"
+            return ("你的中转令牌（仅显示一次，之前的令牌已作废）：\n"
                     f"```\n{token}\n```\n"
                     "复制到 SullyOS → 设置 → 大陆连接优化 → 中转令牌。"
-                    f"连续 {TOKEN_IDLE_DAYS} 天没用会自动失效；不小心泄露了就再领一次，旧的会作废。")
+                    f"连续 {TOKEN_IDLE_DAYS} 天未使用将自动失效；如有泄露，请重新领取，旧令牌随即作废。")
 
         if name == "中转流量":
             s = self.usage_summary(user_id)
@@ -625,21 +830,21 @@ class Relay:
                 lines.append(f"其他联网功能近 30 天：上传 {format_bytes(p['up'])} · 下载 {format_bytes(p['down'])} · "
                              f"{p['requests']} 次请求")
             status = (f"令牌领取于 {s['issuedDay']}，最近使用 {s['lastUsedDay']}。" if s["issuedDay"]
-                      else "你现在没有有效的中转令牌，点面板上的「领取 / 重置令牌」或发 /中转令牌 领一个。")
+                      else "你当前没有有效的中转令牌，请点击面板上的「领取 / 重置令牌」或发送 /中转令牌 领取。")
             return "\n".join(lines + [status, f"按北京时间切日，记录保留 {USAGE_KEEP_DAYS} 天。"])
 
         if self.admin_role_id not in member.get("roles", []):
-            return "只有管理员能用这个命令。"
+            return "仅管理员可使用此命令。"
         if name == "中转面板":
             return PANEL_MESSAGE
         if name == "中转统计":
             s = self.overall_stats()
             lines = [f"持有令牌 {s['holders']} 人（今天新领 {s['issuedToday']} 个），禁止领取 {s['banned']} 人。"]
-            lines += [f"{label}：{v['users']} 人用过 · 上传 {format_bytes(v['up'])} · 下载 {format_bytes(v['down'])} · "
+            lines += [f"{label}：{v['users']} 人使用 · 上传 {format_bytes(v['up'])} · 下载 {format_bytes(v['down'])} · "
                       f"{v['requests']} 次请求"
                       for label, v in (("今天", s["today"]), ("近 7 天", s["last7"]), ("近 30 天", s["last30"]))]
             p = s["proxy30"]
-            lines.append(f"其他联网功能近 30 天：{p['users']} 人用过 · 上传 {format_bytes(p['up'])} · "
+            lines.append(f"其他联网功能近 30 天：{p['users']} 人使用 · 上传 {format_bytes(p['up'])} · "
                          f"下载 {format_bytes(p['down'])} · {p['requests']} 次请求")
             return "\n".join(lines + ["按北京时间切日。"])
         options = {o["name"]: o["value"] for o in it["data"].get("options", [])}
@@ -648,11 +853,11 @@ class Relay:
             removed = self.revoke(target)
             if options.get("禁止重新领取"):
                 self.db.execute("INSERT OR IGNORE INTO banned(user_id) VALUES(?)", (target,))
-            return (f"<@{target}> 的令牌已吊销。" if removed else f"<@{target}> 本来就没有令牌。") + \
-                ("此人之后不能再领。" if options.get("禁止重新领取") else "")
+            return (f"<@{target}> 的令牌已吊销。" if removed else f"<@{target}> 没有令牌，无需吊销。") + \
+                ("该用户不可再领取。" if options.get("禁止重新领取") else "")
         if name == "中转解封":
             self.db.execute("DELETE FROM banned WHERE user_id=?", (target,))
-            return f"<@{target}> 可以重新领取中转令牌了。"
+            return f"<@{target}> 可重新领取中转令牌。"
         return None
 
     async def on_interaction(self, it: dict):
@@ -737,6 +942,10 @@ class Relay:
                 self.prune()
             except Exception as e:
                 log.error("prune failed: %s", type(e).__name__)
+            try:
+                await self.sync_stable_api()
+            except Exception as e:
+                log.error("stable api sync failed: %s", type(e).__name__)
             await asyncio.sleep(3600)
 
 

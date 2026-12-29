@@ -287,3 +287,5 @@ export async function refreshSparkFeed({ apiConfig, characters, userProfile, ide
         if (running === controller) setRunning(null);
     }
 }
+
+export const SPARK_REFRESH_KEY = 'spark:refresh';

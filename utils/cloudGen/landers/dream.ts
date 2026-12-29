@@ -9,27 +9,36 @@
 
 import { DB } from '../../db';
 import { validateDreamResponse } from '../../dreamScript';
-import { dreamSimStore, type DreamCloudPending } from '../../dreamSimStore';
-import { writeCloudGenPending } from '../pending';
+import type { DreamCloudPending } from '../../dreamSimStore';
+import { openNoticeTarget } from '../../openNotice';
+import { isDreamType, isLostDream } from '../../dreamWeave';
+import { readCloudGenPending, writeCloudGenPending } from '../pending';
+import { claimCloudGenSave } from '../registry';
 import type { CloudGenLander } from '../types';
 
 export const lander: CloudGenLander = {
-  async land(response, record, info) {
-    const charId = record?.charId ?? info.charId;
+  async land(response, record) {
+    const { charId, jobId } = record;
     const char = await DB.getCharacter(charId);
     if (!char) return 'discarded';
     let pending: DreamCloudPending;
     try {
-      pending = { jobId: info.jobId, charName: char.name, script: validateDreamResponse(response) };
+      const selected = (record.context as { archetype?: unknown } | undefined)?.archetype;
+      // 上一次已写入待领取、尚未完成落盘时，重试同一任务不能再抽一套画面。
+      const prior = readCloudGenPending<DreamCloudPending>('dream', charId);
+      pending = prior?.jobId === jobId && isLostDream(prior.script?.archetype) && Array.isArray(prior.script.fragments)
+        && prior.script.fragments.length > 0 && (!isDreamType(selected) || prior.script.archetype === selected)
+        ? prior
+        : { jobId, charName: char.name, script: validateDreamResponse(response, isDreamType(selected) ? selected : undefined) };
     } catch (error) {
       return { failed: { code: 'invalid-output', message: error instanceof Error ? error.message : String(error) } };
     }
+    if (!claimCloudGenSave(jobId)) return 'discarded';
     // 写不进去会抛出：结果不销账，下次上线再落
     writeCloudGenPending('dream', charId, pending);
     return 'landed';
   },
-  // 只登记深链；打开小屋由调用方负责（梦境胶囊点按时会 openApp(Room)）
-  open(record) {
-    dreamSimStore.requestOpen(record.charId);
+  open(record, openApp) {
+    openNoticeTarget({ kind: 'dream', charId: record.charId }, openApp);
   },
 };

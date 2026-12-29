@@ -1,3 +1,5 @@
+import { SYSTEM_SCOPE_REGEX } from './systemBeautyNames';
+import { LAUNCHER_WIDGET_CSS_SCOPE_REGEX } from './launcherWidgetCss';
 import {PROFILE_SCOPE,PROFILE_SELECTORS} from './chatProfileAppearance';
 import {mergeAvatarFrameCss} from './avatarFrameTarget';
 import {validateCollaborationCss} from '../features/collaboration/appearance';
@@ -48,6 +50,13 @@ const scopes={
  background:[/^\.sully-chat-(?:root|messages)\b/,'.sully-chat-root / .sully-chat-messages'],
  psyche:[/^\.sully-psyche[\w-]*\b/,'.sully-psyche*'],
 } as const;
+/** 能用「选择元素」、但不是装扮作品类别的编辑器。 */
+const appScopes={system:['系统',SYSTEM_SCOPE_REGEX],widgets:['组件',LAUNCHER_WIDGET_CSS_SCOPE_REGEX]} as const;
+/** 「选择元素」用同一份作用域判断能不能选，见 docs/beauty-element-picker.md。 */
+export const workshopScope=(category:keyof typeof scopes|keyof typeof appScopes)=>{
+ const [name,scope]:readonly [string,Pick<RegExp,'test'>]=category==='system'||category==='widgets'?appScopes[category]:[DECORATION_WORKSHOPS.find(([id])=>id===category)![1],scopes[category][0]];
+ return {name,test:(selector:string)=>scope.test(selector)};
+};
 export function checkWorkshopCss(category:DecorationWorkshop,css:string){
  if(category==='collaboration'){const check=validateCollaborationCss(css);if(!check.isValid)throw Error(check.errors.slice(0,3).join('；'));return css;}
  if(category==='sound')return;
@@ -65,5 +74,5 @@ export function workshopPrompt(category:DecorationWorkshop){
  if(category==='schedule')return SCHEDULE_BEAUTY_PROMPT;
  if(category==='whitebox')return WHITEBOX_AI_PROMPT;
  if(category==='sound')return '';
- return `为 SullyOS 制作${DECORATION_WORKSHOPS.find(([id])=>id===category)![1]} CSS。仅修改当前类别，保留其他聊天内容的默认样式。可用选择器：${scopes[category][1]}。返回纯 CSS，不要 HTML、脚本或整套页面。不要隐藏正文、操作按钮或破坏滚动。`;
+ return `为 SullyOS 制作${DECORATION_WORKSHOPS.find(([id])=>id===category)![1]} CSS。仅修改当前类别，保留其他聊天内容的默认样式。可用选择器：${scopes[category][1]}。每条规则单独编写，不要使用嵌套规则、& 选择器和 @import。返回纯 CSS，不要 HTML、脚本或整套页面。不要隐藏正文、操作按钮或破坏滚动。`;
 }

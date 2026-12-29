@@ -127,17 +127,17 @@ export const AppIconView = React.memo(({ app, onClick, size = 'md', hideLabel = 
         {customIconUrl ? (
             <img
               src={customIconUrl}
-              className={`pointer-events-none w-full h-full ${preserveCustomOutline ? 'object-contain' : 'object-cover rounded-[1.2rem]'}`}
+              className={`sully-app-icon-image pointer-events-none w-full h-full ${preserveCustomOutline ? 'object-contain' : 'object-cover rounded-[1.2rem]'}`}
               alt={app.name}
               loading="lazy"
             />
         ) : (
             <div 
                 className={isPaperDesktop
-                  ? 'w-[47%] h-[47%] opacity-80'
+                  ? 'sully-app-icon-glyph w-[47%] h-[47%] opacity-80'
                   : reducedBlur
-                    ? 'w-[50%] h-[50%] opacity-90'
-                    : 'w-[50%] h-[50%] drop-shadow-[0_2px_5px_rgba(0,0,0,0.3)] opacity-90'}
+                    ? 'sully-app-icon-glyph w-[50%] h-[50%] opacity-90'
+                    : 'sully-app-icon-glyph w-[50%] h-[50%] drop-shadow-[0_2px_5px_rgba(0,0,0,0.3)] opacity-90'}
                 style={{ color: contentColor }}
             >
                  <IconComponent className="w-full h-full" />

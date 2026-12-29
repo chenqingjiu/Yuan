@@ -7,6 +7,7 @@ import { safeParseJsonArray } from '../../../utils/memoryPalace/jsonUtils';
 import { parsePlateLlmReply, PLATE_USER_TURN } from '../../../utils/memoryPalace/roomPlateCore';
 import { validateDreamResponse } from '../../../utils/dreamScript';
 import { extractJson } from '../../../utils/safeApi';
+import { parseYearReviewAi } from '../../../utils/yearReview/ai';
 
 const repo = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
 
@@ -30,6 +31,7 @@ const MARKERS: Array<[AuxKind, string, string]> = [
     ['format-fix', 'utils/chatTurnGeneration.ts', '你是私聊气泡的格式校对员'],
     ['thinking-translate', 'utils/thinkingTranslation.ts', '你是翻译器。用户提供 segments 数组'],
     ['translate', 'apps/Chat.tsx', '把以下内容翻译成中文。只输出翻译结果，不要任何解释。'],
+    ['year-review', 'utils/yearReview/ai.ts', '### [年度报告点评任务]'],
 ];
 
 it.each(MARKERS)('%s 的标记还在 %s 里', (_kind, file, marker) => {
@@ -80,7 +82,7 @@ describe('认请求类型', () => {
 });
 
 describe('默认回复过得了 App 的真实解析器', () => {
-    const reply = (kind: AuxKind, lastUser = '') => AUX_KINDS[kind].reply('', lastUser);
+    const reply = (kind: AuxKind, lastUser = '') => AUX_KINDS[kind].reply('', lastUser, false);
     const completion = (content: string) => ({ choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }] });
 
     it('情绪评估：解析成功且不改情绪', () => {
@@ -97,7 +99,7 @@ describe('默认回复过得了 App 的真实解析器', () => {
     });
     it('梦境：通过校验', () => {
         expect(validateDreamResponse(completion(reply('dream'))).fragments.length).toBeGreaterThan(0);
-        expect(JSON.parse(AUX_KINDS.dream.reply('archetype 字段必须为 "ocean"')).archetype).toBe('ocean');
+        expect(JSON.parse(AUX_KINDS.dream.reply('archetype 字段必须为 "ocean"', '', false)).archetype).toBe('ocean');
     });
     it('心象翻译：每个 segment id 各回一条', () => {
         const out = JSON.parse(reply('thinking-translate', JSON.stringify({ segments: [{ id: 0, source: 'a' }, { id: 1, source: 'b' }] })));
