@@ -115,6 +115,7 @@ it('侧边菜单只藏所选伙伴，换页放出底栏伙伴时保留侧边，�
         await stage.settle();
         expect(stage.state.pets.c.peek).toBe(true);
         expect(c.classList.contains('peek')).toBe(true);
+        expect(Math.abs(Number.parseFloat(c.style.getPropertyValue('--side')))).toBe(38);
         expect(a.dataset.ledge).toBe('bottom');
         expect(b.dataset.ledge).toBe('bottom');
         stage.navigate('settings');
@@ -235,6 +236,28 @@ it.each(['默认 Dock','五键底栏','普通元素'])('横屏窄栏只在明确
             expect(parseFloat(actor.style.getPropertyValue('--ledge-top'))).toBeLessThan(box.top);
         }
     }finally{stage.dispose();}
+});
+
+it('分段造型贴边只露头时命中盒与画布同宽，侧移仍为 38%',async()=>{
+    const original=os.characters;
+    os.characters=['a','b','c'].map(id=>({
+        id,name:id,avatar:'static.png',
+        ...(id==='c' ? {chibiStudio:{vectorPet:{project:{figure:{body:'01'}}}}} : {}),
+    }));
+    const stage=mount(true);
+    try{
+        await stage.settle();
+        const [,,c]=stage.travel.querySelectorAll<HTMLElement>('.pet-at');
+        const button=c.querySelector<HTMLButtonElement>('button.pet-actor')!;
+        act(()=>button.click());
+        const hide=stage.travel.parentElement!.querySelector<HTMLButtonElement>('.c2-peek-btn')!;
+        act(()=>hide.click());
+        await stage.settle();
+        expect(stage.state.pets.c.peek).toBe(true);
+        expect(c.hasAttribute('data-docked')).toBe(true);
+        expect(c.style.width).toBe(c.style.getPropertyValue('--canvas'));
+        expect(Math.abs(Number.parseFloat(c.style.getPropertyValue('--side')))).toBe(38);
+    }finally{stage.dispose();os.characters=original;}
 });
 
 it.each(['launcher','settings'])('%s 拖到底边时只在真实有栏处收纳',async app=>{

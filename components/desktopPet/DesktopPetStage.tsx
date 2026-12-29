@@ -1274,6 +1274,10 @@ export default function Stage({state: saved}: {state: PetState}) {
                     const unit = drawingUnit(size);
                     const canvas = split ? 472 * unit : liveSize(size);
                     const actorWidth = split ? 260 * unit : liveSize(size);
+                    // 分段造型贴边只露头时，命中盒与画布同宽，避免画布右半边
+                    // 先溢出容器、再叠加 translateX 把角色整张脸劈成半张。
+                    const dockedHead = tucked && currentMotion === 'peek' && split;
+                    const boxWidth = dockedHead ? canvas : actorWidth;
                     const posX = bottomDock ? p.x : tucked ? (p.x < .5 ? 0 : 1) : x;
                     const sideMates = p.peek ? chars.filter(c => state.pets[c.id]?.peek && (state.pets[c.id]?.x < .5) === (p.x < .5)) : [];
                     const dockY = sideMates.length < 2 ? p.y : (.5 + sideMates.indexOf(char)) / sideMates.length;
@@ -1286,7 +1290,7 @@ export default function Stage({state: saved}: {state: PetState}) {
                         : !tucked && posY===1 ? 'stand'
                         : split && currentMotion.startsWith('show:') ? 'prop' : undefined;
                     // Leave at least 44 CSS pixels reachable on the smallest setting.
-                    const sideShift = Math.min(split ? 38 : 31, Math.max(0, 100 * (1 - 44 / actorWidth)));
+                    const sideShift = Math.min(38, Math.max(0, 100 * (1 - 44 / boxWidth)));
 
                     // Work in the travel area's local pixels, including in a scaled phone.
                     // Track the exposed part of the pet so a long pull stays under the finger.
@@ -1385,7 +1389,7 @@ export default function Stage({state: saved}: {state: PetState}) {
                             data-index={i}
                             data-canvas={canvas}
                             data-pet-grip={drag?.id===char.id ? touch.current?.grip : undefined}
-                            data-docked={tucked && currentMotion==='peek' && split || undefined}
+                            data-docked={dockedHead || undefined}
                             data-peeking={docked && explicit && action.motion==='peek' || undefined}
                             data-voyage={p.outing?.kind==='travel' && !compact && currentMotion!=='hideChat' || undefined}
                             data-static-dock={bottomDock && !split || undefined}
@@ -1401,9 +1405,9 @@ export default function Stage({state: saved}: {state: PetState}) {
                             }
                             style={
                                 {
-                                    left: `calc(${posX*100}% - ${posX*actorWidth}px)`,
+                                    left: `calc(${posX*100}% - ${posX*boxWidth}px)`,
                                     top: `calc(${posY*100}% - ${posY*canvas}px)`,
-                                    width: actorWidth,
+                                    width: boxWidth,
                                     height: canvas,
                                     '--canvas': canvas+'px',
                                     '--side': (p.x < 0.5 ? -sideShift : sideShift)+'%',
