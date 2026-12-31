@@ -60,7 +60,7 @@ async function withApp<T>(work: (os: ReturnType<typeof useOS>) => Promise<T>) {
 }
 async function restore(file: File, answer = true) {
     const plans: BackupRestorePlan[] = [];
-    const done = withApp(os => os.importSystem(file, { confirmRestore: plan => { plans.push(plan); return answer; } }));
+    const done = withApp(os => os.importSystem(file, { confirmRestore: (plan: any) => { plans.push(plan); return answer; } }));
     await done.catch(() => undefined); // 各用例自己检查 done
     return { plans, done };
 }
@@ -209,7 +209,7 @@ it('媒体备份：对不上的角色列出名字；一个都对不上时写库�
     delete manifest.exportedAt;
     for (const space of manifest.spaces) delete space.characters;
     zip.file('user-spaces.json', JSON.stringify(manifest));
-    const old = new File([await zip.generateAsync({ type: 'uint8array' })], 'old.zip');
+    const old = new File([await zip.generateAsync({ type: 'uint8array' }) as BlobPart], 'old.zip');
 
     await commitSpaceRows(await openSpaceDB('u_first'), { characters: [sully] }, true);
     expect((await restore(file, false)).plans).toEqual([{ kind: 'media', fill: ['甲', '乙'], skip: [], patched: true, missing: ['备份'] }]);

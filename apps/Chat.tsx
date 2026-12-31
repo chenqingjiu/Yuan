@@ -2528,6 +2528,23 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     }, [char, reloadMessages, addToast, characters, userProfile, groups, realtimeConfig, requestConfirm]);
 
     // 顶栏 ⚡ 手动触发（也是「发完后自动生成」到点时调的那一下）。
+    const restoreLibraryCard = useCallback(async (msg: Message) => {
+        if (char?.id !== msg.charId) return;
+        try {
+            const { message, restored } = await DB.restoreVRLibraryCardSources(msg.id, msg.charId);
+            if (!message) {
+                addToast('找不到原书或无法定位这一轮的批注，旧卡已保留。', 'info');
+                trackEvent('补全彼方读书卡原文', { 结果: '无法定位' });
+                return;
+            }
+            setMessages(current => current.map(m => m.id === message.id && m.charId === message.charId ? message : m));
+            if (restored) trackEvent('补全彼方读书卡原文', { 结果: '已补回' });
+        } catch {
+            addToast('本机读取或保存失败，可以重试。', 'error');
+            trackEvent('补全彼方读书卡原文', { 结果: '本机失败' });
+        }
+    }, [char?.id, addToast]);
+
     const handleManualTrigger = () => {
         autoReply.cancel();
         if (isTyping || instantChatPending) {
@@ -4926,6 +4943,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             onResolveTransfer={handleResolveTransfer}
                             onResolveLifeRecord={handleResolveLifeRecord}
                             onOpenCollaborationFile={handleOpenCollaborationFile}
+                            onRestoreLibraryCard={restoreLibraryCard}
                             thinkingChainOptions={thinkingChainOptions}
                             sendPhase={m.role === 'user' && sendProgress?.messageId === m.id ? sendProgress.phase : undefined}
                             toolTrace={showToolTrace ? toolTraceText : undefined}

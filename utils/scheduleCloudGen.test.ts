@@ -44,7 +44,7 @@ const record = (charId: string, context: unknown, extra: Partial<CloudGenJobReco
     submittedAt: Date.now() - 5 * 60_000, snapshotAt: Date.now() - 5 * 60_000,
     status: 'running', notify: false, context, ...extra,
 });
-const info = (charId: string) => ({ jobId: `job-${charId}`, purpose: 'schedule' as const, charId });
+const info = (charId: string): any => ({ jobId: `job-${charId}`, purpose: 'schedule' as const, charId });
 const existingSchedule = (char: CharacterProfile): DailySchedule => {
     const date = getScheduleDateKey(char);
     return { id: `${char.id}_${date}`, charId: char.id, date, generatedAt: Date.now() - 60_000, slots: [{ startTime: '08:00', activity: '旧安排' }] };

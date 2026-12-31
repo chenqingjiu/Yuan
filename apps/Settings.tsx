@@ -2114,11 +2114,12 @@ const Settings: React.FC = () => {
       title: '连接备份中的后端？',
       message: (
           <div className="space-y-2">
-              <p>这份备份里带着一个主动消息 2.0 的后端连接：</p>
-              <p className="font-mono text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 break-all text-slate-700">{addresses[0]}</p>
-              <p>如果这是你自己导出的备份，点「连上后端」。</p>
-              <p>如果是别人给你的，点「不连，仅导数据」——连上去的话，你的 API 密钥和聊天记录会被写进对方那台服务器。</p>
-              <p className="text-xs text-slate-400">（不连也不影响其它数据导入，之后可以在设置里手动填。）</p>
+              {/* 地址可能有很多条，放在说明后面，免得把决定怎么选的话挤到滚动区外 */}
+              <p>如果此备份由你本人导出，请选择「连接后端」。</p>
+              <p>如果此备份由他人提供，请选择「仅导入数据」。连接后，你的 API 密钥、登录凭据和聊天记录可能发送到对方的服务器。</p>
+              {replacesWorker && <p>连接后，本机现有主动消息后端的连接信息与主密钥将被替换。主密钥未另行保存的，原后端上已加密的数据将无法解密。</p>}
+              <p className="text-xs text-slate-500">选择「仅导入数据」时，以下后端的地址与密钥保留本机现有的设置，其他数据照常导入。</p>
+              <div className="font-mono text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 break-all text-slate-700 space-y-1">{addresses.map(address => <p key={address}>{address}</p>)}</div>
           </div>
       ),
       confirmText: '连接后端',
@@ -2153,7 +2154,20 @@ const Settings: React.FC = () => {
           <div className="space-y-2">
               <p>此备份导出自 <b>canary 测试通道</b>，而当前正在运行正式版。</p>
               <p>如果备份里包含尚未合并进正式版的新功能字段，恢复后这些新字段可能暂时不显示或被忽略；确认不兼容的实验改动会在写入前自动拦截。</p>
-              <p className="text-xs text-slate-400">确定继续在正式版恢复这份备份吗？</p>
+              <p className="text-xs text-slate-500">确定继续在正式版恢复此备份吗？</p>
+          </div>
+      ),
+      confirmText: '继续恢复',
+      cancelText: '取消',
+      variant: 'warning',
+  });
+
+  const confirmLegacyEmotionApi = () => requestConfirm({
+      title: '情绪 API 需要重新配置',
+      message: (
+          <div className="space-y-2">
+              <p>此备份导出自旧版本，角色各自的情绪 API 恢复后不再生效。</p>
+              <p>情绪 API 现为全局设置，恢复后可在聊天的日程面板里重新配置「情绪 / 意识流 API」；未配置时使用主对话 API。</p>
           </div>
       ),
       confirmText: '继续恢复',
@@ -2238,7 +2252,7 @@ const Settings: React.FC = () => {
       // Pass the File object directly to importSystem
       try {
           backupClockStart.current = performance.now();
-          try { await importSystem(file, { asNewUsers, confirmBackendRestore, confirmCanaryRestore }); }
+          try { await importSystem(file, { asNewUsers, confirmRestore: plan => confirmRestore(file.name, plan), confirmBackendRestore, confirmBeautyAuthorRestore, confirmCanaryRestore, confirmLegacyEmotionApi }); }
           finally { backupClockStart.current = 0; }
       } catch (err: any) {
           if (isBackupImportCancelled(err)) return; // 失败原因已由 importSystem 记进日志
@@ -2254,7 +2268,7 @@ const Settings: React.FC = () => {
                   : restoreFailureReason(err) ?? 'other',
           });
           const details = errorDetails(err);
-          showError('导入失败', details);
+          showError('导入失败', details, undefined, backupErrorForLog(err, details));
           addToast('导入失败，错误信息已展开', 'error');
       }
   };
@@ -2471,7 +2485,7 @@ const Settings: React.FC = () => {
       if (!ok) return;
       setShowCloudRestoreModal(false);
       try {
-          await cloudRestoreFromWebDAV(file, { confirmBackendRestore, confirmCanaryRestore });
+          await cloudRestoreFromWebDAV(file, { confirmRestore: plan => confirmRestore(file.name, plan), confirmBackendRestore, confirmBeautyAuthorRestore, confirmCanaryRestore, confirmLegacyEmotionApi });
       } catch (err: any) {
           if (isBackupImportCancelled(err)) return;
           // 只区分「下载阶段」还是「导入阶段」，报错原文只进 showError / console
@@ -2480,7 +2494,7 @@ const Settings: React.FC = () => {
               stage: /^恢复失败/.test(String(err?.message || '')) ? 'import' : 'download',
           });
           const details = errorDetails(err);
-          showError('云端恢复失败', details);
+          showError('云端恢复失败', details, undefined, backupErrorForLog(err, details));
       }
   };
 

@@ -147,6 +147,8 @@ const STARTS_WITH_VARIABLE: Record<string, string> = {
 /** 发模型请求却没写用途的文件。 */
 const WITHOUT_PURPOSE: Record<string, string> = {
     'utils/emotionEvalCore.ts': '只由主动消息 Worker 调用，不经过演示通道',
+    'utils/mainVisionCapability.ts': '主模型看图能力探测，只判断是否支持图片，不走演示通道',
+    'components/group/MemberModelList.tsx': '设置页的测试连接按钮，任意非空回复都算连接成功',
 };
 /** 也叫 purpose、但不是调用用途的字面量。 */
 const OTHER_PURPOSES = new Set<string>([...CLOUD_GEN_PURPOSES, '—']);
@@ -199,6 +201,7 @@ export function scanPurposes(): { found: Map<string, string>; unresolved: string
         }
     }
     for (const [file, call] of POSITIONAL) {
+        if (!existsSync(file)) continue; // 本仓库已删的功能文件不再扫描
         const hits = [...readFileSync(file, 'utf8').matchAll(call)];
         if (!hits.length) unresolved.push(`${file} 里 ${call} 一处都没匹配到，写法可能改了`);
         for (const [, text] of hits) {

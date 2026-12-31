@@ -1,6 +1,5 @@
 import {it,expect,vi} from 'vitest';
 import {Group} from 'three';
-// @ts-expect-error Runtime JS module.
 import {findWalkPath} from '../apps/room3d/navigation.js';
 // @ts-expect-error Runtime JS module.
 import {createGuestLife} from '../apps/room3d/guestLife.js';

@@ -197,7 +197,7 @@ it('公共话题盒整理期间切群、改群、解散：不切回原群，不�
 
     await round(1);
     await enter('乙群');
-    await DB.updateGroup(a.id, latest => ({ name: '甲群改名', topicBoxes: latest.topicBoxes!.map(box => ({ ...box, summary: '手改的总结' })) }));
+    await DB.updateGroup(a.id, (latest: any) => ({ name: '甲群改名', topicBoxes: latest.topicBoxes!.map((box: any) => ({ ...box, summary: '手改的总结' })) }));
     await press(() => finishTopic());
     const saved = (await DB.getGroups()).find(g => g.id === a.id)!;
     expect(saved.name).toBe('甲群改名');

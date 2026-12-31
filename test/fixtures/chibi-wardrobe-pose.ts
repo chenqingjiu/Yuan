@@ -2,7 +2,7 @@ import * as T from 'three';
 import {createBlankBody} from '../../apps/room3d/chibi/blankBody';
 import {bindBlankBody} from '../../apps/room3d/chibi/blankRig';
 import {dressHoodie} from '../../apps/room3d/chibi/hoodieClothes';
-import {createWardrobePose,createWardrobeEntrance,type WardrobeStyle} from '../../experiments/chibi/wardrobePose';
+import {createWardrobePose,createWardrobeEntrance,type WardrobeStyle} from './legacyWardrobePose';
 
 const scene=new T.Scene();scene.background=new T.Color('#eee9e3');
 scene.add(new T.HemisphereLight('#fff9ef','#aa98b3',2.1));const light=new T.DirectionalLight('#fff',2.2);light.position.set(3,6,5);scene.add(light);
@@ -28,7 +28,7 @@ const facePosition=new T.Vector3(),faceForward=new T.Vector3(),faceRotation=new 
 function draw(){
  const width=innerWidth,height=Math.min(620,Math.max(340,innerWidth*.5));renderer.setSize(width,height,false);renderer.domElement.style.height=`${height}px`;
  camera.aspect=(width/4)/height;camera.updateProjectionMatrix();root.updateMatrixWorld(true);rig.skeleton.update();
- for(const m of [rig.mesh,...outfit.meshes]){m.frustumCulled=false;m.boundingBox=null;m.boundingSphere=null;}
+ for(const m of [rig.mesh,...outfit.meshes] as any[]){m.frustumCulled=false;m.boundingBox=null;m.boundingSphere=null;}
  const close=new URLSearchParams(location.search).has('close');
  const distance=close?4.2:standing?6.5:8.5;
  rig.bones.head.getWorldPosition(facePosition);rig.bones.head.getWorldQuaternion(faceRotation);

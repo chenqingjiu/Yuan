@@ -10,7 +10,6 @@
  *      api-enhanced 会把成功请求的完整地址写进运行日志，而它的 apicache 键不含正文。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-// @ts-expect-error 中心 worker 是纯 JS 单文件，仓库没开 allowJs
 import worker from './index.js';
 
 const createFakeEdgeCache = () => {

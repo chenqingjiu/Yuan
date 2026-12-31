@@ -51,7 +51,7 @@ function setup(overrides: {
   });
   const request = (...args: unknown[]) => host.call('network.request', args, { tap: false });
   const blocked = () => track.mock.calls.map(([event]) => event).filter((event) => event.type === 'network-blocked');
-  return { host, request, ui, network, track, blocked, order, counts, grants: () => grants, advance: (ms: number) => { time += ms; } };
+  return { host, request, ui: ui as any, network, track, blocked, order, counts, grants: () => grants, advance: (ms: number) => { time += ms; } };
 }
 
 const quiet = (ctx: ReturnType<typeof setup>) => {

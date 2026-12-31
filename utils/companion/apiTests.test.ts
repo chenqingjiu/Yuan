@@ -69,7 +69,7 @@ it('does not count an empty model response or an aborted sample as success', asy
 
 it('waits for a definite STT sentence, rather than passing on connection or interim text', async () => {
   const stop = vi.fn(), progress = vi.fn(), completed = vi.fn();
-  vi.mocked(startDoubaoListening).mockReturnValueOnce(stop);
+  vi.mocked(startDoubaoListening).mockReturnValueOnce(stop as any);
   const task = testCompanionStt({ provider: 'doubao', apiKey: 'speech-key', resourceId: 'volc.seedasr.sauc.duration' }, signal(), progress).then(completed);
   const cb = vi.mocked(startDoubaoListening).mock.calls[0][1];
   cb.state?.('豆包正在听'); cb.partial('测试'); await Promise.resolve();

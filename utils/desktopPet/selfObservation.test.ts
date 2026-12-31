@@ -102,7 +102,7 @@ it('无论手动或自动，自己的桌宠在读取屏幕、读取 API 配置�
     const asset=vi.spyOn(DB,'getAsset');
     const write=vi.spyOn(DB,'saveMessage');
     const draft=vi.spyOn(Storage.prototype,'setItem');
-    expect(screenSummary(AppID.Launcher,state,[mine],'',0)).toBeNull();
+    expect(screenSummary(AppID.Launcher,state,[mine],'')).toBeNull();
     for(const mode of ['text','image'] as const){
         await expect(capturePetView(mine.id,mode,AppID.Launcher,state,valid)).rejects.toThrow('停止分享');
     }

@@ -1210,7 +1210,7 @@ describe('开关', () => {
 
     resetInstantChatReprobeCooldown();
     const probe = vi.spyOn(ActiveMsgClient, 'probeWorkerVersion').mockResolvedValue({
-      state: 'outdated', deployed: null, expected: AMSG_BUNDLE_VERSION, autoUpdate: null,
+      state: 'outdated', deployed: null, expected: AMSG_BUNDLE_VERSION, autoUpdate: null, channel: null,
     });
     expect(await resolveInstantChatReadiness(undefined, { ensureBundleVersion: true }))
       .toEqual({ ready: true, workerBundleCurrent: false });

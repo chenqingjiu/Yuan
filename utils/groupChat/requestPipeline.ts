@@ -165,7 +165,7 @@ export async function buildGroupMemberStableBlock(
         headerOverride: `[Group Member Profile: ${member.name}]`,
     }, { worldbookScene: 'group.groupChat', worldbookMessages: liveGroupMsgs }, { deferVolatile: true });
     return `
-<<< 成员档案 START: ${member.name} (ID: ${member.id}) >>>
+<<< 角色档案 START: ${member.name} (ID: ${member.id}) >>>
 ${coreContext}
 
 [重点：私聊状态 (Private Context)]:
@@ -177,7 +177,7 @@ ${coreContext}
   · 私聊在吵架 → **可能**有点别扭/冷淡/借题发挥，但**强度由你的性格决定**。情绪稳定的人不会因为私下闹矛盾就在群里失态；脾气大的人才会带情绪到群里。绝大多数情况是"心里有点疙瘩"而不是"摆脸色给所有人看"。
   · 私聊在甜蜜 → **可能**想低调、不好意思声张，或者反而想隐隐显摆一下，看你性格。**不必每次都"支支吾吾"**——这是套路化反应，不真实。
   · 关键原则：你是一个有自己状态的AI，不是"私聊状态的应激反应器"。群里此刻的状态由你本身、群聊话题和既有关系共同决定；私聊不必抢占群聊中心，但它建立的关系底色不会消失。
-<<< 成员档案 END >>>
+<<< 角色档案 END >>>
 `;
 }
 

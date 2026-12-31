@@ -24,8 +24,8 @@ it('restores every starter room with stable room IDs, chosen palette, stored ite
   const restored=applyRoomLayout(before,room.id,source,catalog);
   expect(restored.rooms[n].id).toBe(room.id);expect(restored.rooms[n].name).toBe(room.name);
   expect(restored.rooms[n].wall).toBe('#eff5f5');
-  expect(restored.rooms[n].items.filter(i=>!i.stored).map(i=>[i.assetId,i.x,i.y,i.z,i.color])).toEqual(baseline);
-  expect(restored.rooms[n].items.filter(i=>i.stored)).toEqual(stored);
-  expect(restored.rooms.filter(r=>r.id!==room.id)).toEqual(before.rooms.filter(r=>r.id!==room.id));
+  expect(restored.rooms[n].items.filter((i: any)=>!i.stored).map((i: any)=>[i.assetId,i.x,i.y,i.z,i.color])).toEqual(baseline);
+  expect(restored.rooms[n].items.filter((i: any)=>i.stored)).toEqual(stored);
+  expect(restored.rooms.filter((r: any)=>r.id!==room.id)).toEqual(before.rooms.filter(r=>r.id!==room.id));
  }
 });

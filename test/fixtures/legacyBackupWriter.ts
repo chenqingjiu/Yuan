@@ -384,13 +384,13 @@ export async function externalizeVoiceMessageBlobs(
     return written;
 }
 
-export function exportActivityTextAsset(item: { id: string; data: unknown }): { id: string; data: unknown } | undefined {
+export function exportActivityTextAsset<T extends { id: string; data: unknown }>(item: T): T | undefined {
     // The feed has its own typed section, including its text-only image stripping.
     // 字体库（font_library_*）是媒体：跟整合备份和媒体包走，不进纯文字备份，见 docs/font-library.md。
     if (!isActivityTextAsset(item.id) || item.id === 'friend_feed_v1') return undefined;
     if (typeof item.data !== 'string') throw new Error('活动文字存档格式不正确，请保留原存档');
     const payload=JSON.parse(withoutPetObservation({id:item.id,data:item.data}).data);
-    return { id: item.id, data: JSON.stringify(stripBackupImages(payload)) };
+    return { id: item.id, data: JSON.stringify(stripBackupImages(payload)) } as T;
 }
 
 export type BackupObjectPath = Array<string | number>;
@@ -809,6 +809,7 @@ export async function exportLegacyBackup(os: LegacyApp, mode: Mode, options: { i
     };
     const tableFields = { ...TABLE_FIELDS, ...SHARDED_ONLY_FIELDS };
     for (const table of [...Object.keys(tableFields), ...SINGLE_ROW_TABLES]) {
+        if (!db.objectStoreNames.contains(table)) continue; // 本仓库没有的表（已删功能）不导出
         const rows = await readTable(table);
         if (patches && isImagePatchStore(table)) {
             const { keyPath } = db.transaction(table).objectStore(table);

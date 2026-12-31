@@ -30,7 +30,7 @@ const run = async (signal?: AbortSignal, onActivity = vi.fn()) => {
     // 回复前后各有 5 秒的冷却，测试里不真等
     const real = globalThis.setTimeout;
     const timer = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => real(fn, ms === 5000 ? 0 : ms)) as any);
-    try { return await XhsFreeRoamEngine.run(char, { name: '用户' } as any, { baseUrl: 'https://llm.test/v1', model: 'm' } as any, { xhsMcpConfig: { serverUrl: 'https://mcp.test' } } as any, { onStatus: vi.fn(), onThinking: vi.fn(), onActivity }, signal); }
+    try { return await XhsFreeRoamEngine.run(char, { name: '用户' } as any, { baseUrl: 'https://llm.test/v1', model: 'm' } as any, { xhsMcpConfig: { serverUrl: 'https://mcp.test' } } as any, { onStatus: vi.fn(), onThinking: vi.fn(), onActivity } as any, signal); }
     finally { timer.mockRestore(); }
 };
 const saved = async () => (await DB.getXhsActivities(char.id)).map(a => a.actionType).sort();

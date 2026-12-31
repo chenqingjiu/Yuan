@@ -235,14 +235,14 @@ describe('bankPatisseriePsd & patisserie pack integrity', () => {
                 onRoom: () => {},
             };
             const manageHtml = renderToStaticMarkup(
-                React.createElement(BankGameMenu, { ...menuProps, room: false }),
+                React.createElement(BankGameMenu as any, { ...menuProps, room: false }),
             );
             expect(manageHtml).toContain('云朵甜盒 · 使用中');
             expect(manageHtml).toContain('进入团子休息室');
             expect(manageHtml).not.toMatch(/undefined|NaN/);
 
             const staffRoomHtml = renderToStaticMarkup(
-                React.createElement(BankGameMenu, { ...menuProps, room: true }),
+                React.createElement(BankGameMenu as any, { ...menuProps, room: true }),
             );
             expect(staffRoomHtml).toContain('团子休息室');
             expect(staffRoomHtml).toContain('每日抽卡招募');

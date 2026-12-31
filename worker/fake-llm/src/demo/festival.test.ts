@@ -65,8 +65,8 @@ describe('情人节', () => {
             expect(lines).toHaveLength(content.split('\n').length);
             expect(lines.length).toBeGreaterThanOrEqual(10);
             expect(lines[0].text.startsWith(DEMO_MARK)).toBe(true);
-            expect(lines.every(line => EMOTIONS.includes(line.emotion) && !line.text.startsWith('['))).toBe(true);
-            expect(new Set(lines.map(line => line.emotion)).size).toBeGreaterThan(2);
+            expect(lines.every((line: any) => EMOTIONS.includes(line.emotion) && !line.text.startsWith('['))).toBe(true);
+            expect(new Set(lines.map((line: any) => line.emotion)).size).toBeGreaterThan(2);
             expect(content).toContain('小明');
             expect(content).toContain('情人节');
             seen.add(content);
@@ -77,8 +77,8 @@ describe('情人节', () => {
     it('角色只有自定义表情、或一张立绘都没有时，标签也不会露出来', () => {
         for (const emotions of [['微笑', 'wink'], ['微笑'], []]) {
             const lines = parseValentineDialogue(ask(emotions));
-            expect(lines.every(line => /^\w+$/.test(line.emotion) && !line.text.includes('['))).toBe(true);
-            if (emotions.includes('wink')) expect(lines.every(line => line.emotion === 'wink')).toBe(true);
+            expect(lines.every((line: any) => /^\w+$/.test(line.emotion) && !line.text.includes('['))).toBe(true);
+            if (emotions.includes('wink')) expect(lines.every((line: any) => line.emotion === 'wink')).toBe(true);
         }
     });
 });

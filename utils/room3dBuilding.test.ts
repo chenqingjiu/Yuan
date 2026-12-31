@@ -52,6 +52,6 @@ describe('room building segments',()=>{
  });
  it('builds wall heights matching the room and thin open fences with shared templates',()=>{
   const roots=createBuildingTemplates();
-  for(const root of roots){const asset=catalog.find(a=>a.id===root.userData.assetId)!;const size=new T.Box3().setFromObject(root).getSize(new T.Vector3());expect(size.x).toBeCloseTo(1.2,2);expect(size.y).toBeLessThanOrEqual(asset.size[1]+.001);expect(root.children).toHaveLength(2);root.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();o.material.dispose();}});}
+  for(const root of roots){const asset=catalog.find(a=>a.id===root.userData.assetId)!;const size=new T.Box3().setFromObject(root).getSize(new T.Vector3());expect(size.x).toBeCloseTo(1.2,2);expect(size.y).toBeLessThanOrEqual(asset.size[1]+.001);expect(root.children).toHaveLength(2);root.traverse((o: any)=>{if(o instanceof T.Mesh){o.geometry.dispose();o.material.dispose();}});}
  });
 });

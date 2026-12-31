@@ -20,7 +20,7 @@ it('新型号按原值转发，已从最新清单消失的角色型号不发请�
   const catalog = vi.spyOn(fishCatalog, 'getRefreshedFishAudioModels').mockReturnValue(undefined);
   try {
     URL.revokeObjectURL((await request(following)).url);
-    expect(transport.mock.calls[0][0]).toMatch(/model=s4-pro$/);
+    expect((transport.mock.calls[0] as any[])[0]).toMatch(/model=s4-pro$/);
     catalog.mockReturnValue(['s4-pro']);
     await expect(request(char)).rejects.toThrow('计费');
     vi.mocked(getCachedTts).mockResolvedValueOnce(new Blob(['cached']));
@@ -36,8 +36,8 @@ it.each(['friedsully.com', 'test.friedsully.com', 'sully-os-test.example.workers
   const transport = vi.fn(async () => new Response(new Blob(['audio'], { type: 'audio/mpeg' })));
   vi.stubGlobal('fetch', transport);
   const result = await synthesizeSpeechFishDetailed('固定测试短句', char, api);
-  expect(transport.mock.calls[0][0]).toBe('https://proxy.friedsully.com/fishaudio/tts?model=s2-pro');
-  expect(transport.mock.calls[0][1]).toMatchObject({ headers: { Authorization: 'Bearer test-only' } });
+  expect((transport.mock.calls[0] as any[])[0]).toBe('https://proxy.friedsully.com/fishaudio/tts?model=s2-pro');
+  expect((transport.mock.calls[0] as any[])[1]).toMatchObject({ headers: { Authorization: 'Bearer test-only' } });
   URL.revokeObjectURL(result.url);
 });
 
@@ -48,7 +48,7 @@ it('tests the new key over the network even with cached speech and passes cancel
   vi.stubGlobal('fetch', transport);
   const controller = new AbortController();
   await expect(synthesizeSpeechFishDetailed('固定测试短句', char, api, { skipCache: true, signal: controller.signal })).rejects.toThrow('401');
-  expect(transport.mock.calls[0][1]).toMatchObject({ signal: controller.signal });
+  expect((transport.mock.calls[0] as any[])[1]).toMatchObject({ signal: controller.signal });
   expect(getCachedTts).not.toHaveBeenCalled(); expect(saveCachedTts).not.toHaveBeenCalled();
   controller.abort();
   await expect(synthesizeSpeechFishDetailed('固定测试短句', char, api, { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });

@@ -14,7 +14,7 @@ import { homeRecords } from '../utils/homeRecords';
 import { exportActivityTextAsset, isActivityTextAsset, withoutPetObservation } from '../utils/activityBackup';
 import { stickerCard, stickerCardMedia } from '../utils/desktopPet/stickerCard';
 import { userProfileMedia } from '../utils/userProfileMedia';
-import { isSavedFontId, savedFontDataUrl, savedFontObjectUrl, toSavedFontRef } from '../utils/fontLibrary';
+import { appearanceFontCss, isSavedFontId, savedFontDataUrl, savedFontObjectUrl, toSavedFontRef } from '../utils/fontLibrary';
 import { HELP_HISTORY_KEY, helpMediaHistory, helpTextHistory } from '../utils/sullyHelpBackup';
 import { legacyStickerLinks, portableEmojiRow } from '../utils/emojiBackup';
 import { retireCloudCharacter } from '../utils/amsgCloudRetirement';
@@ -25,7 +25,7 @@ import { browserHolidayCache, deviceTimeZone, getUserHolidayReminder } from '../
 import {exportDecorationMedia} from '../utils/decorationMediaBackup';
 import {migrateLegacyWhiteboxPresets} from '../utils/legacyWhiteboxPresets';
 import {exportBeautyPreferences} from '../utils/beautyPreferencesBackup';
-import {exportBeautyAuthorBackup} from '../utils/beautyAuthorBackup';
+import { BEAUTY_AUTHOR_KEY, beautyAuthorConflict, dropBeautyAuthorBackup, exportBeautyAuthorBackup, keepsLocalBeautyAuthor } from '../utils/beautyAuthorBackup';
 
 import { initializeFirstUseGuide } from '../utils/firstUseGuide';
 import { startBeautyUsage, stopBeautyUsage, stopBeautyForThemeChange } from '../utils/beautyUsage';
@@ -41,20 +41,29 @@ import { DEFAULT_CHARACTER_NAME, DEFAULT_USER_NAME, avatarAfterRename, upgradeLe
 import { buildRescueImportAnalytics, isAmsgRescueExport, rescueExportToBackup } from '../utils/amsgRescueImport';
 import type { VRSARActivity } from '../types';
 import { VR_BOOKMARKS_UPDATED, type VRBookmarkSyncItem } from '../utils/vrWorld/libraryAnnotations';
-import { APIConfig, AppID, OSTheme, VirtualTime, CharacterProfile, CharacterGroup, ChatTheme, Toast, FullBackupData, UserProfile, ApiPreset, GroupProfile, GroupNpc, SystemLog, Worldbook, SongSheet, Message, RealtimeConfig, AppearancePreset, CloudBackupConfig, CloudBackupFile, MemoryPalaceFeatureFlags, FanwaiStory, LetterRecord, MemoryFragment } from '../types';
+import { ActiveMsg2GlobalConfig, APIConfig, AppID, OSTheme, VirtualTime, CharacterProfile, CharacterGroup, ChatTheme, Toast, FullBackupData, UserProfile, ApiPreset, GroupProfile, GroupNpc, SystemLog, Worldbook, SongSheet, Message, RealtimeConfig, AppearancePreset, CloudBackupConfig, CloudBackupFile, MemoryPalaceFeatureFlags, FanwaiStory, LetterRecord, MemoryFragment } from '../types';
 import { setLetterContextSource } from '../utils/letter/letterMemory';
 import { DB, openDB } from '../utils/db';
 import { memoryGraphStores } from '../utils/backupReadSnapshot';
 import { reportDatabaseFailure } from '../utils/databaseHealth';
 import type { AvatarTouchRecord } from '../utils/avatarTouch';
 import { clampClaudeTemperature, modelRejectsSamplingParams, stripSamplingParams } from '../utils/samplingParamCompat';
-import { buildMalformedImageDiagnostics, extractImagesInPlace, deepCloneForExport, stripBackupImages, parseImageDataUrlForBackup, type BackupObjectPath, type MalformedBackupImageDiagnostic } from '../utils/backupExport';
+import { buildMalformedImageDiagnostics, extractImagesInPlace, deepCloneForExport, isBackupMedia, stripBackupImages, parseImageDataUrlForBackup, type BackupObjectPath, type MalformedBackupImageDiagnostic } from '../utils/backupExport';
 import { isBlobRef, getBlobForRef, restoreBlobRef, migrateDataUrlToRef, migrateAppearancePresetBlobRefs, migrateWidgetInstanceImages, stripInlineWidgetInstanceImages, migrateThemeWidgetImages, stripInlineThemeWidgetImages, migrateChatThemeBlobRefs, resolveBlobRefsDeep, resolveRefToDataUrl, BLOBREF_PREFIX, deleteBlobRefIfUnreferenced } from '../utils/blobRef';
 import { resolveBlobRefsInRequestBody } from '../utils/apiBlobRefs';
 import { createRestoreImageCache, collectBlobRefs, writeBlobsToZip, readBlobsIndex, restoreBlobsFromZip, restoreAssetFilesInPlace } from '../utils/backupBlobs';
-import { missingBackupAssetsSummary, writeMissingBackupAssets, type BackupExportOptions, type BackupMissingAsset } from '../utils/backupMissingAssets';
+import { missingBackupAssetsSummary, writeMissingBackupAssets, type BackupExportOptions, type BackupMissingAsset, type DamagedAssetDetail } from '../utils/backupMissingAssets';
 import { readBackupPreferences, resolveBackupInclude } from '../utils/backupPreferences';
-import { captureLocalSecrets, restoreLocalSecrets, stripSingleBackupSettings, stripStoreRow, type SecretSnapshot, type SecretTarget } from '../utils/backupSecrets';
+import { captureLocalSecrets, fillSingleBackupSettings, fillStoreRows, mapSingleSettings, restoreLocalSecrets, stripSingleBackupSettings, stripStoreRow, type SecretSnapshot, type SecretTarget } from '../utils/backupSecrets';
+import { foreignBackendAddresses, keepLocalBackends } from '../utils/backendAddresses';
+import { sameAddress } from '../utils/urlSecrets';
+import { applyLocalImagePatches, createPatchReport, logPatchReport } from '../utils/backupImagePatch';
+import { indexSizeMatches } from '../utils/blobBytes';
+import { mergeHomeWidgetMedia } from '../utils/homeWidgetMedia';
+import { noteCloudCheckAfterRestore } from '../utils/amsgAfterRestore';
+import { discardCloudCheck } from '../utils/amsgCloudCheckMark';
+import { planSingleRestore, planSpaceRestore, spaceAfterRestore, spaceAuthorConflict, spaceBackendAddresses, type BackupRestorePlan } from '../utils/backupRestorePlan';
+import type { BeautyAuthorConflict } from '../utils/beautyAuthorBackup';
 import { incomingAppearanceTheme, mergeAppliedTheme, selectBeautyShareContents, type BeautyShareSelection } from '../utils/beautyShareContents';
 import { withCleanHomeShortcuts } from '../utils/homeShortcuts';
 import { initPwaIcon, clearPwaIcon } from '../utils/appIcon';
@@ -63,10 +72,10 @@ import { migrateSharkpanAssets } from '../utils/sharkpanAssetMigration';
 import { stripCompanionChatStyleResidue } from '../utils/companionThemeIsolation';
 import { SULLY_DEFAULT_AVATAR_URL, shouldMigrateSullyAvatar } from '../utils/sullyAvatar';
 import { BUILTIN_SULLY_ID, SULLY_PERSONALITY } from '../utils/sullyIdentity';
-import { writeV2Backup, openLegacyBackup, pendingBackupField, readBackupField, loadAllBackupFields, createDamagedPictureGuard, detectBackupFileKind, isMediaOnlyBackup, isZipFile, type BackupManifest, type ZipFileWriter, type ZipFileReader } from '../utils/backupFormat';
+import { writeV2Backup, openLegacyBackup, pendingBackupField, readBackupField, loadAllBackupFields, createDamagedPictureGuard, detectBackupFileKind, isMediaOnlyBackup, isZipFile, readBackupSummary, type BackupManifest, type ZipFileWriter, type ZipFileReader } from '../utils/backupFormat';
 import type { BackupZipReader } from '../utils/backupZipReader';
 import {createImportProgress} from '../utils/backupImportProgress';
-import { externalizeVoiceMessageBlob, restoreVoiceMessageBlobs, mayIncludeVoiceAsset, shouldIncludeVoiceRelatedAssetInBackup } from '../utils/voiceMessageBackup';
+import { externalizeVoiceMessageBlob, checkVoiceMessageBlobs, restoreVoiceMessageBlobs, mayIncludeVoiceAsset, shouldIncludeVoiceRelatedAssetInBackup, voiceRowBytes } from '../utils/voiceMessageBackup';
 import { ensureCompanionVoiceAssetIdsForBackup, isCompanionVoiceAssetId } from '../utils/companionVoiceAssets';
 import { collectCharacterCompanionVoiceAssetIds } from '../utils/companionPresets';
 import { invalidateVectorCompactScan } from '../utils/memoryPalace/db';
@@ -153,9 +162,9 @@ import {
   repairMissingAutoArchiveMemories,
   type MemoryAutoArchiveSyncDetail,
 } from '../utils/memoryPalace/autoArchive';
-import { ActiveMsgClient } from '../utils/activeMsgClient';
+import { ActiveMsgClient, holdCloudWrites } from '../utils/activeMsgClient';
 import { resolveCharTimeZone } from '../utils/timezone';
-import { ActiveMsgStore, backupHasBackendConnection, exportAmsg2GlobalConfig } from '../utils/activeMsgStore';
+import { ActiveMsgStore, backupHasBackendConnection, exportAmsg2GlobalConfig, foreignWorkerAddress, keepsLocalVapid } from '../utils/activeMsgStore';
 import { exportSubtitleSettings } from '../utils/chatTranslationStyle';
 import { charMayHaveCloudState, purgeCharCloudState, purgeCloudCharById } from '../utils/amsg2CharCleanup';
 import { parseCharCredId } from '../utils/amsgLlmCredentials';
@@ -187,12 +196,17 @@ import { exportHome3DLocal } from '../utils/home3DBackup';
 import { exportDesktopSkinLocal } from '../utils/desktopSkinBackup';
 import {
   assertSupportedSullyBackup,
+  BackupImportCancelledError,
+  backupErrorForLog,
+  backupHasLegacyEmotionApi,
   buildBackupChannelMeta,
   createImportProgressMarker,
   enforceCanaryBackupGate,
   IMPORT_IN_PROGRESS_KEY,
   isBackupImportCancelled,
   saveRestoreDamagedAssets,
+  spaceArchiveHasLegacyEmotionApi,
+  type UnmatchedMedia,
 } from '../utils/backupImportPolicy';
 import { createBuiltinSullyLive2DConfig, isBuiltinSullyLive2D, upgradeBuiltinSullyLive2DDefaults } from '../utils/builtinSullyLive2D';
 import { normalizeCharacterRoomAssetsInPlace } from '../utils/roomTemplateAssets';
@@ -402,9 +416,12 @@ export interface ImportSystemOptions {
    * 可信的身份标记，换新设备时用户 id 本来就跟备份里对不上——而那恰恰是最正当的自己人。
    * 能判断的只有拿着文件的人，所以这里只负责把话问出去，不猜。
    */
-  confirmBackendRestore?: (workerUrl: string) => boolean | Promise<boolean>;
+  confirmRestore?: (plan: BackupRestorePlan) => boolean | Promise<boolean>;
+  confirmBackendRestore?: (addresses: string[], replacesWorker: boolean) => boolean | Promise<boolean>;
+  confirmBeautyAuthorRestore?: (conflict: BeautyAuthorConflict) => boolean | Promise<boolean>;
   /** 正式版遇到 canary 导出的备份包时，在写第一行数据库前请求用户二次确认。 */
   confirmCanaryRestore?: () => boolean | Promise<boolean>;
+  confirmLegacyEmotionApi?: () => boolean | Promise<boolean>;
 }
 
 export type ResetSystemResult =
@@ -462,7 +479,7 @@ interface OSContextType {
   // Groups
   groups: GroupProfile[];
   createGroup: (name: string, members: string[], npcs?: GroupProfile['npcs']) => void;
-  updateGroup: (id: string, updates: Partial<GroupProfile>) => Promise<void>;
+  updateGroup: (id: string, updates: Partial<GroupProfile> | ((latest: GroupProfile) => Partial<GroupProfile>)) => Promise<GroupProfile | undefined>;
   deleteGroup: (id: string) => void;
 
   // User Profile
@@ -529,7 +546,7 @@ interface OSContextType {
 
   // 长报错弹窗：toast 一行装不下 / 手机没法开 console 时, 用 showError 弹一个
   // 多行预览框 + 复制按钮, 方便用户把原文反馈过来。
-  showError: (title: string, details: string, endpoint?: {baseUrl:string; model:string}) => void;
+  showError: (title: string, details: string, endpoint?: {baseUrl:string; model:string}, /** 写进「查看报错」的文字，与弹窗不同时才传：里面不能有用户名字 */ logDetails?: string) => void;
   dismissError: () => void;
 
   // Icons
@@ -1140,24 +1157,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           document.head.appendChild(style);
       }
       
-      if (fontData) {
-          style.textContent = `
-              @font-face {
-                  font-family: 'CustomUserFont';
-                  src: url('${fontData}');
-                  font-display: swap;
-              }
-              :root {
-                  --app-font: 'CustomUserFont', 'Quicksand', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
-              }
-          `;
-      } else {
-          style.textContent = `
-              :root {
-                  --app-font: 'Quicksand', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
-              }
-          `;
-      }
+      style.textContent = appearanceFontCss(fontData);
       // 新样式已经指向新地址，旧文件可以放掉了。
       if (previousUrl && previousUrl !== objectUrl) URL.revokeObjectURL(previousUrl);
   };
@@ -1877,14 +1877,24 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
              } catch(e) { console.error('Theme load error', e); }
         }
         
+        // 这两个键坏了就当没有：抛出去会让整个启动装载跳过，角色、主题都读不进来。坏键原样留着不覆盖，下次保存时自然换掉。
         let loadedPresetsForInit: ApiPreset[] = [];
         if (savedPresets) {
-            loadedPresetsForInit = (JSON.parse(savedPresets) as ApiPreset[]).map(normalizeApiPreset);
-            setApiPresets(loadedPresetsForInit);
-            localStorage.setItem('os_api_presets', JSON.stringify(loadedPresetsForInit));
+            try {
+                loadedPresetsForInit = (JSON.parse(savedPresets) as ApiPreset[]).map(normalizeApiPreset);
+                setApiPresets(loadedPresetsForInit);
+                localStorage.setItem('os_api_presets', JSON.stringify(loadedPresetsForInit));
+            } catch (error) {
+                console.error('API 预设读取失败，已按未设置处理', error);
+            }
         }
+        let parsedApi: Partial<APIConfig> | null = null;
         if (savedApi) {
-            let normalizedApi = normalizeApiConfig({ ...defaultApiConfig, ...JSON.parse(savedApi) });
+            try { parsedApi = JSON.parse(savedApi); }
+            catch (error) { console.error('API 设置读取失败，已按未设置处理', error); }
+        }
+        if (parsedApi) {
+            let normalizedApi = normalizeApiConfig({ ...defaultApiConfig, ...parsedApi });
             if (loadedPresetsForInit.length > 0) {
                 const boundMain = autoBindUniquePreset(normalizedApi, loadedPresetsForInit);
                 if (boundMain?.boundPresetId) normalizedApi = normalizeApiConfig(boundMain.slot);
@@ -2300,7 +2310,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         // 旧版默认名和默认简介是英文实际值，会被当成人设发给模型；只改完全等于旧默认值的，用户写过的不动
         const loadedUser = dbUser ? upgradeLegacyDefaultUser(dbUser) : null;
         userProfileReadFailedRef.current = userProfileReadFailed;
-        if (userProfileReadFailed) addToast('用户资料读取失败，重新打开应用后再修改', 'error');
+        if (userProfileReadFailed) addToast('用户资料读取失败，请重新打开应用后再修改', 'error');
         if (loadedUser) {
             if (loadedUser !== dbUser) void DB.saveUserProfile(loadedUser);
             setUserProfile(loadedUser);
@@ -3426,6 +3436,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
   const cloudRestoreFromWebDAV = (file: CloudBackupFile, importOptions?: ImportSystemOptions) => withScreenAwake(async () => {
       const { downloadBackup } = await loadBackupProvider();
+      let importing = false;
       try {
           setSysOperation({ status: 'processing', message: '正在从云端下载...', progress: 0 });
           const backup = await downloadBackup(cloudBackupConfig, file, (pct) => {
@@ -3440,6 +3451,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               const zipFile = backup.blob instanceof File
                   ? backup.blob
                   : new File([backup.blob], file.name, { type: 'application/zip' });
+              importing = true;
               await importSystem(zipFile, importOptions);
           } finally {
               await backup.dispose();
@@ -3450,7 +3462,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               throw e;
           }
           const errMsg = e == null ? 'IndexedDB transaction aborted' : formatUnknownError(e, '未知错误');
-          console.error('[CloudBackup] 云端恢复失败:', e ?? errMsg);
+          if (!importing) console.error('[CloudBackup] 云端恢复失败:', e ?? errMsg); // 导入阶段的原因已由 importSystem 记下
           setSysOperation({ status: 'idle', message: '', progress: 0 });
           addToast(`云端恢复失败: ${errMsg}`, 'error');
           throw e ?? new Error(errMsg);
@@ -3792,6 +3804,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     VRScheduler.stop?.(id);
     setCharacters(prev => { const remaining = prev.filter(c => c.id !== id); if (remaining.length > 0 && activeCharacterId === id) { setActiveCharacterId(remaining[0].id); } return remaining; });
     await DB.deleteCharacter(id);
+    // 没配主动消息 2.0 时上面不会清理，而本机生成、还没看的梦也存在那里。没有在飞的代跑就不发请求；上面清过的再调一次是空跑。
+    void import('../utils/cloudGen/registry').then(m => m.purgeCloudGenJobsForChar(id))
+        .catch(err => console.warn('[deleteCharacter] 还没看的生成结果清理失败（不影响角色删除）', err));
+    clearUnread(id);
     // 表情分类不随角色级联删除会留下「幽灵专属包」：单聊面板被可见性过滤掉（删不掉），
     // 群聊面板/提示词却还能看到。删完角色顺手按剩余角色清一次残留（详见 DB.cleanupEmojiResidue）。
     try {
@@ -3876,22 +3892,18 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       markGroupMembersDirty(newGroup.members, [...groups, newGroup]);
   };
 
-  const updateGroup = async (id: string, updates: Partial<GroupProfile>) => {
-      // 先更新内存中的 groups（列表渲染、再次进群都读这里），再持久化到 DB。
-      // 不更新 context 会导致改了群头像/群名退出后又读回旧值（恢复默认）。
-      setGroups(prev => prev.map(g => g.id === id ? { ...g, ...updates } : g));
-      // 持久化对象基于当前已提交的 groups 合成，不在 setGroups 的 updater 里捕获——
-      // React 不保证 updater 同步执行（eager 求值只是优化），旧写法会时而拿到旧值、
-      // 时而整个跳过 saveGroup，表现为"内存已更新、退出重进设置丢失"。
-      const base = groups.find(g => g.id === id);
-      if (!base) return;
-      const nextGroup = { ...base, ...updates };
-      await DB.saveGroup(nextGroup);
+  const updateGroup: OSContextType['updateGroup'] = async (id, updates) => {
+      const before = groupsRef.current.find(g => g.id === id);
+      // 底稿取库里最新那份：调用方可能等过一次模型请求，期间群改了名、换了成员或已经解散。
+      const updated = await DB.updateGroup(id, updates);
+      if (!updated) return undefined;
+      setGroups(prev => prev.map(g => g.id === id ? updated : g));
       // 老成员也要打脏：被移出群的角色，他那份快照里的群名单同样得把这个群去掉。
       markGroupMembersDirty(
-          [...base.members, ...nextGroup.members],
-          groups.map(g => g.id === id ? nextGroup : g),
+          [...(before?.members ?? []), ...updated.members],
+          groupsRef.current.map(g => g.id === id ? updated : g),
       );
+      return updated;
   };
 
   const deleteGroup = async (id: string) => {
@@ -3935,20 +3947,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       await DB.saveSong(song);
   };
 
-  const updateSong = async (id: string, updates: Partial<SongSheet> | ((song: SongSheet) => Partial<SongSheet>), audioBlob?: Blob) => {
-      let saved: SongSheet | undefined;
-      setSongs(prev => prev.map(s => {
-          if (s.id !== id) return s;
-          const patch = typeof updates === 'function' ? updates(s) : updates;
-          saved = { ...s, ...patch, lastActiveAt: Date.now() };
-          return saved;
-      }));
-      if (!saved) return;
-      if (audioBlob && saved.audio?.assetKey) {
-          const now = Date.now();
-          await DB.saveAssetRaw(saved.audio.assetKey, { blob: audioBlob, mimeType: saved.audio.mimeType, createdAt: now, lastUsedAt: now });
-      }
-      await DB.saveSong(saved);
+  const updateSong: OSContextType['updateSong'] = async (id, updates, recording) => {
+      const updated = typeof updates !== 'function' && (updates.aceStepCustomTags !== undefined || recording)
+          ? await DB.commitSongRecording(id, updates, recording)
+          : await DB.updateSong(id, updates);
+      if (updated) setSongs(prev => prev.map(s => s.id === id ? updated : s));
   };
 
   const deleteSong = async (id: string) => {
@@ -3959,7 +3962,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const updateUserProfile = (updates: Partial<UserProfile> | ((prev: UserProfile) => Partial<UserProfile>)): Promise<void> => {
        // 启动时没读到库里的资料，内存里是默认资料；这时合并写回会整份盖掉人设和专属头像，只能拒绝。
        if (userProfileReadFailedRef.current) {
-           return reportSaveFailure(Promise.reject(new Error('用户资料未读取成功，暂不能保存')), '用户资料读取失败，重新打开应用后再修改');
+           return reportSaveFailure(Promise.reject(new Error('用户资料未读取成功，暂不能保存')), '用户资料读取失败，请重新打开应用后再修改');
        }
        const saved = deferred<void>();
        setUserProfile(prev => {
@@ -4092,7 +4095,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           addToast('已从拾光移除，可撤销', 'info', { label: '撤销', onClick: undo });
       }
   };
-  const showError = useCallback((title: string, details: string, endpoint?: {baseUrl:string; model:string}) => {
+  const showError = useCallback((title: string, details: string, endpoint?: {baseUrl:string; model:string}, logDetails = details) => {
       const explicitStatus = Number(details.match(/(?:API Error|HTTP)\s+(\d{3})/i)?.[1]);
       const inferredStatus = explicitStatus
           || (/^API Error\b/i.test(details)
@@ -4108,10 +4111,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
       // 弹窗关闭后用户在顶部「报错自检」和设置底部仍可回看与一键复制（例如 HTTP 200 返回 HTML/无效 JSON 等未走网络报错的故障）
       const ambient = getApiCallAmbientContext();
-      const firstLine = redactRelayTokensInText(String(details || '').split(/\r?\n/)[0]?.trim() || title);
+      const firstLine = redactRelayTokensInText(String(logDetails || '').split(/\r?\n/)[0]?.trim() || title);
       const dialogLog = buildConsoleErrorSystemLog({
           message: `[${title}] ${firstLine}`,
-          stacks: details.includes('\n') ? details : undefined,
+          stacks: logDetails.includes('\n') ? logDetails : undefined,
           ambientMeta: ambient,
           advice: resolvedAdvice,
           silent: true,
@@ -4516,7 +4519,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       let totalAssetFiles = 0;
       let lastProgress = 0;
       let lastCurrent = '解析备份文件';
-      let lastLogCurrent: string | undefined;
+      /** 写进「导入中」标记和日志的那一份，用户写编号不写名字 */
+      let lastLogCurrent = lastCurrent;
       let lastCurrentFile: string | undefined;
       let lastCurrentFileSize: number | undefined;
       const importMarker = createImportProgressMarker(sourceName);
@@ -4584,13 +4588,26 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       // 包里个别图片坏了（CRC 不符、解压失败）按缺图跳过，恢复照常完成。清单在刷新前存到本机，重启后弹一次提示：
       // 不能停在这里等用户点确认，页面还带着恢复前的内存状态，后台写入会把旧状态写进刚恢复的库。
       const damagedAssets: BackupMissingAsset[] = [];
-      const noteDamagedAsset = (id: string) => {
-          if (!damagedAssets.some(item => item.id === id)) damagedAssets.push({ id, locations: [], reason: 'damaged' });
+      const noteDamagedAsset = (id: string, detail?: DamagedAssetDetail) => {
+          if (!damagedAssets.some(item => item.id === id)) damagedAssets.push({ id, locations: [], reason: 'damaged', ...detail });
       };
+      const damagedAssetRows = new Set<string>();
+      const outdatedApps: string[] = [];
+      const onOutdatedCustomApps = (names: string[]) => { outdatedApps.push(...names.filter(name => !outdatedApps.includes(name))); };
+      const unmatchedMedia: UnmatchedMedia = { characters: 0, users: 0 };
+      const onUnmatchedMedia = ({ characters, users }: UnmatchedMedia) => {
+          unmatchedMedia.characters += characters;
+          unmatchedMedia.users += users;
+      };
+      const unfilledSecrets: string[] = [];
+      const onUnfilledSecrets = (labels: string[]) => { unfilledSecrets.push(...labels); };
       const reportDamagedAssets = () => {
-          if (!damagedAssets.length) return;
-          console.warn('[backup] 备份包里已损坏、恢复时跳过的素材:', damagedAssets.map(item => item.id));
-          saveRestoreDamagedAssets(damagedAssets);
+          if (unmatchedMedia.characters || unmatchedMedia.users) {
+              console.warn(`[backup] 媒体备份与本机对不上：characters 表 ${unmatchedMedia.characters} 条、用户 ${unmatchedMedia.users} 个，相关图片未恢复`);
+          }
+          if (damagedAssets.length) console.warn('[backup] 备份包里已损坏、恢复时跳过的素材:', damagedAssets.map(item => item.id));
+          // 整套不带自定义 App 的构建更新后也用不了，不提示；App 的数据恢复与否都有日志
+          saveRestoreDamagedAssets(damagedAssets, localStorage, packageHas('customApps') ? outdatedApps : [], unmatchedMedia, unfilledSecrets);
       };
 
       // 两条用户空间路径共用：写库前一刻才记标记；迁入为新用户失败时新空间已删干净，本机数据原样，标记随之清掉。
@@ -4601,8 +4618,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               invalidateVectorCompactScan();
               showImportProgress('database', '正在写入用户空间...', lastProgress, { current: '写入用户空间' });
           },
-          onRolledBack: () => importMarker.clear(),
-          onDamagedAsset: (id: string) => noteDamagedAsset(id),
+          onRolledBack: () => { void importMarker.clear(); },
+          onDamagedAsset: noteDamagedAsset,
+          onOutdatedCustomApps,
+          onUnmatchedMedia,
+          onUnfilledSecrets,
           // 检查阶段也会回调；importMarker.update 在 beginWrite 之前什么都不写，所以不会提前留下「导入中」标记。
           onProgress: (p: import('../utils/userSpaceBackup').UserSpaceRestoreProgress) => {
               showImportProgress('database', `${p.stage}...`, spaceStart + p.ratio * (98 - spaceStart), {
@@ -4611,18 +4631,43 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           },
       };
 
+      const ask = {
+          confirmCanaryRestore: importOptions.confirmCanaryRestore && (() => importProgress.waitFor(importOptions.confirmCanaryRestore!())),
+          confirmLegacyEmotionApi: importOptions.confirmLegacyEmotionApi && (() => importProgress.waitFor(importOptions.confirmLegacyEmotionApi!())),
+      };
+      const askBackends = async (amsg: ActiveMsg2GlobalConfig | undefined, others: string[]): Promise<boolean> => {
+          const worker = await foreignWorkerAddress(amsg), addresses = [...new Set([...(worker ? [worker] : []), ...others])];
+          const current = (await ActiveMsgStore.getGlobalConfig()).workerUrl?.trim();
+          const replacesWorker = !!worker && !!current && !sameAddress(worker, current);
+          return addresses.length > 0 && !!importOptions.confirmBackendRestore && importProgress.waitFor(importOptions.confirmBackendRestore(addresses, replacesWorker));
+      };
+      const askBeautyAuthor = async (conflict: BeautyAuthorConflict | null): Promise<boolean> =>
+          !!conflict && !!importOptions.confirmBeautyAuthorRestore && importProgress.waitFor(importOptions.confirmBeautyAuthorRestore(conflict));
+      const confirmRestore = async (plan: BackupRestorePlan) => {
+          if (importOptions.asNewUsers || !importOptions.confirmRestore) return;
+          if (!await importProgress.waitFor(importOptions.confirmRestore(plan))) throw new BackupImportCancelledError();
+      };
+
+      const confirmSingle = async (summary: Parameters<typeof planSingleRestore>[0], readText: Parameters<typeof planSingleRestore>[1]) => {
+          if (!importOptions.asNewUsers) await confirmRestore(await planSingleRestore(summary, readText));
+      };
+      // 救援文件一律迁入为新用户，不核对归属，也不影响云端
+      const confirmJson = (json: any) => isAmsgRescueExport(json) ? confirmRestore({ kind: 'current' }) : confirmSingle({ characters: json?.characters }, async () => null);
+
       const countZipAssetFiles = (zip: BackupZipReader) => (
           Object.values(zip.files).filter(file => !file.dir && file.name.startsWith('assets/')).length
       );
 
       showImportProgress('parsing', '正在解析备份文件...', 1, { current: '解析备份文件', sourceSize });
       let zip: BackupZipReader | null = null;
+      let skipDamagedAsset: ReturnType<typeof createDamagedPictureGuard> | null = null;
       try {
           await localDocuments.flushLocalDocuments();
           let data: FullBackupData;
 
           if (typeof fileOrJson === 'string') {
               data = JSON.parse(fileOrJson);
+              await confirmJson(data);
           } else {
               // 按文件头判断格式，不看文件名：云端下载落盘的临时文件名不带 .zip。
               if (await detectBackupFileKind(fileOrJson) === 'json') {
@@ -4632,25 +4677,40 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   } catch (e) {
                       throw new Error("无效的文件格式，请上传 .zip 或 .json");
                   }
+                  await confirmJson(data);
               } else {
                   // 只读包尾的目录，条目用到才按字节范围读；动态加载，zip.js 不进主包。
                   const { openBackupZip } = await import('../utils/backupZipReader');
                   const loadedZip = zip = await openBackupZip(fileOrJson);
+                  const readText = (path: string) => loadedZip.file(path)?.async('string') ?? Promise.resolve(null);
+                  skipDamagedAsset = createDamagedPictureGuard(loadedZip);
                   if (loadedZip.file('user-spaces.json')) {
                       const { importUserSpaces } = await import('../utils/userSpaceBackup');
                       const spaceManifest = JSON.parse(await loadedZip.file('user-spaces.json')!.async('string'));
-                      await enforceCanaryBackupGate(spaceManifest, { confirmCanaryRestore: importOptions.confirmCanaryRestore });
-                      const allowBackend = !importOptions.asNewUsers && backupHasBackendConnection(spaceManifest.backend) && importOptions.confirmBackendRestore
-                          ? await importOptions.confirmBackendRestore(String(spaceManifest.backend.workerUrl).trim()) : false;
-                      const imported = await importUserSpaces(loadedZip, allowBackend, { ...userSpaceWriteHooks, asNewUsers: importOptions.asNewUsers });
+                      if (!importOptions.asNewUsers) {
+                          const plan = await planSpaceRestore(spaceManifest, userProfile.name, readText);
+                          // 媒体包里的用户都不在本机时没有可确认的内容，由 importUserSpaces 说明原因。
+                          if (plan.kind !== 'media' || plan.fill.length) await confirmRestore(plan);
+                      }
+                      await enforceCanaryBackupGate(spaceManifest, { confirmCanaryRestore: ask.confirmCanaryRestore });
+                      if (ask.confirmLegacyEmotionApi
+                          && await spaceArchiveHasLegacyEmotionApi(spaceManifest, readText)
+                          && !await ask.confirmLegacyEmotionApi()) throw new BackupImportCancelledError();
+                      const allowBackend = !importOptions.asNewUsers && await askBackends(spaceManifest.backend, spaceBackendAddresses(spaceManifest));
+                      const replaceBeautyAuthor = !importOptions.asNewUsers && await askBeautyAuthor(spaceAuthorConflict(spaceManifest));
+                      const imported = await importUserSpaces(loadedZip, allowBackend, { ...userSpaceWriteHooks, asNewUsers: importOptions.asNewUsers, replaceBeautyAuthor });
                       await localDocuments.flushLocalDocuments();
-                      if (importOptions.asNewUsers) selectUserSpace(imported[0].id);
-                      importMarker.clear();
+                      // 本页的数据库和本地设置绑定在打开时的用户上，切换只影响刷新后打开谁，下面的收尾仍写在原来的用户里。
+                      const next = importOptions.asNewUsers ? imported[0].id
+                          : spaceManifest.mode === 'media_only' ? SESSION_SPACE_ID : spaceAfterRestore(imported);
+                      selectUserSpace(next); // 留在当前用户也写一次：另一个标签页可能切换过
+                      await importMarker.clear(); // 等提交再刷新，否则重启后还会提示导入中断
                       setSysOperation({ status: 'idle', message: '', progress: 0 });
                       reportDamagedAssets();
                       window.location.reload();
                       return;
                   }
+                  await confirmSingle(await readBackupSummary(loadedZip), readText);
                   totalAssetFiles = countZipAssetFiles(loadedZip);
                   // 旧格式三代都从这里进：v2/v3 的分片字段先是占位、写库用到时才读，v1 的 data.json 整个读入。
                   // 校验不过直接抛错——此时 importFullData 还没调，DB 一字未动。
@@ -4672,12 +4732,20 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                               5 + 23 * (fraction ?? idx / Math.max(1, total)),
                               { current: `分片 ${field}` });
                       },
-                      // 收藏语音的字节在 JSON 之外：assets 每次读出都把标记换回 Blob。
-                      // 校验阶段就会读一遍，缺文件或被截断在写库前中止。
+                      // 收藏语音和歌曲的字节在 JSON 之外。校验阶段逐份核对后丢掉，缺文件时在写库前中止，内容损坏的只跳过那一份；
+                      // 写库时按批把标记换回 Blob，内存里只有一批。
+                      rowBytes: voiceRowBytes,
                       onFieldReadFor: 'assets',
-                      onFieldRead: async (field, rows) => {
+                      onFieldRead: async (field, rows, checking) => {
                           if (field === 'assets') {
-                              await restoreVoiceMessageBlobs(rows, async path => loadedZip.file(path)?.async('uint8array') ?? null);
+                              await (checking ? checkVoiceMessageBlobs : restoreVoiceMessageBlobs)(rows, async path => loadedZip.file(path)?.async('uint8array') ?? null, {
+                                  skip: skipDamagedAsset!,
+                                  onDamaged: async id => {
+                                      if (damagedAssetRows.has(id)) return; // 写库时会再读一遍，以第一次的结果为准
+                                      damagedAssetRows.add(id);
+                                      noteDamagedAsset(id, { kind: 'audio', kept: !importOptions.asNewUsers && await DB.getAssetRaw(id) !== null });
+                                  },
+                              });
                           }
                       },
                   }) as FullBackupData;
@@ -4696,7 +4764,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           // 必须发生在 restoreAssetsInPlace / DB.importFullData 之前：不受支持的第三方
           // 备份一旦命中特征就整包拒绝，不能出现“导入了一半才报错”的状态。
           assertSupportedSullyBackup(data);
-          await enforceCanaryBackupGate(data as any, { confirmCanaryRestore: importOptions.confirmCanaryRestore });
+          await enforceCanaryBackupGate(data as any, { confirmCanaryRestore: ask.confirmCanaryRestore });
+          if (ask.confirmLegacyEmotionApi && await backupHasLegacyEmotionApi(data)
+              && !await ask.confirmLegacyEmotionApi()) throw new BackupImportCancelledError();
           if (importOptions.asNewUsers) {
               spaceStart = Math.max(2, lastProgress);
               showImportProgress('database', '正在迁入独立用户...', spaceStart, { current: '整理聊天、记忆与素材关联' });
@@ -4704,7 +4774,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               const imported = await importLegacyAsIndependentUser(data, zip, userSpaceWriteHooks);
               await localDocuments.flushLocalDocuments();
               selectUserSpace(imported[0].id);
-              importMarker.clear();
+              await importMarker.clear();
               setSysOperation({ status: 'idle', message: '', progress: 0 });
               reportDamagedAssets();
               window.location.reload();
@@ -4713,13 +4783,24 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
           // importFullData 会逐项释放字段，在写库前识别旧补图包，供恢复收尾使用。
           const mediaOnly = isMediaOnlyBackup(data);
+          /** 文字包不动本机现有的图（utils/backupTextRestore.ts）。 */
+          const textOnly = data.collaborationBackupMode === 'text_only';
+          // 带补丁的媒体包：下面这些字段留给旧版本应用读，图片已在补丁里，设置不跟着回滚（docs/backup-pipeline.md「媒体包按值带图」）。
+          const patchReport = mediaOnly && data.imagePatches !== undefined ? createPatchReport() : undefined;
+          if (patchReport) for (const field of ['theme', 'customIcons', 'appearancePresets', 'socialAppData', 'roomCustomAssets', 'desktopSkinLocal'] as const) delete data[field];
           const replacesPrimaryHistory = !mediaOnly
               && (Object.prototype.hasOwnProperty.call(data, 'characters')
                   || Object.prototype.hasOwnProperty.call(data, 'messages'));
 
-          // 协同文件先完整读出并校验，再开始写任何主数据库。这样文件索引损坏或 ZIP
-          // 缺项时会整包中止，不会出现主数据已恢复、协同文件只回来一半的状态。
+          // 协同文件先完整读出并校验，再开始写任何主数据库。索引损坏或 ZIP 缺项时整包中止；
+          // 单个附件内容损坏或大小不符只跳过这一份，恢复后提示。
           let collaborationAssetRecords: Array<{ id: string; blob: Blob; createdAt: number }> | undefined;
+          const damagedAttachments: string[] = [];
+          const noteDamagedAttachment = async (id: string) => {
+              const { CollaborationStore } = await import('../features/collaboration/store');
+              damagedAttachments.push(id);
+              noteDamagedAsset(`collaboration:${id}`, { kind: 'attachment', kept: await CollaborationStore.getAsset(id) !== null });
+          };
           if (data.collaborationAssetIndex !== undefined) {
               const collaborationAssetIndex = await readBackupField(data.collaborationAssetIndex);
               collaborationAssetRecords = [];
@@ -4733,9 +4814,12 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   }
                   const entry = zip?.file(item.path);
                   if (!entry) throw new Error(`损坏的备份包：缺少协同文件 ${item.path}`);
-                  const bytes = await entry.async('uint8array');
-                  if (typeof item.size === 'number' && item.size >= 0 && bytes.byteLength !== item.size) {
-                      throw new Error(`损坏的备份包：协同文件大小不符 ${item.path}`);
+                  const bytes = await skipDamagedAsset!(() => entry.async('uint8array'));
+                  if (!bytes) { await noteDamagedAttachment(item.id); continue; }
+                  if (typeof item.size === 'number' && item.size >= 0 && !indexSizeMatches(item.size, bytes.byteLength)) {
+                      console.warn(`[backup] 协同文件大小与索引不符，已跳过：${item.path}（索引 ${item.size}，实际 ${bytes.byteLength}）`);
+                      await noteDamagedAttachment(item.id);
+                      continue;
                   }
                   const fileBytes = new Uint8Array(bytes.byteLength);
                   fileBytes.set(bytes);
@@ -4754,30 +4838,48 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           // 已写回的部分只是孤儿 blob，由手动 GC 收口。v2 老包没有索引文件，这里是 no-op。
           const blobEntries = zip ? await readBlobsIndex(zip as unknown as ZipFileReader) : [];
 
-          // 备份里带着 Worker 后端连接时先问一句。谁拿到这个文件都能连上那台 Worker：
+          // 备份里带着 Worker 后端连接或别处的后端地址时先问一句。谁拿到这个文件都能连上那台 Worker：
           // 不问就连的话，导入者的 API 凭据和聊天上下文会写进别人那台 D1，而 ta 自己
           // 毫不知情；分享备份的那位也没同意把后端借出去。不点头就只还原几个开关。
-          let allowBackendConnection = false;
-          const backupBackendConfig = (data as any)?.amsg2GlobalConfig;
-          if (backupHasBackendConnection(backupBackendConfig) && importOptions.confirmBackendRestore) {
-              allowBackendConnection = await importOptions.confirmBackendRestore(
-                  String(backupBackendConfig.workerUrl).trim(),
-              );
-          }
+          const settingBackends: string[] = [];
+          mapSingleSettings(data, entries => { settingBackends.push(...foreignBackendAddresses(entries, localStorage)); return entries; });
+          const allowBackendConnection = await askBackends(data.amsg2GlobalConfig, settingBackends);
+          if (!allowBackendConnection) mapSingleSettings(data, entries => keepLocalBackends(entries, localStorage));
+          if (await keepsLocalVapid(data.amsg2GlobalConfig, allowBackendConnection)) delete data.pushVapid;
+          const localAuthor = localStorage.getItem(BEAUTY_AUTHOR_KEY);
+          const replaceAuthor = await askBeautyAuthor(beautyAuthorConflict(data.beautyAuthorLocal, localAuthor));
+          if (keepsLocalBeautyAuthor(data.beautyAuthorLocal, localAuthor, replaceAuthor)) dropBeautyAuthorBackup(data);
 
           if (data.characters && listUserSpaces().length > 1) {
               await (await import('../utils/userSpaceData')).assertUniqueSpaceCharacters(new Map([[SESSION_SPACE_ID, await readBackupField(data.characters)]]));
           }
-          // 不含 API 密钥的备份：写库前把本机现有的密钥抄一份，恢复完填回仍为空的位置（utils/backupSecrets.ts）。
+          // 不含 API 密钥的备份：写库前把本机现有的密钥抄一份，写表和设置之前填进仍为空的位置（utils/backupSecrets.ts）。
           let secretTarget: SecretTarget | undefined;
           let keptSecrets: SecretSnapshot | undefined;
           if (data.apiKeysStripped === true) {
               const { openCollaborationSpace } = await import('../features/collaboration/store');
               secretTarget = { storage: localStorage, db: await openDB(), collab: await openCollaborationSpace(SESSION_SPACE_ID) };
               keptSecrets = await captureLocalSecrets(secretTarget);
+              // 设置在写入前就填好本机的密钥，中途写不下也不会留下密钥已空的设置
+              await fillSingleBackupSettings(data, keptSecrets);
+          }
+          if (textOnly) {
+              const [{ fillSingleBackupMedia }, { readMarketForBackup }] = await Promise.all([import('../utils/backupTextRestore'), import('../utils/vrWorld/marketStore')]);
+              const market = await readMarketForBackup(), wallpapers = { wallpaper: await DB.getAsset('wallpaper'), lockWallpaper: await DB.getAsset('lock_wallpaper') };
+              await fillSingleBackupMedia(data, {
+                  theme: { ...theme, ...wallpapers }, customIcons, appearancePresets, roomCustomAssets: await DB.getAsset('room_custom_assets_list'),
+                  socialAppData: { userProfile: await DB.getAsset('spark_social_profile'), userBg: await DB.getAsset('spark_user_bg') },
+                  desktopSkinLocal: { tama_board_img: localStorage.getItem('tama_board_img') },
+                  eventNotifFlags: Object.fromEntries(Object.keys(data.eventNotifFlags ?? {}).map(key => [key, localStorage.getItem(key)])),
+                  sarLocalState: { club: localStorage.getItem('vr_sar_club_state_v1'), gacha: localStorage.getItem('vr_sar_gacha_state_v1'), simulations: localStorage.getItem('vr_sar_simulations_v1'),
+                      moduleShop: localStorage.getItem('vr_sar_module_shop_v1'), fishingMarket: market, fishingMarketRaw: market },
+              });
+              // 备份里用着渐变或网址壁纸的，也不删本机的壁纸图
+              for (const [field, value] of Object.entries(wallpapers)) if (data.theme && isBackupMedia(value)) data.theme = { ...data.theme, [field]: value };
           }
           // 只读校验到此全部通过，下面第一次写库（先图片库、后各表），从这里起中断才需要提示重新导入。
-          importMarker.beginWrite();
+          if (replacesPrimaryHistory) discardCloudCheck(); // 角色名单从这里开始不完整，写完再重新登记
+          await importMarker.beginWrite();
           // Validated binary pages restore compact Uint8Arrays. An existing
           // migration receipt stays valid; legacy arrays still invalidate it.
           if (data.memoryVectors && !pendingBackupField(data.memoryVectors)?.pages) invalidateVectorCompactScan();
@@ -4803,7 +4905,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           const hadCustomIconsBackup = data.customIcons !== undefined;
           const hadAppearancePresetsBackup = data.appearancePresets !== undefined;
 
-          const skipDamagedAsset = zip ? createDamagedPictureGuard(zip) : null;
           const restoreImageCache = createRestoreImageCache();
           let importedMarket = false;
           let legacyMarketMirror: string | undefined;
@@ -4854,8 +4955,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           showImportProgress('database', '正在写入数据库...', dbStart, { current: '准备写入数据库', currentFile: '' });
           suppressFeedbackInvitation();
           await DB.importFullData(data, {
+              damagedAssets: damagedAssetRows,
               allowBackendConnection,
+              keptSecrets,
               onMarketRestored: () => { importedMarket = true; },
+              onOutdatedCustomApps,
+              onUnmatchedMedia,
+              patchReport,
               beforeWrite: restoreAssetsInPlace,
               backupAssetSize: path => zip?.file(path)?.uncompressedSize,
               beforeWriteOnlyForLegacyPictures: true,
@@ -4896,10 +5002,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   sessions: data.collaborationSessions,
                   messages: data.collaborationMessages,
                   categories: data.collaborationCategories,
-                  settings: data.collaborationSettings,
+                  settings: data.collaborationSettings && fillStoreRows('collab_settings', [data.collaborationSettings], keptSecrets)[0],
                   assets: collaborationAssetRecords,
               }, {
                   replaceAssets: data.collaborationBackupMode === 'full',
+                  keepExistingAssets: !!patchReport,
+                  keepLocalMedia: textOnly,
+                  keepAssetIds: damagedAttachments,
               });
           }
           
@@ -4911,18 +5020,26 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               await restoreSARBackup(sar, { replaceMissing: replacesPrimaryHistory, keepImportedMarket: importedMarket });
           }
           for (const key of MUSIC_DOCUMENT_KEYS) if (data.localDocuments?.[key]) await restoreAssetsInPlace(data.localDocuments[key], '音乐封面');
-          restoreLocalDocuments(data.localDocuments, legacyDocuments, mediaOnly);
+          restoreLocalDocuments(data.localDocuments, legacyDocuments, mediaOnly, textOnly);
           if (data.chatInputPreferences !== undefined) saveChatInputPreferences(data.chatInputPreferences);
           if (typeof data.usageReminderEnabled === 'boolean') setUsageReminderEnabled(data.usageReminderEnabled);
           if (data.appLockSettings && typeof data.appLockSettings === 'object') writeAppLockSettings(data.appLockSettings);
-          const installedRows = await DB.getCustomApps();
-          let restoredTheme = data.theme;
-          if (restoredTheme) {
-              restoredTheme = withoutCustomAppWidgets(restoredTheme, customAppWidgetKeeper(
-                  installedRows,
-              ));
-              await restoreAssetsInPlace(restoredTheme, '系统主题');
-              await updateTheme(restoredTheme);
+          if (data.theme) {
+              await restoreAssetsInPlace(data.theme, '系统主题');
+              const restoredTheme = mediaOnly ? mergeHomeWidgetMedia(data.theme, theme) : data.theme;
+              // 上面 importFullData 已经把自定义 App 写完（或没动本机的），库里这一份就是恢复后装着的 App。
+              // 桌面上指向本机没装的 App、或那个 App 已不再登记的组件清掉（比如只恢复了媒体，App 没跟着回来）。
+              // 只在这里按库里读出来的列表清，不在桌面渲染时按内存里的已装列表清：那份是异步读的，刚启动时还是空的
+              const installedRows = await DB.getCustomApps().catch(() => null);
+              await updateTheme(installedRows
+                  ? withoutCustomAppWidgets(restoredTheme, customAppWidgetKeeper(installedRows.map(row => ({ id: row.id, widgets: row.manifest?.widgets }))))
+                  : restoredTheme);
+          }
+          if (patchReport) {
+              await restoreAssetsInPlace(data.localImagePatches, '本地设置');
+              const { privateLocalExcluded } = await import('../utils/userSpaceBackup');
+              applyLocalImagePatches(localStorage, data.localImagePatches, key => !privateLocalExcluded(key), patchReport);
+              logPatchReport(patchReport);
           }
           if (data.apiConfig) updateApiConfig(data.apiConfig);
           if (data.apiPresets) savePresets(data.apiPresets);
@@ -5051,7 +5168,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               
               // Restore heavy assets to DB
               if (data.socialAppData.userProfile) await DB.saveAsset('spark_social_profile', JSON.stringify(data.socialAppData.userProfile));
-              if (data.socialAppData.userBg) await DB.saveAsset('spark_user_bg', data.socialAppData.userBg);
+              if (data.socialAppData.userBg !== undefined) await DB.saveAsset('spark_user_bg', data.socialAppData.userBg);
           }
           
           // Restore Room Custom Assets to DB (migrate old format on import)
@@ -5065,11 +5182,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               await DB.saveAsset('room_custom_assets_list', JSON.stringify(migratedAssets));
           }
 
-          // 设置和表都写完了，在读回角色、跟云端对账之前把本机的密钥填回去，上传的凭据才是完整的。
+          // 表和大部分设置写入时已经填好，这里补各模块自己写入的设置。重启后补传给主动消息的凭据读的是本机设置，到时已是完整的。
           if (secretTarget && keptSecrets) {
-              await restoreLocalSecrets(secretTarget, keptSecrets);
-              // 主 API 的凭据同步到点时读的是本地设置，已经填回；实时感知的凭据下面直接拿 data 上传，换成填回后的。
-              if (data.realtimeConfig) data.realtimeConfig = JSON.parse(localStorage.getItem('os_realtime_config') || 'null') ?? data.realtimeConfig;
+              restoreLocalSecrets(secretTarget.storage, keptSecrets);
+              onUnfilledSecrets([...keptSecrets.unfilled]);
           }
 
           const restoredChars = await DB.getAllCharacters();
@@ -5105,8 +5221,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               setAppearancePresets(loadedPresets);
           }
 
-          // 导入后的角色清单（下面主动消息 2.0 对账要用规范化之后的那份）
-          let importedChars = chars;
           if (chars.length > 0) {
               let importedAutoContextCount = 0;
               let importedContextMigrated = false;
@@ -5121,7 +5235,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   await Promise.all(normalizedChars.map(c => DB.saveCharacter(c)));
               }
               setCharacters(normalizedChars);
-              importedChars = normalizedChars;
               if (importedAutoContextCount > 0) {
                   setTimeout(() => addToast(
                       `导入的旧设置已升级：${importedAutoContextCount} 个全自动记忆角色已使用自适应上下文。`,
@@ -5131,68 +5244,17 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           }
           if (groupsList.length > 0) setGroups(groupsList);
           if (themes.length > 0) setCustomThemes(themes);
-          if (user) setUserProfile(user);
+          if (user) { setUserProfile(user); userProfileReadFailedRef.current = false; }
           if (books.length > 0) setWorldbooks(books);
           if (songList.length > 0) setSongs(songList);
 
-          // ─── 主动消息 2.0：导入后跟云端对一次账 ───
-          // 导入换掉了整套角色，worker 那边却还停在导入前：旧档角色的远端任务变成无主任务
-          // 到点照样推送，新档角色的 fire_pack 和工具凭据则停格在导入前那一刻。
-          // 整段 best-effort：这是恢复流程的收尾，云端够不着不该让已经写好的本地数据回滚。
-          try {
-              const amsgGlobal = await ActiveMsgStore.getGlobalConfig();
-              const amsgWorkerUrl = amsgGlobal.workerUrl?.trim();
-              if (amsgWorkerUrl) {
-                  if (isAmsg2GloballyEnabled(amsgGlobal)) {
-                      const knownCharIds = new Set(importedChars.map(c => c.id));
-                      const orphanCharIds = new Set<string>();
-                      const remoteTasks = await ActiveMsgClient.listAllTasks();
-                      for (const task of remoteTasks) {
-                          if (typeof task?.uuid !== 'string') continue;
-                          const owner = typeof task?.charId === 'string' ? task.charId : '';
-                          if (owner && knownCharIds.has(owner)) continue;
-                          if (owner) orphanCharIds.add(owner);
-                          // 「导入即放弃旧数据」：这条任务的主人在新档里已经不存在了（连主人是谁
-                          // 都没投影出来的同理），它正属于该一起放弃的部分，取消就是对的。
-                          await ActiveMsgClient.cancelTask(task.uuid).catch(() => {});
-                      }
-                      // 凭据清单是另一条线索：只配过 API、没排过任务的角色在任务表里根本不露面，
-                      // 但 credId 的形状是 `char:<charId>/<用途>`，角色身份就编在那个字符串里。
-                      try {
-                          for (const { credId } of await ActiveMsgClient.listLlmCredentials()) {
-                              const parsed = parseCharCredId(credId);
-                              if (parsed && !knownCharIds.has(parsed.charId)) orphanCharIds.add(parsed.charId);
-                          }
-                      } catch (e) {
-                          console.warn('[amsg2] 导入后读云端凭据清单失败，孤儿角色可能漏清', e);
-                      }
-                      // 取消任务只解决「还会不会响」。旧档角色在云端那份上下文（完整角色卡 +
-                      // 最近 30 条对话原文，一个角色 32KB 起步）和那几行 API 凭据还留着，而且
-                      // 新档里已经没有这个角色，再没有任何一条路会去刷新它或清掉它——角色命名
-                      // 空间在 worker 侧没有 TTL，不在这里清就是永久留着。
-                      for (const charId of orphanCharIds) {
-                          await purgeCloudCharById(charId).catch(() => {});
-                      }
-                  }
-                  // 留下来的角色逐个刷云端快照，同时把导入进来的实时感知凭据传上去。
-                  // 总开关暂停期间内部门禁保证零网络，仅在 localStorage 记下脏标，恢复总开关后自动补传。
-                  // 走同一个入口：云端提示词是按凭据裁过的，两者必须同进同退。
-                  // 有 AI 任务的角色才会真的上传（门在 markAmsgStateDirty 里）。
-                  syncAmsgToolConfigAndPrompts(
-                      data.realtimeConfig ? gateXhsForPackage(data.realtimeConfig) : realtimeConfig,
-                      { characters: importedChars, userProfile: user || userProfile, groups: groupsList },
-                  );
-                  // 备份里可能有在云端删过的角色；重启后的对账按「来自备份」的口径问用户要不要恢复。
-                  try { localStorage.setItem(AMSG_OWNER_CHECK_AFTER_IMPORT_LS_KEY, '1'); } catch { /* 写不进去就按普通口径提示 */ }
-              }
-          } catch (e) {
-              console.warn('[amsg2] 导入后云端对账失败（本地数据已恢复，不受影响）', e);
-          }
+          // 设置和角色都写完了，登记主动消息的云端对账，重启后再做。
+          await noteCloudCheckAfterRestore([SESSION_SPACE_ID], replacesPrimaryHistory);
 
           await localDocuments.flushLocalDocuments();
           await snapshotLocalStorageMirror().catch(() => {});
           setSysOperation({ status: 'idle', message: '', progress: 100 });
-          importMarker.clear();
+          await importMarker.clear();
           reportDamagedAssets();
           addToast('恢复成功，系统即将重启...', 'success');
           setTimeout(() => window.location.reload(), 1500);
@@ -5205,16 +5267,18 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           const msg = e instanceof SyntaxError
               ? 'JSON 格式错误'
               : (e == null ? 'IndexedDB transaction aborted' : formatUnknownError(e, '未知错误'));
-          console.error("Import Error:", e ?? msg);
+          // 报错里带着用户名字的（归属对不上），日志和标记改用编号
+          const logged = backupErrorForLog(e, msg);
+          console.error("Import Error:", logged !== msg ? logged : e ?? msg);
           setSysOperation({ status: 'idle', message: '', progress: 0 });
           importMarker.update('error', {
               sourceSize,
-              current: lastCurrent,
+              current: lastLogCurrent,
               currentFile: lastCurrentFile,
               currentFileSize: lastCurrentFileSize,
               assetDone: restoredAssetFiles.size,
               assetTotal: totalAssetFiles || undefined,
-              error: msg,
+              error: logged,
           });
           const recoveryHint = importMarker.writingStarted && !importOptions.asNewUsers
               ? '\n已进入写入阶段，部分数据可能已替换。请保留原备份，排除故障后用同一文件重新导入。'
@@ -5240,10 +5304,14 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
    * 订阅没清成只记一笔，不拦着用户重置（老 worker 上压根没有凭据表，拿它当判据会把
    * 一批根本没东西可清的人堵在门口）。
    */
+
   const resetSystem = async (options?: { force?: boolean }): Promise<ResetSystemResult> => {
+    // 清完云端到页面刷新之间也不能再同步：用户标识随后就删，这时传上去的内容用户再也清不掉。
+    const releaseCloudWrites = holdCloudWrites();
     try {
       const cleanup = await wipeAmsgCloudDataForReset();
       if (!options?.force && cleanup.status === 'failed') {
+        releaseCloudWrites();
         return { status: 'cloud-cleanup-failed', workerUrl: cleanup.workerUrl, detail: cleanup.detail };
       }
       await (await import('../utils/userSpaceData')).resetAllUserSpaces();
@@ -5252,6 +5320,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       window.location.reload();
       return { status: 'done' };
     } catch (e) {
+      releaseCloudWrites();
       console.error(e);
       addToast(IS_IOS_PACKAGE ? '重置失败，可删除 App 后重新安装来清空数据' : '重置失败，请手动清除浏览器数据', 'error');
       return { status: 'failed' };

@@ -36,7 +36,7 @@ const old: DreamScript = {archetype:'ocean', title:'旧日潮汐', buff:{label:'
 const demo = {id:'dream-qa',name:'阿眠',scheduleFeatureEnabled:true, memories:[], dreamLogs:[
     {id:'old',timestamp:1,archetype:old.archetype,title:old.title,script:old,fragmentsCount:2},
     {id:'film',timestamp:2,archetype:film.archetype,title:'星期三的影子',script:{...film,title:'星期三的影子'},fragmentsCount:film.fragments.length},
-]} as CharacterProfile;
+]} as unknown as CharacterProfile;
 const base = location.origin + '/__dream_preview';
 const original = window.fetch.bind(window);
 window.fetch = async(input, init) => {

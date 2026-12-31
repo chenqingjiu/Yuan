@@ -53,7 +53,7 @@ async function edited(file: File, change: (manifest: any) => void) {
     const manifest = JSON.parse(await zip.file('user-spaces.json')!.async('string'));
     change(manifest);
     zip.file('user-spaces.json', JSON.stringify(manifest));
-    return new File([await zip.generateAsync({ type: 'uint8array' })], file.name);
+    return new File([await zip.generateAsync({ type: 'uint8array' }) as BlobPart], file.name);
 }
 
 beforeEach(async () => {
@@ -457,7 +457,7 @@ describe('本机设置', () => {
             const proxy = await multi('');
             const replaces = async (target: File) => {
                 const seen: boolean[] = [];
-                await withApp(os => os.importSystem(target, { confirmBackendRestore: async (_addresses, replacesWorker) => { seen.push(replacesWorker); return false; } }));
+                await withApp(os => os.importSystem(target, { confirmBackendRestore: async (_addresses: any, replacesWorker: any) => { seen.push(replacesWorker); return false; } }));
                 return seen;
             };
             await seed(blank);
@@ -510,7 +510,7 @@ describe('本机设置', () => {
             beautyPreferences: { version: 1, values: author && withDefaults ? { [DEFAULTS]: JSON.parse(defaults(author)) } : {} } })], 'old.json');
         const run = async (file: File, answer?: boolean | Error) => {
             const asked: unknown[] = [];
-            const done = withApp(os => os.importSystem(file, answer === undefined ? {} : { confirmBeautyAuthorRestore: async conflict => {
+            const done = withApp(os => os.importSystem(file, answer === undefined ? {} : { confirmBeautyAuthorRestore: async (conflict: any) => {
                 asked.push(conflict);
                 if (answer instanceof Error) throw answer;
                 return answer;

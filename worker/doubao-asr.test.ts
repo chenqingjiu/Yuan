@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-// @ts-expect-error Standalone Worker is JavaScript.
 import worker, { attachDoubaoAsrRelay } from './index.js';
 
 class Socket extends EventTarget {

@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
 import { DB, openDB } from './db';
-import { exportActivityTextAsset, isActivityTextAsset } from './activityBackup';
-import { assembleV2Backup, writeV2Backup } from './backupFormat';
-import { collectBlobRefs, readBlobsIndex, restoreAssetFilesInPlace, restoreBlobsFromZip, writeBlobsToZip } from './backupBlobs';
+import { isActivityTextAsset } from './activityBackup';
+import { collectBlobRefs, readBlobsIndex, restoreAssetFilesInPlace, restoreBlobsFromZip } from './backupBlobs';
 import { deleteBlobRef, getBlobForRef, putImageBlob, restoreBlobRef } from './blobRef';
 import { assignHalloweenCostume, finishHalloweenDialogue, giveHalloweenCandy } from './vrWorld/kanataHalloween';
 import { assignChristmasCostume, finishChristmasDialogue } from './vrWorld/kanataChristmas';
@@ -68,12 +67,10 @@ describe('活动文字存档', () => {
         expect(isActivityTextAsset('some_other_asset')).toBe(false);
     });
 
-    it('Settings export uses the tested category filters', () => {
-        const source=readFileSync('context/OSContext.tsx','utf8');
-        expect(source).toContain("if (mode === 'text_only') return exportActivityTextAsset(item)");
-        expect(source).toContain("mode === 'media_only' && typeof id === 'string' && isActivityTextAsset(id)");
+    it('text asset classification matches what backups keep', () => {
         expect(isActivityTextAsset('font_library_sample')).toBe(false);
         expect(exportActivityTextAsset({ id: 'font_library_sample', data: '{}' })).toBeUndefined();
         expect(isActivityTextAsset('home_visits_v1')).toBe(true);
+        expect(exportActivityTextAsset({ id: 'home_visits_v1', data: '{}' })).toEqual({ id: 'home_visits_v1', data: '{}' });
     });
 });

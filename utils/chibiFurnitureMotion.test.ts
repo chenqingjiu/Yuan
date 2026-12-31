@@ -34,8 +34,8 @@ it('keeps the spoon hand outside the face and attaches each spoon to its own gri
 it('body 2 palms reach the actual wheel and standing rhythm buttons without changing bone lengths',()=>{
  for(const kind of ['race','rhythm'] as const)for(const height of [.8,1,1.25]){
  const room={id:'r',items:gamingPreset(kind,catalog),walls:[],doors:[]};
- const acts=gamingActivities(room,catalog,{body2:true,shoulderHeight:bodyHeightY(.59*BLANK_SCALE,height)*2.8/BLANK_SCALE});expect(acts.map(a=>a.reason),kind+" height "+height).toEqual(acts.map(()=>""));
- for(const activity of acts.filter(a=>a.kind===kind)){
+ const acts=gamingActivities(room,catalog,{body2:true,shoulderHeight:bodyHeightY(.59*BLANK_SCALE,height)*2.8/BLANK_SCALE});expect(acts.map((a: any)=>a.reason),kind+" height "+height).toEqual(acts.map(()=>""));
+ for(const activity of acts.filter((a: any)=>a.kind===kind)){
  const a=actor(height),lengths=a.rig.skeleton.bones.map(b=>b.position.length()),pose={...activity,handScale:.7/a.parent.scale.y};let feet:number[][]|undefined;
  for(let frame=0;frame<40;frame++){
  const time=1+frame*.09;
@@ -61,7 +61,7 @@ it('standing rhythm alternates independent heights quickly and lights only conta
  const room={id:'r',items:gamingPreset('rhythm',catalog),walls:[],doors:[]},acts=gamingActivities(room,catalog,{body2:true});
  for(const act of acts){let staggered=0;const lit=new Set<string>();
  for(let i=0;i<120;i++){const beat=rhythmFrame(act,i*.025)!;if(Math.abs(beat.hands[0][1]-beat.hands[1][1])>.2)staggered++;
- for(const key of beat.keys){lit.add(key);const entry=act.rhythmStanding!.flat().find(p=>p.key===key)!;expect(Math.min(...beat.hands.map(p=>Math.hypot(...p.map((v,k)=>v-entry.point[k]))))).toBeLessThan(.001);}}
+ for(const key of beat.keys){lit.add(key);const entry=act.rhythmStanding!.flat().find((p: any)=>p.key===key)!;expect(Math.min(...beat.hands.map(p=>Math.hypot(...p.map((v,k)=>v-entry.point[k]))))).toBeLessThan(.001);}}
  expect(staggered).toBeGreaterThan(30);expect(lit.size).toBeGreaterThanOrEqual(4);
  }
 });
@@ -72,7 +72,7 @@ it('grip contacts stay on the actual GLB rim as the whole wheel turns in every r
  const wheels:T.Mesh[]=[];model.traverse(o=>{if(o instanceof T.Mesh&&o.userData.gamingRole==='wheel')wheels.push(o);});
  const rim=wheels.reduce((a,b)=>a.geometry.attributes.position.count>b.geometry.attributes.position.count?a:b),effects=createGamingEffects();
  for(const heading of [0,90,180,270]){
-  const angle=heading*Math.PI/180,room={id:'r',items:gamingPreset('race',catalog),walls:[],doors:[]};room.items=room.items.map(i=>({...i,x:Math.cos(angle)*i.x+Math.sin(angle)*i.z,z:-Math.sin(angle)*i.x+Math.cos(angle)*i.z,rotation:(i.rotation+heading)%360}));
+  const angle=heading*Math.PI/180,room={id:'r',items:gamingPreset('race',catalog),walls:[],doors:[]};room.items=room.items.map((i: any)=>({...i,x:Math.cos(angle)*i.x+Math.sin(angle)*i.z,z:-Math.sin(angle)*i.x+Math.cos(angle)*i.z,rotation:(i.rotation+heading)%360}));
   const activity=gamingActivities(room,catalog,{body2:true})[0],item=room.items[0];object.position.set(item.x,item.y,item.z);object.rotation.y=angle;object.userData.itemId=item.id;
   for(const time of [1,2,3]){
    effects.update([object],activity,time);object.updateMatrixWorld(true);

@@ -53,7 +53,7 @@ const pick = () => act(async () => {
 const loaded = () => act(async () => { Simulate.load(preview()!); });
 
 const common = { settings: null, apiConfig: {} as any, onSaveSettings: saveSettings, addToast: mocks.toast };
-const diet = (records: any[] = []) => React.createElement(DietModuleCard, { ...common, dateLabel: '今日', records, onAddMeal: addMeal, onEditRecord: vi.fn(), onDeleteRecord: vi.fn() });
+const diet = (records: any[] = []) => React.createElement(DietModuleCard as any, { ...common, dateLabel: '今日', records, onAddMeal: addMeal, onEditRecord: vi.fn(), onDeleteRecord: vi.fn() } as any);
 
 it('拍餐食：选图只预览，取消不调用模型也不存图，确认后才识别入库', async () => {
     mocks.meal.mockResolvedValue({ summaryText: '面', metrics: {} });

@@ -9,7 +9,7 @@ import {loadCharacterContextMessages} from './chatContextRange';
 import {buildChatRequestPayload} from './chatRequestPayload';
 import type {CharacterProfile,UserProfile} from '../types';
 const user={name:'小雨'} as UserProfile;
-function setup(){const home=createHome(catalog);home.rooms[0].items=[];home.rooms[0].name='宠物活动室';home.records=[];const life=createPetLife({home:()=>home,catalog,onEvent:(event:any)=>{const record=petHomeRecord(event,home,user.name);if(record)home.records.push(record);}});life.data.autonomy=false;return {home,life};}
+function setup(){const home=createHome(catalog);home.rooms[0].items=[];home.rooms[0].name='宠物活动室';home.records=[];const life=createPetLife({home:()=>home,catalog,onEvent:(event:any)=>{const record=petHomeRecord(event,home,user.name);if(record)home.records!.push(record);}});life.data.autonomy=false;return {home,life};}
 it('injects current pet names and species through the shared ContextBuilder, without leaking other homes',async ()=>{
  const {home,life}=setup();const p=life.adopt('pet_cat','年糕');life.adopt('pet_dog','布丁');const char={id:'pet-owner',name:'Sully',home3D:home,timeAwarenessEnabled:false} as CharacterProfile;
  const build=async ()=>(await ContextBuilder.buildCoreContext(char,user));

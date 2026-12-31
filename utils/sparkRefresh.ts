@@ -7,13 +7,14 @@
  * 存完新帖再按帖子保留设置清一次旧帖（utils/sparkRetention.ts）。
  */
 import { useSyncExternalStore } from 'react';
-import type { APIConfig, CharacterProfile, SocialAppProfile, SocialPost, SubAccount, UserProfile } from '../types';
+import type { APIConfig, CharacterProfile, SocialAppProfile, SocialComment, SocialPost, SubAccount, UserProfile } from '../types';
 import { ContextBuilder } from './context';
 import { loadCharacterContextMessages } from './chatContextRange';
 import { buildSparkGenerationContext, resolveSparkAuthor } from './socialGeneration';
 import { extractContent, safeResponseJson } from './safeApi';
 import { trackEvent } from './analytics';
 import { DB } from './db';
+import { mergeSocialComments } from './socialFeedMerge';
 import { loadSparkRetention, pruneSparkPosts } from './sparkRetention';
 
 export type SparkHandles = Record<string, SubAccount[]>;
@@ -22,6 +23,16 @@ export type SparkRefreshSource = 'app' | 'widget';
 
 /** 新帖子已经落库。detail 是这批帖子。 */
 export const SPARK_POSTS_ADDED_EVENT = 'sully-spark-posts-added';
+/** 生成的评论已经落库。 */
+export const SPARK_COMMENTS_ADDED_EVENT = 'sully-spark-comments-added';
+export interface SparkCommentsAdded { postId: string; comments: SocialComment[] }
+
+/** 把生成的评论并进库里最新的那份帖子，再通知开着的 Spark。帖子已删返回 false。 */
+export async function addSparkComments(postId: string, comments: SocialComment[]): Promise<boolean> {
+    if (!await DB.updateSocialPost(postId, post => ({ ...post, comments: mergeSocialComments(post.comments || [], comments) }))) return false;
+    window.dispatchEvent(new CustomEvent<SparkCommentsAdded>(SPARK_COMMENTS_ADDED_EVENT, { detail: { postId, comments } }));
+    return true;
+}
 
 export const apiErrorMessage = async (response: Response): Promise<string> => {
     let detail = '';

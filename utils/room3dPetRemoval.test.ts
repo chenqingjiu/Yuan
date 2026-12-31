@@ -13,7 +13,7 @@ it('removes only the chosen pet, persists it, stops its action and restores all 
  const {home,life}=setup(),pet=life.adopt('pet_cat','团子',['shy']),other=life.adopt('pet_dog','毛球');
  pet.color='#123456';pet.relations.user=42;pet.needs.food=20;pet.memory.lastFedBy='user';
  life.interact(pet.id,'feed');const before=structuredClone(pet),events=structuredClone(life.data.events);
- life.remove(pet.id);expect(home.petLife.pets.map((p:any)=>p.id)).toEqual([other.id]);expect(life.runtime.has(pet.id)).toBe(false);
+ life.remove(pet.id);expect(home.petLife!.pets.map((p:any)=>p.id)).toEqual([other.id]);expect(life.runtime.has(pet.id)).toBe(false);
  expect(normalizeSaved(home).pets.map((p:any)=>p.id)).toEqual([other.id]);expect(life.data.events).toEqual(events);
  expect(life.undoRemove()).toEqual(before);expect(life.runtime.has(pet.id)).toBe(false);expect(life.lastRemoved).toBeUndefined();
  expect(life.data.pets.map((p:any)=>p.id)).toEqual([pet.id,other.id]);

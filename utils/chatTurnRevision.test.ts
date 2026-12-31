@@ -16,7 +16,7 @@ const char = { id: 'calibration', name: '测试角色', systemPrompt: 'PRIVATE_P
 const user = { name: '测试用户', bio: 'PRIVATE_BIO', avatar: '' };
 const settings = { char, userProfile: user, apiConfig: {baseUrl: 'https://fixture.invalid/v1', model: 'fixture', apiKey: 'fixture'},
     emojis: [{name: '抱抱', url: 'https://fixture.invalid/sticker.png'}], categories: [], groups: [],
-    translationConfig: { enabled: true, sourceLang: '日语', targetLang: '中文' }};
+    translationConfig: { enabled: true, sourceLang: '日语', targetLang: '中文' }} as any;
 const save = (role: Message['role'], content: string, metadata?: any) =>
     DB.saveMessage({ charId: char.id, role, type: 'text', content, metadata });
 function model(content: string) {

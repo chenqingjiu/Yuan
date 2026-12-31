@@ -26,7 +26,7 @@ describe('furniture-local seating',()=>{
  });
  it('only offers explicitly reviewed seats on placed furniture, including duplicate instances',()=>{
   const seats=roomSeats({...room,items:[item,{...item,id:'two'},{...item,id:'stored',stored:true},{...item,id:'unknown',assetId:'chair'}]},catalog);
-  expect(seats.map(s=>s.itemId)).toEqual(['one','two']);expect(seats.every(s=>s.seatId==='center')).toBe(true);
+  expect(seats.map((s: any)=>s.itemId)).toEqual(['one','two']);expect(seats.every((s: any)=>s.seatId==='center')).toBe(true);
  });
 });
 describe('petal sofa sizes and older rooms',()=>{

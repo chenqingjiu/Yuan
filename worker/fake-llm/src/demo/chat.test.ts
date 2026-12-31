@@ -16,7 +16,6 @@ import { buildHomeSecretsInstructions } from '../../../../utils/homeSecretsPromp
 import { previewTurnRevision } from '../../../../utils/chatTurnGeneration';
 import { translateThinkingMessage } from '../../../../utils/thinkingTranslation';
 import { runLocalAwayMessages, runLocalProactiveTurn } from '../../../../utils/awayMessage';
-import { buildDateLeaveInstruction } from '../../../../utils/amsgFireSchedule';
 import { splitAwaySegments } from '../../../../utils/awayMessageCore';
 import { DEFAULT_ARCHIVE_PROMPTS } from '../../../../components/chat/ChatConstants';
 import { matchesSelfHarmIntent } from '../../../../utils/selfHarmNotice';
@@ -41,10 +40,10 @@ interface TalkOptions { char?: any; turn?: number; reroll?: string; payload?: ob
 async function talk(rows: Array<string | Row>, options: TalkOptions = {}) {
     const char = options.char ?? nextChar();
     const now = Date.now();
-    const history = rows.map((row, i) => ({
-        id: i + 1, charId: char.id, type: 'text', role: 'user', timestamp: now - (rows.length - i) * 60_000,
-        ...(typeof row === 'string' ? { content: row } : row),
-    }));
+    const history = rows.map((row, i) => {
+        const base: any = { id: i + 1, charId: char.id, type: 'text', role: 'user', timestamp: now - (rows.length - i) * 60_000 };
+        return Object.assign(base, typeof row === 'string' ? { content: row } : row);
+    });
     const payload = await buildChatRequestPayload({
         scene: 'chat.private', char, userProfile: user, groups: [], emojis: stickers, categories,
         historyMsgs: history as any, contextLimit: 50, ...options.payload,
@@ -332,7 +331,7 @@ describe('求助引导之后的几轮保持平静', () => {
         for (const turn of [0, 1, 2]) {
             const away = ask('离开后消息', '请把这 3 次按时间先后写完', turn);
             expect(splitAwaySegments(away.content, 3)).toHaveLength(3);
-            for (const plan of [away, ask('见面离开提醒', buildDateLeaveInstruction(), turn)]) expect(plan.content + plan.reasoning).not.toMatch(PLAYFUL);
+            expect(away.content + away.reasoning).not.toMatch(PLAYFUL);
         }
     });
 
@@ -643,18 +642,6 @@ describe('主动找人', () => {
         saved.forEach(expectClean);
     });
 
-    it('见面离开提醒', async () => {
-        const char = nextChar();
-        await DB.saveCharacter(char);
-        installDemoTransport();
-        const sent = await runLocalProactiveTurn(char, {
-            apiConfig: DEMO_API, userProfile: user, groups: [], realtimeConfig: {} as any,
-            hint: buildDateLeaveInstruction(), purpose: '见面离开提醒', meta: { dateLeaveReminder: true },
-            place: text => [{ text, at: Date.now() }], stillWanted: async () => true,
-        });
-        expect(sent).toBe(true);
-        expect((await texts(char.id)).length).toBeGreaterThan(0);
-    });
 });
 
 describe('归档：聊天面板、神经链接的单日与批量共用一套示例', () => {

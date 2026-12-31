@@ -606,7 +606,7 @@ describe('launcherEditAnalytics（完成桌面整理的使用统计）', () => {
         };
         const poison = 'PRIVATE_APP_ID' as unknown as boolean;
         const dirty = {
-            movedApp: poison, movedWidget: poison, movedDock: poison, movedPortrait: false, movedLandscape: false, blocked: poison, outside: poison,
+            movedApp: poison, movedWidget: poison, movedDock: poison, crossedDock: poison, movedPortrait: false, movedLandscape: false, blocked: poison, outside: poison,
             addedWidget: poison, removedWidget: poison, resizedWidget: poison, resizeBlocked: poison, configuredWidget: poison,
         };
         for (const props of [

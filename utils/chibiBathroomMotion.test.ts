@@ -12,8 +12,8 @@ import {createBlankMotion} from '../apps/room3d/chibi/blankMotion';
 it('uses reachable furniture fronts, sits on the tub rim before turning legs, and exits to the same floor point',()=>{
  const h=bathroomHome(catalog),r=h.rooms[0],map=walkingMap(h,0,catalog,{headWidth:1.5});
  for(const a of bathroomActivities(r,catalog,{headWidth:1.5,body2:true})){
-  expect(a.reason,a.kind).toBe('');const item=r.items.find(i=>i.id===a.itemId)!;
-  const front=bathroomEntryCandidates(item,a.kind).find(p=>findWalkPath(map,[0,2.7],[p[0],p[2]]));expect(front,a.kind).toBeTruthy();
+  expect(a.reason,a.kind).toBe('');const item=r.items.find((i: any)=>i.id===a.itemId)!;
+  const front=bathroomEntryCandidates(item,a.kind).find((p: any)=>findWalkPath(map,[0,2.7],[p[0],p[2]]));expect(front,a.kind).toBeTruthy();
   const j=createBathroomJourney(a,front!,0),before=structuredClone(j),start=bathroomJourneyFrame(j,0),work=bathroomJourneyFrame(j,j.enter+2),end=bathroomJourneyFrame(j,100);
   expect(start.position).toEqual(front);expect(start.seatWeight).toBe(0);expect(work.position).toEqual(a.position);expect(work.phase).toBe('work');
   expect(end.position).toEqual(front);expect(end.seatWeight).toBe(0);expect(end.done).toBe(true);expect(j).toEqual(before);

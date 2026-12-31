@@ -1,7 +1,7 @@
 type RhythmFrameBase = {
     offset: number[];
     hands: number[][];
-    keys: unknown[];
+    keys: string[];
     phase: number;
     lift: number;
 };

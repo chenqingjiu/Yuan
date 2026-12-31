@@ -35,10 +35,10 @@ describe('nine solid-color pet assets',()=>{
   room.items=[item];expect(applyFurnitureColorPreset(item,a,a.colorPresets![1].id)).toBe(true);
   const loaded=validateHome(JSON.parse(JSON.stringify(home)),catalog).rooms[0].items[0];expect(loaded).toEqual(item);
   const other=structuredClone(loaded);setFurniturePrimaryColor(other,a,'#123456');
-  expect(loaded.materialColors['pet-body']).toBe('#383b40');expect(other.materialColors['pet-body']).toBeUndefined();
-  expect(other.materialColors['pet-eyes']).toBe(loaded.materialColors['pet-eyes']);
+  expect(loaded.materialColors!['pet-body']).toBe('#383b40');expect(other.materialColors!['pet-body']).toBeUndefined();
+  expect(other.materialColors!['pet-eyes']).toBe(loaded.materialColors!['pet-eyes']);
   expect(furniturePartColor(other,a,a.colorParts![0])).toBe('#123456');
-  expect(a.colorPresets![1].colors['pet-body']).toBe('#383b40');
+  expect((a.colorPresets![1].colors as Record<string,string>)['pet-body']).toBe('#383b40');
   resetFurnitureColors(other);expect(other.color).toBeNull();expect(other.materialColors).toBeUndefined();
  });
  it('rejects foreign preset colors and exposes accurate controls after a preset',()=>{

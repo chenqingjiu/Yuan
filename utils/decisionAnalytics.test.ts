@@ -72,7 +72,7 @@ describe('决策模型复核填空题 · 结局', () => {
         const fetchSpy = vi.fn();
         vi.stubGlobal('fetch', fetchSpy);
         const graded = await gradeQuizQuestions(quiz, userAnswers, { baseUrl: api.baseUrl, decisionApi: { ...decisionApi, uses: { study: false } } });
-        expect(graded.map(q => q.isCorrect)).toEqual([false, false]);
+        expect(graded.map((q: any) => q.isCorrect)).toEqual([false, false]);
         expect(reported()).toEqual([['决策模型复核填空题', { 结果: '没配' }]]);
         expect(fetchSpy).not.toHaveBeenCalled();
     });

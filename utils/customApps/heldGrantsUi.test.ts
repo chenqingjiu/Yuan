@@ -70,7 +70,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(); await uninstallCustomApp(app.id); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-const card = () => React.createElement(CustomAppHeldGrants, { appId: app.id }, React.createElement('button', null, '沿用'));
+const card = () => React.createElement(CustomAppHeldGrants as any, { appId: app.id }, React.createElement('button', null, '沿用'));
 
 it('逐项写明沿用会恢复什么：角色、资料、各种不再询问、主机和供角色使用的开关', async () => {
   await render(card());

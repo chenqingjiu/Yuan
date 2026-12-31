@@ -11,7 +11,7 @@ it('resolves by stable ID and preserves default city for new characters',()=>{
     expect(weatherForCharacter(cfg,'a').weatherCity).toBe('上海');expect(weatherForCharacter(cfg,'b').weatherCity).toBe('London');
     expect(weatherForCharacter(cfg,'new').weatherCity).toBe('北京');expect(cfg.weatherCity).toBe('北京');
     expect(cleanCharacterWeatherCities({a:' 上海 ',b:' ',c:2})).toEqual({a:'上海'});
-    expect(parseToolConfig(JSON.stringify(buildToolConfig(cfg)))?.weatherCities).toEqual({a:'上海',b:'London'});
+    expect(parseToolConfig(JSON.stringify(buildToolConfig(cfg as any)))?.weatherCities).toEqual({a:'上海',b:'London'});
 });
 it('isolates cached weather by city and key, including failed city switches',async()=>{
     vi.mocked(fetchWeatherWithFallback).mockImplementation(async city=>({city,temp:20}) as any);
@@ -20,7 +20,7 @@ it('isolates cached weather by city and key, including failed city switches',asy
     expect((await RealtimeContextManager.fetchWeather({...cfg,weatherCity:'London'}))?.city).toBe('London');
     expect((await RealtimeContextManager.fetchWeather(cfg))?.city).toBe('上海');
     expect(fetchWeatherWithFallback).toHaveBeenCalledTimes(2);
-    expect((await RealtimeContextManager.fetchWeather({...cfg,weatherFreeSource:'open-meteo'}))?.city).toBe('上海');
+    expect((await RealtimeContextManager.fetchWeather({...cfg,weatherFreeSource:'open-meteo' as const}))?.city).toBe('上海');
     expect(fetchWeatherWithFallback).toHaveBeenLastCalledWith('上海', '', 'open-meteo');
     expect(fetchWeatherWithFallback).toHaveBeenCalledTimes(3);
     vi.mocked(fetchWeatherWithFallback).mockResolvedValue(null);
@@ -30,10 +30,10 @@ it('isolates cached weather by city and key, including failed city switches',asy
 
 it('migrates legacy free preferences once and preserves later choices and paid configurations', () => {
     const {weatherFreeSourceMigration, ...legacy} = defaultRealtimeConfig;
-    const previous = {...legacy, weatherFreeSource: 'open-meteo' as const};
+    const previous: any = {...legacy, weatherFreeSource: 'open-meteo'};
     expect(migrateFreeWeatherPreference(previous).weatherFreeSource).toBe('wttr');
     expect(migrateFreeWeatherPreference({...previous, weatherFreeSource: undefined}).weatherFreeSource).toBe('wttr');
-    const chosen = {...migrateFreeWeatherPreference(previous), weatherFreeSource: 'open-meteo' as const};
+    const chosen: any = {...migrateFreeWeatherPreference(previous), weatherFreeSource: 'open-meteo'};
     expect(migrateFreeWeatherPreference(chosen)).toBe(chosen);
     expect(migrateFreeWeatherPreference({...previous, weatherApiKey: 'test-key'}).weatherFreeSource).toBe('open-meteo');
 });

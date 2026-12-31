@@ -1,0 +1,22 @@
+// 自动生成的宽松声明：模块为纯 JS，测试与源码通过此声明获得类型。
+export const DOOR_KINDS: any;
+export const EDGE_NAMES: any;
+export const MIN_DOOR_WIDTH: any;
+export const OPPOSITE: any;
+export const ROOM_STEP: any;
+export const WALL_VIEWS: any;
+export function boundary(...args: any[]): any;
+export function boundaryBoxes(...args: any[]): any;
+export function connectedRooms(...args: any[]): any;
+export function displayRooms(...args: any[]): any;
+export function edgeGaps(...args: any[]): any;
+export function insideFloors(...args: any[]): any;
+export function neighbor(...args: any[]): any;
+export function roomBoundarySegments(...args: any[]): any;
+export function roomGroups(...args: any[]): any;
+export function roomOffset(...args: any[]): any;
+export function setBoundary(...args: any[]): any;
+export function sharedGaps(...args: any[]): any;
+export function subtractIntervals(...args: any[]): any;
+export function validateBoundaries(...args: any[]): any;
+export function wallVisible(...args: any[]): any;

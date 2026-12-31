@@ -30,7 +30,7 @@ function os() {
 async function edit(file: Blob, change: (zip: JSZip) => Promise<void>) {
     const zip = await JSZip.loadAsync(Buffer.from(await file.arrayBuffer()).toString('binary'));
     await change(zip);
-    return new File([await zip.generateAsync({ type: 'uint8array' })], 'backup.zip');
+    return new File([await zip.generateAsync({ type: 'uint8array' }) as BlobPart], 'backup.zip');
 }
 const indexOf = async (zip: JSZip) => {
     const path = 'stores/collaborationAssetIndex.000.json';

@@ -125,7 +125,7 @@ it('旧包恢复后再导出、再恢复，每张表和每个设置仍与原来�
     await restore('full');
     // jsdom 读回的字节数组不是同一个类，换成普通数组再导出
     await commitSpaceRows(await openSpaceDB('default'), { memory_vectors: source.tables.memory_vectors }, true);
-    const pack = (mode: 'full' | 'text_only' | 'media_only', options?: any) => withApp(async os => new File([await os.exportSystem(mode, options)], `${mode}.zip`));
+    const pack = (mode: 'full' | 'text_only' | 'media_only', options?: any) => withApp(async os => new File([await os.exportSystem(mode, options) as any], `${mode}.zip`));
     const full = await pack('full'), text = await pack('text_only'), media = await pack('media_only'), bare = await pack('full', { includeApiKeys: false });
     for (const files of [[full], [text, media]]) {
         await wipe();

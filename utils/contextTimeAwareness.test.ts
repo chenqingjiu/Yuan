@@ -58,6 +58,7 @@ describe('时间块的分寸框定', () => {
             char,
             false,
             Promise.resolve({
+                generatedAt: 1,
                 id: 'char-time_2026-11-03',
                 charId: 'char-time',
                 date: '2026-11-03',

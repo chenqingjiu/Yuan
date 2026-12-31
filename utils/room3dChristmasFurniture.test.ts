@@ -31,8 +31,8 @@ describe('Christmas furniture',()=>{
  it('batches the two trim colors within each wall segment without bridging the door',()=>{
   const home=createHome(catalog),room=addShowroom(home,'christmas',catalog);
   const finishes=createRoomFinishes(),root=finishes.add(room,home,catalog,'flat');
-  const panels=root.children.filter(o=>o.isGroup);
-  expect(panels.filter(o=>o.userData.boundaryEdge==='front')).toHaveLength(2);
+  const panels=root.children.filter((o: any)=>o.isGroup);
+  expect(panels.filter((o: any)=>o.userData.boundaryEdge==='front')).toHaveLength(2);
   for(const panel of panels){
    expect(panel.visible).toBe(['left','back'].includes(panel.userData.boundaryEdge));
    expect(panel.children).toHaveLength(1);
@@ -41,7 +41,7 @@ describe('Christmas furniture',()=>{
    expect(beam.geometry.userData.owned).toBe(true);
    expect(beam.userData.roomId).toBe(room.id);
   }
-  root.traverse(o=>o.geometry?.dispose());finishes.dispose();
+  root.traverse((o: any)=>o.geometry?.dispose());finishes.dispose();
  });
  it('ships ten paintable models and transparent catalog images within the mobile budget',()=>{
   const assets=catalog.filter(a=>a.id.startsWith('christmas_'));
@@ -51,8 +51,8 @@ describe('Christmas furniture',()=>{
    const bytes=readFileSync('public/room3d/'+asset.url);
    expect(createHash('sha256').update(bytes).digest('hex').slice(0,12)).toBe(asset.revision);
    const gltf=JSON.parse(bytes.subarray(20,20+bytes.readUInt32LE(12)).toString());
-   const materials=gltf.materials.map(m=>m.name);
-   for(const part of asset.colorParts)expect(materials,asset.id).toContain(part.material);
+   const materials=gltf.materials.map((m: any)=>m.name);
+   for(const part of asset.colorParts!)expect(materials,asset.id).toContain(part.material);
    let triangles=0;
    for(const mesh of gltf.meshes)for(const p of mesh.primitives)triangles+=gltf.accessors[p.indices??p.attributes.POSITION].count/3;
    expect(triangles,asset.id).toBe(asset.triangles);
@@ -67,12 +67,12 @@ describe('Christmas furniture',()=>{
  it('round-trips the fixed palette, wall mounts, three gift colors and both supported props',()=>{
   const home=createHome(catalog),room=addShowroom(home,'christmas',catalog);
   expect(room.items).toHaveLength(14);
-  expect(new Set(room.items.filter(i=>i.assetId==='christmas_gifts').map(i=>i.materialColors.holly)).size).toBe(3);
+  expect(new Set(room.items.filter((i: any)=>i.assetId==='christmas_gifts').map((i: any)=>i.materialColors.holly)).size).toBe(3);
   for(const i of room.items)expect(placementError(i,room,catalog),i.assetId).toBe('');
   const original=structuredClone(room);
   applyRoomPalette(room,'blush',catalog);applyShowroomStyle(room,'bedroom');
   expect(room).toEqual(original);
-  const item=id=>room.items.find(i=>i.assetId===id);
+  const item=(id: any)=>room.items.find((i: any)=>i.assetId===id);
   expect(item('christmas_window').rotation).toBe(0);
   expect(item('christmas_wreath').rotation).toBe(90);
   expect(item('bedroom_table_lamp').supportId).toBe(item('christmas_fireplace').id);

@@ -11,7 +11,7 @@ import { USER_LOCATION_STORAGE_KEY } from './userLocationPrivacy';
 import { scanPlaintextSecrets } from './exportGuard';
 import {
     captureLocalSecrets, localSecretRule, STORE_SECRETS,
-    stripLocalValue, stripStoreRow,
+    stripLocalValue, stripStoreRow, stripSingleBackupSettings,
 } from './backupSecrets';
 
 /** 每个密钥都带这个记号：导出的整份文本里出现它就是漏了。 */
@@ -245,11 +245,9 @@ describe('单用户格式', () => {
     /** 旧单用户备份里这些表对应的字段。 */
     const singleData = (extra: any[] = []) => ({
         characters: [...dbRows().characters, ...extra].map(row => stripStoreRow('characters', row)),
-        worlds: dbRows().worlds.map(row => stripStoreRow('worlds', row)),
         vrSettings: dbRows().vr_settings.map(row => stripStoreRow('vr_settings', row)),
         assets: dbRows().assets.map(row => stripStoreRow('assets', row)),
-        customApps: dbRows().custom_apps.map(row => stripStoreRow('custom_apps', row)),
-        lifeSimState: stripStoreRow('life_sim', dbRows().life_sim[0]),
+        customApps: [],
     }) as any;
     const target = async () => ({ storage: localStorage, db: await openSpaceDB('default'), collab: await openCollaborationSpace('default') });
 
@@ -282,32 +280,17 @@ describe('单用户格式', () => {
         await seedDevice();
         const db = await openSpaceDB('default'), second = { ...dbRows().characters[0], id: 'c2' }, gone = { ...second, id: 'gone' };
         await commitSpaceRows(db, { characters: [second] });
-        const zip = await JSZip.loadAsync(await (await exportUserSpaces('full', 'all', undefined, STRIP)).arrayBuffer());
-        // 两个角色分在两页：第一页写完表已清空，第二页的角色还没写
-        const manifest = JSON.parse(await zip.file('user-spaces.json')!.async('string')), space = manifest.spaces.find((item: any) => item.id === 'default');
-        const [first] = space.stores.characters, rows = JSON.parse(await zip.file(first)!.async('string')), later = first.replace('.0.json', '.1.json');
-        expect(rows.map((row: any) => row.id)).toEqual(['c1', 'c2']);
-        zip.file(first, JSON.stringify([rows[0]])); zip.file(later, JSON.stringify([rows[1]]));
-        space.stores.characters.push(later);
-        zip.file('user-spaces.json', JSON.stringify(manifest));
-
+        const blob = await exportUserSpaces('full', 'all', undefined, STRIP);
         const before = await deviceState();
-        const target = { storage: localStorage, db: await openSpaceDB('default'), collab: await openCollaborationSpace('default') };
-        const kept = await captureLocalSecrets(target);
-        // 模拟单用户恢复：表整表换成备份里去掉密钥的行，设置写成备份里的值
-        await DB.importFullData({
-            characters: dbRows().characters.map(row => stripStoreRow('characters', row)),
-            vrSettings: dbRows().vr_settings.map(row => stripStoreRow('vr_settings', row)),
-            assets: dbRows().assets.map(row => stripStoreRow('assets', row)),
-        } as any);
-        await commitSpaceRows(target.collab, { settings: [stripStoreRow('collab_settings', collabSettings())] });
-        for (const [key, value] of Object.entries(localSettings())) {
-            const stripped = stripLocalValue(key, value);
-            if (stripped === undefined) localStorage.removeItem(key); else localStorage.setItem(key, stripped);
-        }
         await commitSpaceRows(db, { characters: [gone] });
-        await importUserSpaces(zip);
-        expect(await deviceState()).toEqual(before); // 备份里没有的角色照常清掉
+        // 写到 c2 时失败：上面的密钥一个都不能丢，用同一份备份重试照常恢复，备份里没有的角色也清掉。
+        const fail = failPut('characters', 'c2');
+        await expect(importUserSpaces(await JSZip.loadAsync(await blob.arrayBuffer()))).rejects.toThrow('满了');
+        fail.mockRestore();
+        const afterFail = JSON.stringify(await deviceState());
+        for (const name of ['main', 'char', 'emotion', 'vrstate', 'vrset', 'immersive', 'focused']) expect(afterFail).toContain(secret(name));
+        await importUserSpaces(await JSZip.loadAsync(await blob.arrayBuffer()));
+        expect(await deviceState()).toEqual(before);
     });
 });
 
@@ -327,7 +310,7 @@ describe('登记表', () => {
     });
 
     it('已知存密钥的表都登记了', () => {
-        expect(Object.keys(STORE_SECRETS).sort()).toEqual(['assets', 'characters', 'collab_settings', 'vr_settings']);
+        expect(Object.keys(STORE_SECRETS).sort()).toEqual(['assets', 'characters', 'collab_settings', 'custom_apps', 'vr_settings']);
     });
 
     it('代码里名字像密钥的本地设置键，要么登记了，要么是不进备份的设备状态', () => {

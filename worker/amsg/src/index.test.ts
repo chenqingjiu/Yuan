@@ -4761,8 +4761,8 @@ describe('onBeforeFire — 即时对话分支', () => {
 
     const tool = result.tools?.find((t) => t.function.name === AMSG_FIRE_SCHEDULE_TOOL);
     if (native) {
-      expect(tool?.function.description).toContain('惦记');
-      expect(tool?.function.description).not.toContain('你现在正在发一条主动消息');
+      expect((tool?.function as any)?.description).toContain('惦记');
+      expect((tool?.function as any)?.description).not.toContain('你现在正在发一条主动消息');
       expect(text).not.toContain('({"send_at"');
     } else {
       expect(tool).toBeUndefined();

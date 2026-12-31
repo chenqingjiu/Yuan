@@ -26,6 +26,7 @@ export const CHAT_TYPE_SAMPLES = {
  html_card:msg(16,'html_card','给你的小纸条',{htmlSource:'<article style="width:240px;padding:22px;background:#fff5df;border-radius:16px;box-sizing:border-box"><h3>给你的小纸条</h3><p>今天也要好好吃饭。</p></article>'}),
  news_card:msg(17,'news_card','城市书展',{title:'周末的城市书展开始了',source:'示例资讯',desc:'一起去找一本喜欢的书。'}),
  vr_card:msg(18,'vr_card','在图书馆读完了短篇小说。',{room:'library',summary:'在窗边坐了一下午。',privateWords:'下次想和你一起来。'}),
+ novel_card:msg(20,'novel_card','翻开了一本小说。',{novel:{bookTitle:'夏夜',userName:'示例角色',chapters:[{index:1,summary:'开头'}]}}),
  trpg_card:msg(19,'trpg_card','一次冒险',{trpg:{gameTitle:'月光森林',partyNames:['示例角色','我'],excerpt:[{speaker:'旁白',text:'林间亮起一盏灯。'},{speaker:'示例角色',text:'跟紧我。'}]}}),
  webpage_card:msg(24,'webpage_card','收藏的网页',{webpage:{title:'一份周末出行清单',description:'把喜欢的小事记下来。',url:'https://example.com',siteName:'示例网页'}}),
  theater_card:msg(25,'theater_card','一段回放',{activity:'窗边看书',slotTime:'09:30',theater:{lines:[{text:'翻开书页，又想起了你。'},{text:'“下次一起看这本。”'}]}}),

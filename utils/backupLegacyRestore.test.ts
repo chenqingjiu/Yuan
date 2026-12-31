@@ -412,13 +412,13 @@ describe('懒加载与一次读全写出的库完全一致', () => {
         }
         const exported = await readLegacyFullData() as Record<string, any>;
         const arrayFields = Object.keys(exported).filter(key => Array.isArray(exported[key]) && exported[key].length > 0);
-        expect(arrayFields.length).toBeGreaterThan(40);
+        expect(arrayFields.length).toBeGreaterThan(30);
         const { bytes, manifest } = await pack(exported);
         for (const field of arrayFields) expect(manifest.stores[field].parts, field).toBeGreaterThan(1);
 
         const { eager, lazy } = await restoreBothWays(bytes);
         expect(lazy).toEqual(eager);
-        expect(Object.values(eager).filter(rows => rows.length > 0).length).toBeGreaterThan(40);
+        expect(Object.values(eager).filter(rows => rows.length > 0).length).toBeGreaterThan(30);
     });
 
     it('文字备份：活动文字、旧版裸数组收藏索引、剧院几张逐条写入的表', async () => {

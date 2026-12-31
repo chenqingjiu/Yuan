@@ -279,12 +279,12 @@ describe('分享前的检查', () => {
     it('与导入的结论一致，不询问、不计入导入的统计，日志不带选择器', async () => {
         const nested = (selector: string) => `${selector}{color:red;@media (width > 1px){color:blue}}`;
         const selectors = { psyche: '.sully-psyche-card', profile: '.chat-profile-sheet', schedule: '.sully-schedule-root', journal: '.sully-journal-root', collaboration: '.collab-ui-root', bubbles: '.sully-bubble-ai' } as const;
-        const packs = Object.entries(selectors).map(([category, selector]) => {
+        const packs: Array<[any, string]> = Object.entries(selectors).map(([category, selector]) => {
             const preset = makeWorkshopPreset(category as keyof typeof selectors);
             (preset.parts[category as keyof typeof selectors] as { customCss?: string }).customCss = nested(selector);
-            return [preset, selector] as const;
+            return [preset, selector];
         });
-        packs.push([cssImportPreset(nested('.sully-chat-avatar-wrap'), '头像框', 'avatar').preset, '.sully-chat-avatar-wrap'], [cssImportPreset(nested('.sully-chat-root'), '背景', 'background').preset, '.sully-chat-root']);
+        packs.push([cssImportPreset(nested('.sully-chat-avatar-wrap') as any, '头像框', 'avatar').preset, '.sully-chat-avatar-wrap'], [cssImportPreset(nested('.sully-chat-root'), '背景', 'background').preset, '.sully-chat-root']);
         for (const [preset, selector] of packs) {
             const message = await confirmImportedDecorations([preset]).then(() => '', error => error.message as string);
             expect(message, selector).toMatch(new RegExp(`包含嵌套规则，无法导入：\\${selector}$`));

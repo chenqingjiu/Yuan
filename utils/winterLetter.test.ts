@@ -43,7 +43,6 @@ beforeEach(() => {
 afterEach(() => {
     act(() => root.unmount());
     host.remove();
-    appShortcutLaunch.consume(AppID.Date);
     vi.restoreAllMocks();
     vi.useRealTimers();
     localStorage.clear();
@@ -51,7 +50,6 @@ afterEach(() => {
 });
 
 it.each([
-    ['去写剧情', '点立刻体验', AppID.Date],
     ['查看更新日志', '查看更新说明', AppID.FAQ],
     ['关闭冬日来信', '跳过本次更新说明', undefined],
     ['返回', '跳过本次更新说明', undefined],
@@ -69,7 +67,6 @@ it.each([
     expect(localStorage.getItem(UPDATE_POPUP_PROGRESS)).toBeNull();
     expect(openApp.mock.calls).toEqual(app ? [[app]] : []);
     expect(sessionStorage.getItem(FAQ_TARGET_SECTION_KEY)).toBe(app === AppID.FAQ ? WINTER_CHANGELOG : null);
-    expect(appShortcutLaunch.consume(AppID.Date)).toEqual(app === AppID.Date ? { appId: AppID.Date, entryId: 'story' } : null);
     const version = { 版本: 'changelog-2026-12-27-winter' };
     expect(vi.mocked(analytics.trackEvent).mock.calls).toEqual([['弹出版本更新提醒', version], [action, version]]);
 });

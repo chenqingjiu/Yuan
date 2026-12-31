@@ -71,11 +71,11 @@ describe('Body 2 living-room motion',()=>{
  });
  it('does not emit water before lifting or after lowering, and moves the can with the hand',()=>{
   const effect=createWateringEffect(),spot={position:[0,.18,0],target:[0,.5,1]},hands=[[-.15,1,.3],[.15,1,.3]];
-  effect.update(0,spot,hands);expect(effect.root.children.every(o=>!o.visible)).toBe(true);
+  effect.update(0,spot,hands);expect(effect.root.children.every((o: any)=>!o.visible)).toBe(true);
   effect.update(2,spot,hands);const can=effect.root.getObjectByName('watering-can')!,before=can.position.clone();
-  expect(effect.root.children.every(o=>o.visible)).toBe(true);
+  expect(effect.root.children.every((o: any)=>o.visible)).toBe(true);
   effect.update(2,spot,hands.map(p=>[p[0]+.2,p[1],p[2]]));expect(can.position.x-before.x).toBeCloseTo(.2);
-  effect.update(4.4,spot,hands);expect(effect.root.children.every(o=>!o.visible)).toBe(true);
+  effect.update(4.4,spot,hands);expect(effect.root.children.every((o: any)=>!o.visible)).toBe(true);
   effect.update(2,spot);expect(can.scale.x).toBe(1);expect(can.position.toArray()).toEqual([.08,.36,.36]);
   effect.update(0,null);expect(effect.root.visible).toBe(false);effect.dispose();
   expect(wateringFrame(2).pour).toBe(1);

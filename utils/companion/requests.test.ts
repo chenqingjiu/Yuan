@@ -363,6 +363,5 @@ it('uses the active role camera format for each outgoing request when switching 
   expect(companionPerformanceFormat('model', character, true)).toContain('wave: 挥手');
   expect(companionPerformanceFormat('model', character, true)).not.toMatch(/outfit|manual/);
   expect(companionPerformanceFormat('model', character, false)).not.toContain('AVATAR');
-  expect(companionPerformanceFormat('date', character, true)).toContain('emotion=happy');
   expect(companionPerformanceFormat('chibi', character, true)).not.toContain('AVATAR');
 });

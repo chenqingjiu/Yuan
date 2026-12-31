@@ -97,7 +97,7 @@ function setup(overrides: {
     saveGrants: async (next) => { saved = next; },
     storage,
     data,
-    ui,
+    ui: ui as any,
     audio,
     usage: { get: () => ({ ...counts }), add: (kind) => { counts[kind] = (counts[kind] ?? 0) + 1; } },
     track,
@@ -107,7 +107,7 @@ function setup(overrides: {
     openChat,
   });
   const call = (method: string, args: unknown[] = [], tap = false, taps?: number) => host.call(method, args, taps === undefined ? { tap } : { tap, taps });
-  return { host, call, ui, data, storage, audio, counts, track, openChat, ensureRequired: host.ensureRequired, dispose: host.dispose, grants: () => saved, advance: (ms: number) => { time += ms; } };
+  return { host, call, ui: ui as any, data, storage, audio, counts, track, openChat, ensureRequired: host.ensureRequired, dispose: host.dispose, grants: () => saved, advance: (ms: number) => { time += ms; } };
 }
 
 const generate = (ctx: ReturnType<typeof setup>, request: Record<string, unknown>, tap = false) => ctx.call('model.generate', [request], tap);
@@ -942,7 +942,7 @@ describe('写入', () => {
     await write(ctx, 'say', { character: 'c1', text: '嗨' }, 1);
     await write(ctx, 'note', { character: 'c1', text: '留言' });
     expect(ctx.ui.confirmWrite).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(ctx.ui.confirmWrite).mock.calls.every(([request]) => request.canSkip === false)).toBe(true);
+    expect(vi.mocked(ctx.ui.confirmWrite).mock.calls.every(([request]: any[]) => request.canSkip === false)).toBe(true);
     // 选「不再询问」也不记
     vi.mocked(ctx.ui.confirmWrite).mockResolvedValueOnce('always');
     await write(ctx, 'say', { character: 'c1', text: '嗨' }, 2);
@@ -1192,7 +1192,7 @@ describe('识图和语音合成的确认', () => {
     await describeImage(ctx, { purpose: 'look', image: IMAGE }, true);
     await speak(ctx, { purpose: 'read', character: 'c1', text: '晚安' }, true);
     expect(ctx.ui.confirmModel).toHaveBeenCalledTimes(3);
-    expect(vi.mocked(ctx.ui.confirmModel).mock.calls.every(([request]) => request.canSkip === false)).toBe(true);
+    expect(vi.mocked(ctx.ui.confirmModel).mock.calls.every(([request]: any[]) => request.canSkip === false)).toBe(true);
     // 对话照旧不问
     await generate(ctx, { purpose: 'ask', prompt: 'hi' }, true);
     expect(ctx.ui.confirmModel).toHaveBeenCalledTimes(3);

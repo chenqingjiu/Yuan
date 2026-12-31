@@ -9,7 +9,6 @@
  *   - 日志里不许出现 token
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-// @ts-expect-error 中心 worker 是纯 JS 单文件，仓库没开 allowJs
 import worker from './index.js';
 
 const TOKEN = 'Bearer cf-token-must-not-leak';

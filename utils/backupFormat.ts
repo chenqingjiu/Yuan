@@ -126,7 +126,7 @@ export async function assertBackupStillReadable(zip: ZipFileReader): Promise<voi
         else await zip.verify?.();
     } catch (error) {
         if (!(error instanceof BackupCorruptError)) throw error;
-        throw new DOMException('备份文件已经读不出来了（可能被系统收回或移走），恢复已中止，请重新选择备份文件再导入。', 'NotReadableError');
+        throw new DOMException('备份文件已无法读取（可能被系统收回或移走），恢复已中止，请重新选择备份文件再导入。', 'NotReadableError');
     }
 }
 
@@ -345,7 +345,8 @@ export interface AssembleV2Options {
     onShardProgress?: (field: string, fieldIndex: number, fieldTotal: number, fraction?: number) => void;
     onVerifyRows?: (field: string, done: number, total: number, fraction: number) => void;
     /** 每读出一个数组字段都过一遍（写库前校验时一次，真正用到时再一次），可就地改写；抛错即中止 */
-    onFieldRead?: (field: string, rows: any[]) => Promise<void> | void;
+    onFieldRead?: (field: string, rows: any[], checking?: boolean) => Promise<void> | void;
+    rowBytes?: (row: any) => number;
     /** 指定钩子使用的字段，其余字段可以直接逐页消费。 */
     onFieldReadFor?: string;
 }
@@ -453,7 +454,7 @@ async function openV2Backup(
             const name = shardFileName(field, p);
             const entry = zip.file(name);
             if (!entry) {
-                throw new Error(`损坏的备份包：manifest 声明了 ${name} 但 zip 里没有，已中止导入（数据未改动）。`);
+                throw new Error(`损坏的备份包：manifest 声明了 ${name}，但 zip 中缺少该文件，已中止导入（数据未改动）。`);
             }
             weight += entry.uncompressedSize ?? 0;
         }
@@ -493,13 +494,14 @@ async function openV2Backup(
         }
     }
     const needsHook = (field: string) => !!options.onFieldRead && (!options.onFieldReadFor || options.onFieldReadFor === field);
+    let verifying = true;
     const streamField = (field: string) => (field === 'memoryNodes' || field === 'memoryLinks' || field === 'messages') && !needsHook(field);
     const readField = async (field: string): Promise<any[]> => {
         const arr: any[] = [];
         for await (const chunk of readPages(field)) {
             for (const item of chunk) arr.push(item);
         }
-        if (needsHook(field)) await options.onFieldRead!(field, arr);
+        if (needsHook(field)) await options.onFieldRead!(field, arr, verifying);
         return arr;
     };
 
@@ -547,7 +549,7 @@ async function openV2Backup(
             }
             return { memoryId: e.memoryId, charId: e.charId, dimensions: e.dimensions, model: e.model, vector };
         });
-        if (needsHook('memoryVectors')) await options.onFieldRead!('memoryVectors', vectors);
+        if (needsHook('memoryVectors')) await options.onFieldRead!('memoryVectors', vectors, verifying);
         return vectors;
     };
 
@@ -557,6 +559,12 @@ async function openV2Backup(
     for (let fi = 0; fi < fields.length; fi++) {
         const field = fields[fi];
         const weight = verifyWeights.get(field)!;
+        if (stores[field].parts === 0) {
+            // 没有分片的空数组：不用读，也不该触发 onFieldRead 的占位回调。
+            verifiedWeight += weight;
+            if (weight) options.onShardProgress?.(field, fi, fields.length, verifiedWeight / verifyTotal);
+            continue;
+        }
         if (!needsHook(field)) {
             let seen = 0, lastReport = -Infinity;
             let ordered = streamField(field);
@@ -602,6 +610,7 @@ async function openV2Backup(
     }
 
     aborted = '恢复已中断，请重新导入此备份。';
+    verifying = false;
 
     // 没有分片的字段就是空数组，不用占位。
     for (const field of fields) {
@@ -640,8 +649,21 @@ export async function openLegacyBackup(zip: ZipFileReader, options: AssembleV2Op
     const data = JSON.parse(await dataFile.async('string'));
     if (data && typeof data === 'object') {
         for (const [field, rows] of Object.entries(data)) {
-            if (Array.isArray(rows) && (!options.onFieldReadFor || options.onFieldReadFor === field)) await options.onFieldRead?.(field, rows);
+            if (Array.isArray(rows) && (!options.onFieldReadFor || options.onFieldReadFor === field)) await options.onFieldRead?.(field, rows, false);
         }
     }
     return data;
+}
+
+/** 旧的单用户备份包是哪种样式、媒体包带不带图片补丁，只读清单。旧包没有清单、或清单有误（交给正式读包时报错）时为空。 */
+export async function readBackupSummary(zip: ZipFileReader): Promise<{ mode?: 'full' | 'text_only' | 'media_only'; patched?: boolean; /** 角色分片，核对归属用。 */ characterPaths?: string[] }> {
+    const text = await zip.file('manifest.json')?.async('string');
+    if (!text) return {};
+    try {
+        const { mode, stores } = JSON.parse(text) as BackupManifest;
+        const field = mode === 'media_only' ? 'mediaAssets' : 'characters';
+        const characterPaths = stores?.[field] && Array.from({ length: stores[field].parts }, (_, index) => shardFileName(field, index));
+        return { ...(mode === 'media_only' ? { mode, patched: stores?.imagePatches !== undefined }
+            : mode === 'full' || mode === 'text_only' ? { mode } : {}), ...(characterPaths && { characterPaths }) };
+    } catch { return {}; } // 随后 openLegacyBackup 会按损坏的清单报错
 }

@@ -255,7 +255,7 @@ describe('自由活动：SAR 活动室', () => {
         }
         expect(kinds.size).toBeGreaterThanOrEqual(3);
         const { listings, requests } = readFishingMarketState();
-        expect([...listings, ...requests].some(p => p.encounterResult?.participantId === one.id && p.encounterResult.reaction)).toBe(true);
+        expect([...listings, ...requests].some(p => p.encounterResult?.participantId === one.id && p.encounterResult?.reaction)).toBe(true);
     });
 
     it('恐龙箱庭：续写、挪动、留便签三种动作都能落盘', async () => {

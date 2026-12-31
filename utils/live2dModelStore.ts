@@ -11,6 +11,13 @@ export type Live2DAction = Live2DAvatarConfig['actions'][number];
 export type Live2DActionPermission = Live2DAction['permission'];
 export type Live2DActionParameterValue = NonNullable<Live2DAction['parameterValues']>[number];
 
+export function live2DActionParameterIds(action: Live2DAction, runtime?: Record<string, string[]>): string[] {
+  if (Array.isArray(action.authoredMotion?.Curves)) {
+    return action.authoredMotion.Curves.filter(curve => curve?.Target === 'Parameter' && typeof curve.Id === 'string').map(curve => curve.Id);
+  }
+  return action.parameterIds || runtime?.[action.id] || [];
+}
+
 export interface Live2DMissingFileDetail {
   /** Reference exactly as written in model3/vtube JSON. */
   reference: string;
@@ -1780,11 +1787,11 @@ export const buildLive2DPerformanceMix = (
       motions.push(candidate);
       continue;
     }
-    const candidateIds = new Set(candidate.parameterIds || runtimeParameterIds[candidate.id] || []);
+    const candidateIds = new Set(live2DActionParameterIds(candidate, runtimeParameterIds));
     if (!candidateIds.size) continue;
     const disjoint = motions.every(active => {
-      if (active.group && candidate.group && active.group === candidate.group) return false;
-      const activeIds = active.parameterIds || runtimeParameterIds[active.id] || [];
+      if (!active.authoredMotion && !candidate.authoredMotion && active.group && candidate.group && active.group === candidate.group) return false;
+      const activeIds = live2DActionParameterIds(active, runtimeParameterIds);
       return activeIds.length > 0 && activeIds.every(id => !candidateIds.has(id));
     });
     if (disjoint) motions.push(candidate);

@@ -12,12 +12,12 @@ describe('mirror activities',()=>{
  it('faces the dresser into the room and provides a valid body-2 standing space',()=>{
   const {r}=setup(),dresser=r.items.find(i=>i.assetId==='bedroom_ref_dresser')!,top=r.items.find(i=>i.supportId===dresser.id)!;
   expect(dresser.rotation).toBe(270);
-  const [pose]=mirrorActivities(r,catalog,{headWidth:1.5,headBottom:1.65,headTop:2.9}).filter(a=>a.itemId===top.id);
+  const [pose]=mirrorActivities(r,catalog,{headWidth:1.5,headBottom:1.65,headTop:2.9}).filter((a: any)=>a.itemId===top.id);
   expect(pose.reason).toBe('');expect(pose.position[0]).toBeLessThan(dresser.x);
   expect(Math.sin(pose.rotation)).toBeCloseTo(1);
  });
  it('offers admire alone, and outfit only with a placed wardrobe in the same room',()=>{
-  const {r,mirror,wardrobe}=setup(),before=structuredClone(r),labels=()=>furnitureInteractions(r,catalog,mirror.id).map(a=>a.label);
+  const {r,mirror,wardrobe}=setup(),before=structuredClone(r),labels=()=>furnitureInteractions(r,catalog,mirror.id).map((a: any)=>a.label);
   expect(labels()).toEqual(['臭美','穿搭']);expect(r).toEqual(before);
   wardrobe.stored=true;expect(labels()).toEqual(['臭美']);
   wardrobe.stored=false;wardrobe.ownerRoomId='other-room';mirror.ownerRoomId=r.id;
@@ -29,13 +29,13 @@ describe('mirror activities',()=>{
  it('does not offer a standing spot that navigation rejects',()=>{
   const {r}=setup();
   const acts=mirrorActivities(r,catalog,{canStand:()=>false});
-  expect(acts.length).toBeGreaterThan(0);expect(acts.every(a=>a.reason)).toBe(true);
-  expect(acts.filter(a=>a.kind==='mirror-outfit').every(a=>!a.wardrobePose)).toBe(true);
+  expect(acts.length).toBeGreaterThan(0);expect(acts.every((a: any)=>a.reason)).toBe(true);
+  expect(acts.filter((a: any)=>a.kind==='mirror-outfit').every((a: any)=>!a.wardrobePose)).toBe(true);
  });
  it('reaches the bedroom wardrobe even when its exact safe endpoint rounds into furniture',()=>{
   const {r,mirror}=setup(),profile={headWidth:1.5,headBottom:1.748,headTop:2.812};
   const map=walkingMap({rooms:[r]},r.level,catalog,profile);
-  const a=mirrorActivities(r,catalog,{...profile,canStand:p=>map.free(p[0],p[2])}).find(a=>a.itemId===mirror.id&&a.kind==='mirror-outfit')!;
+  const a=mirrorActivities(r,catalog,{...profile,canStand:(p: any)=>map.free(p[0],p[2])}).find((a: any)=>a.itemId===mirror.id&&a.kind==='mirror-outfit')!;
   const start=[a.position[0],a.position[2]],end=[a.wardrobePose!.position[0],a.wardrobePose!.position[2]];
   expect(map.free(...end)).toBe(true);expect(map.free(...end.map(v=>Math.round(v/.2)*.2))).toBe(false);
   for(const [from,to]of [[start,end],[end,start]]){
@@ -55,12 +55,12 @@ describe('mirror activities',()=>{
  });
  it('retains owner and support dependencies, without putting mirror actions on a wardrobe',()=>{
   const {r,mirror,wardrobe}=setup();const acts=mirrorActivities(r,catalog,{headWidth:1.8});
-  expect(acts.find(a=>a.itemId===mirror.id&&a.kind==='mirror-outfit')!.dependencies).toContain(wardrobe.id);
+  expect(acts.find((a: any)=>a.itemId===mirror.id&&a.kind==='mirror-outfit')!.dependencies).toContain(wardrobe.id);
   expect(furnitureInteractions(r,catalog,wardrobe.id,{activities:acts})).toEqual([]);
   const top=r.items.find(i=>i.assetId==='bedroom_ref_dresser_top')!;
-  expect(acts.find(a=>a.itemId===top.id)!.dependencies).toContain(top.supportId);
+  expect(acts.find((a: any)=>a.itemId===top.id)!.dependencies).toContain(top.supportId);
   r.items.find(i=>i.id===top.supportId)!.stored=true;
-  expect(mirrorActivities(r,catalog).some(a=>a.itemId===top.id)).toBe(false);
+  expect(mirrorActivities(r,catalog).some((a: any)=>a.itemId===top.id)).toBe(false);
  });
  it('keeps both gestures distinct, finite and inside rigid hand reach',()=>{
   expect(mirrorFrame('mirror-admire',1)).not.toEqual(mirrorFrame('mirror-outfit',1));

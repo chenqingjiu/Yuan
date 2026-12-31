@@ -1661,7 +1661,7 @@ async function importUserSpacesUnderLease(zip: any, allowBackendConnection: bool
         rawSpaceStorage.removeItem(USER_LOCATION_STORAGE_KEY);
         (await import('./userLocation')).invalidateUserLocationContext();
     }
-    for (const [index, target] of secretTargets.entries()) restoreLocalSecrets(target.storage, keptSecrets[index]);
+    for (const [index, target] of secretTargets.entries()) await restoreLocalSecrets(target, keptSecrets[index]);
     // 本机的镜像里只留这次恢复没有动过的键：清掉的不能再被补回来，改写过的等下次打开时重拍。
     for (const { db, touched } of mirrors) await retry(() => forgetMirroredKeys(db, key => isSharedSpaceKey(key) ? Object.hasOwn(settings, key) || clearsSettings && restorable(key) : touched(key)));
     const unfilled = [...new Set(keptSecrets.flatMap(kept => [...kept.unfilled]))];

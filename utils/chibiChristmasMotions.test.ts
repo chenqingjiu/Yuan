@@ -8,7 +8,6 @@ import {dressApprovedWardrobe} from '../apps/room3d/chibi/approvedClothing';
 import {christmasMotions} from '../apps/room3d/chibi/christmasMotions';
 import {createSocialScene} from '../apps/room3d/chibi/selectedSocial';
 import {homeSocialActionAllowed} from '../apps/room3d/homeRomance';
-// @ts-expect-error Runtime JS module.
 import {createPhotoSession} from '../apps/room3d/photoSession.js';
 import type {ChibiVisitor} from '../apps/room3d/chibi/visitor';
 

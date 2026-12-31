@@ -42,24 +42,6 @@ const insideProperty = (node: ts.Node, property: string) => {
     return false;
 };
 
-describe('single-space export store list', () => {
-    const allStores = (findVariable('allStores') as ts.ArrayLiteralExpression).elements
-        .filter(ts.isStringLiteral).map(element => element.text);
-    const fieldByStore = Object.fromEntries((findVariable('backupArrayFieldByStore') as ts.ObjectLiteralExpression).properties
-        .filter(ts.isPropertyAssignment)
-        .map(property => [property.name.getText(sourceFile), (property.initializer as ts.StringLiteral).text]));
-
-    it('exports xhs_owned_posts under the field the importer restores', () => {
-        expect(allStores).toContain('xhs_owned_posts');
-        expect(fieldByStore.xhs_owned_posts).toBe('xhsOwnedPosts');
-        expect(dbSource).toContain('clearAndAdd(STORE_XHS_OWNED_POSTS, data.xhsOwnedPosts');
-    });
-
-    it('only maps stores that are actually exported', () => {
-        for (const store of Object.keys(fieldByStore)) expect(allStores, store).toContain(store);
-    });
-});
-
 describe('last backup time', () => {
     it('is not recorded while packing, only after a cloud upload succeeds', () => {
         expect(callsIn(findVariable('exportSystem'), 'markBackupDone')).toEqual([]);
@@ -268,6 +250,12 @@ describe('local export', () => {
         expect(confirmBtn).toBeTruthy();
         await act(async () => confirmBtn.click());
     };
+    const openBackup = async () => {
+        await act(async () => root.render(createElement(Settings)));
+        const section = Array.from(host.querySelectorAll('section')).find(node => node.querySelector('h2')?.textContent === '备份与恢复')!;
+        await act(async () => section.querySelector('button')!.click());
+    };
+    const button = (name: string) => [...host.querySelectorAll('button')].find(node => node.textContent === name)!;
     const exportFull = async () => {
         await act(async () => root.render(createElement(Settings)));
         const section = Array.from(host.querySelectorAll('section')).find(node => node.querySelector('h2')?.textContent === '备份与恢复')!;

@@ -32,7 +32,7 @@ async function main(){
  function draw(){
   const width=innerWidth,height=Math.min(620,Math.max(320,innerWidth*.5));renderer.setSize(width,height,false);renderer.domElement.style.height=`${height}px`;
   camera.aspect=(width/3)/height;camera.position.set(side?6.5:0,2.1,side?0:6.5);camera.lookAt(0,1.35,0);camera.updateProjectionMatrix();
-  mixers.forEach((m,i)=>{actions[i].paused=false;m.setTime(time);});skins.forEach(s=>{s.boundingBox=null;s.boundingSphere=null;});
+  mixers.forEach((m,i)=>{actions[i].paused=false;m.setTime(time);});skins.forEach(s=>{(s as any).boundingBox=null;(s as any).boundingSphere=null;});
   renderer.setScissorTest(true);scenes.forEach((scene,i)=>{renderer.setViewport(i*width/3,0,width/3,height);renderer.setScissor(i*width/3,0,width/3,height);renderer.render(scene,camera);});renderer.setScissorTest(false);
   slider.value=String(time);status.textContent=`${time.toFixed(2)} / ${original.duration.toFixed(2)} 秒`;
  }

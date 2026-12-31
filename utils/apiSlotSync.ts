@@ -12,6 +12,7 @@ import type { APIConfig, ApiPreset, CharacterProfile, DialogueApiConfig } from '
 import { openCollaborationSpace } from '../features/collaboration/store';
 import type { CollaborationApiProfile, CollaborationSettings } from '../features/collaboration/types';
 import {
+  EMOTION_API_MIGRATED_KEY,
   autoBindUniquePreset,
   computeSlotPresetFp,
   isBlankApiSlot,
@@ -344,4 +345,20 @@ export async function autoBindLegacyStorageSlotsOnce(presets: readonly ApiPreset
   }
 
   return { updatedCharacters };
+}
+
+/**
+ * 情绪 API 收敛进全局的一次性迁移：返回要写进全局的情绪 API，没有可迁的返回 undefined。
+ * 每台设备只认第一次调用：之后全局留空就是用户选了跟随主 API。
+ */
+export function claimEmotionApiMigration(
+  storage: Pick<Storage, 'getItem' | 'setItem'>,
+  currentEmotionApi: DialogueApiConfig | undefined,
+  characters: readonly CharacterProfile[],
+  presets: readonly ApiPreset[],
+): DialogueApiConfig | undefined {
+  const alreadyDone = storage.getItem(EMOTION_API_MIGRATED_KEY) === '1';
+  storage.setItem(EMOTION_API_MIGRATED_KEY, '1');
+  if (alreadyDone || currentEmotionApi) return undefined;
+  return pickMigratedGlobalEmotionApi(characters, presets);
 }

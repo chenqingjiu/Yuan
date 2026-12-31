@@ -7,7 +7,7 @@ import {createHome,validateHome,findPlace,moveFurniture,placementError,furniture
 import {roomPlants} from '../apps/room3d/watering.js';
 const catalog=[...catalogData,...BUILDING_ASSETS],windowAsset=catalog.find(a=>a.id==='wooden_window')!;
 const windowItem={id:'win',assetId:'wooden_window',x:0,y:2,z:0,rotation:0,color:'#91C9F4',stored:false};
-const room=(items:any[]=[])=>({id:'room',items});
+const room=(items:any[]=[])=>({id:'room',items}) as any;
 describe('plant category and shared watering contract',()=>{
  it('requires both floor placement and watering capability',()=>{
   expect(furnitureType(catalog.find(a=>a.id==='monstera')!)).toBe('plants');

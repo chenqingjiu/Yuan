@@ -165,7 +165,7 @@ describe('purgeCharCloudState', () => {
   });
 
   it('默认走全量清单：每种用途的凭据全删（含云端生成那两行）、在飞的门牌整理也撤', async () => {
-    inFlight.current = { jobId: 'job-1', at: Date.now(), snapshotAt: Date.now(), uuid: 'u-plate' };
+    setInFlight();
     await purgeCharCloudState(charWith({ enabled: true }));
 
     expect(ActiveMsgClient.deleteLlmCredentials).toHaveBeenCalledWith({

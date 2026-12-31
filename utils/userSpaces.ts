@@ -89,6 +89,7 @@ const sharedKeys = new Set([
     'os_user_location_privacy_v1', 'os_remote_vector_config', 'os_cloud_backup_config', 'os_backup_preferences_v1', 'os_realtime_config',
     'sully_proxy_worker_url', 'sully_proxy_worker_url_v1', 'push_vapid_v1',
     'sully_music_cfg_v1', 'os_first_use_memory_guide_v1', 'os_first_use_skip_vector_v1', 'os_first_use_main_api_for_memory_v1', 'sullyos_backup_reminder', 'os_thinking_help_seen_v1',
+    'world_home_api',
     'sully_firecrawl_api_key',
     // 自定义 App 联网代理的地址与密钥：各用户空间共用一份，密钥由 backupSecrets.ts 登记
     'sullyos_custom_app_proxy_v1',

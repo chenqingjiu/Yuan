@@ -122,7 +122,7 @@ describe('apiSlots 预设引用、快照指纹与自动保存校验', () => {
   it('detachSlotFromPreset 用当前有效预设值预填自定义表单并彻底剥离 presetId', () => {
     const preset = makePreset();
     const slot = slotFromPreset(preset);
-    const updatedPreset = makePreset({ config: { model: 'claude-haiku-4-5' } });
+    const updatedPreset = makePreset({ config: { model: 'claude-haiku-4-5' } as any });
     const detached = detachSlotFromPreset(slot, [updatedPreset]);
     expect(detached.presetId).toBeUndefined();
     expect(detached.presetFp).toBeUndefined();

@@ -175,7 +175,7 @@ describe('撤销审核', () => {
         expect((await f.list()).value).toEqual({ v: 1, reviewed: [other, fingerprint].sort(), restricted: {}, revoked: {} });
         expect(new Uint8Array(await (await f.call(`/packages/${fingerprint}.zip`)).arrayBuffer())).toEqual(await packedOf(zip));
         const row = f.db.prepare('SELECT status, revoke_reason, revoker_discord_id, revoked_at FROM apps WHERE fingerprint = ?').get(fingerprint);
-        expect({ ...row }).toEqual({ status: 'reviewed', revoke_reason: null, revoker_discord_id: null, revoked_at: null });
+        expect({ ...(row as any) }).toEqual({ status: 'reviewed', revoke_reason: null, revoker_discord_id: null, revoked_at: null });
     });
 
     it('没登记过的指纹 404；原因为空、太长或带控制字符 400', async () => {
@@ -274,7 +274,7 @@ describe('验包与帖子地址', () => {
         expect(value).toEqual({ fingerprint, postUrl: withMessage, status: 'reviewed' });
         await f.revoke(fingerprint);
         expect((await f.admin('/admin/set-post', { fingerprint, postUrl: POST })).value).toEqual({ fingerprint, postUrl: POST, status: 'revoked' });
-        expect({ ...f.db.prepare('SELECT post_url, public_listing FROM apps').get() }).toEqual({ post_url: POST, public_listing: 0 });
+        expect({ ...(f.db.prepare('SELECT post_url, public_listing FROM apps').get() as any) }).toEqual({ post_url: POST, public_listing: 0 });
         // 重新通过时带回已记下的帖子
         expect((await f.approve()).value.postUrl).toBe(POST);
     });
@@ -618,7 +618,7 @@ describe('按作者撤销', () => {
         const again = await f.admin('/admin/revoke-author', { authorId: AUTHOR, reason: '滥用', reviewerId: REVIEWER });
         expect(again.value).toEqual({ count: 0, cleanupFailed: false, revoked: [] });
         // 原因没被第二次覆盖
-        expect({ ...f.db.prepare('SELECT revoke_reason FROM apps WHERE fingerprint = ?').get(earlier) }).toEqual({ revoke_reason: '早就撤了' });
+        expect({ ...(f.db.prepare('SELECT revoke_reason FROM apps WHERE fingerprint = ?').get(earlier) as any) }).toEqual({ revoke_reason: '早就撤了' });
     });
 
     it('删 R2 失败时照样回撤销清单并标出来，再执行一次能把留下的对象删掉', async () => {
@@ -678,7 +678,7 @@ describe('公开接口', () => {
 
 describe('截图', () => {
     const shotRows = (f: ReturnType<typeof fixture>) => f.db.prepare('SELECT app_id, author_discord_id, position, sha256 FROM app_screenshots ORDER BY app_id, position').all()
-        .map(row => ({ ...row }));
+        .map(row => ({ ...(row as any) }));
     const update = (f: ReturnType<typeof fixture>, body: Record<string, unknown>) => f.change('screenshots', body);
 
     it('送审时附图：按顺序存进 R2 和登记，目录、查询、/screenshots 都按顺序列出', async () => {
@@ -863,7 +863,7 @@ describe('敏感内容标签', () => {
         expect(res.status).toBe(200);
         expect(value.contentFlags).toEqual(['adult', 'sensitive']);
         const flagged = value.fingerprint as string;
-        expect({ ...f.db.prepare('SELECT content_flags FROM apps WHERE fingerprint = ?').get(flagged) }).toEqual({ content_flags: '["adult","sensitive"]' });
+        expect({ ...(f.db.prepare('SELECT content_flags FROM apps WHERE fingerprint = ?').get(flagged) as any) }).toEqual({ content_flags: '["adult","sensitive"]' });
 
         // /list：无标的在 reviewed，带标的只在 restricted
         expect((await f.list()).value).toEqual({ v: 1, reviewed: [plainApp], restricted: { [flagged]: ['adult', 'sensitive'] }, revoked: {} });

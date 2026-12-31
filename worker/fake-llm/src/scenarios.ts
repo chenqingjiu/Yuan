@@ -217,7 +217,7 @@ const DEMO_LINES = [
 // 群聊导演模式要一份 [{charId, content}] 数组，纯文本会被判成「格式无法解析」。
 // 标题出自 utils/groupChat/prompts.ts buildDirectorInstruction，成员档案头出自 utils/groupChat/requestPipeline.ts。
 // 轮流发言模式每位成员单独请求、要的就是纯文本，不用特殊处理。
-const GROUP_DIRECTOR_MARK = '### 【AI 导演任务指令 (Director Mode)】';
+const GROUP_DIRECTOR_MARKS = ['### 【AI 导演任务指令 (Director Mode)】', '### 【群聊对话编排指令】'];
 const GROUP_MEMBER_ID = /<<< 角色档案 START: [^\n]*? \(ID: ([^)\n]+)\) >>>/g;
 
 // 小屋进门（apps/RoomApp.tsx initializeRoomState）要 JSON，纯文本会掉进降级，把每件家具写成英文占位。
@@ -228,7 +228,7 @@ function demoReply(ctx: Ctx): string {
     if (ctx.requestText.includes(ROOM_INIT_MARK)) {
         return JSON.stringify({ actorStatus: '在房间里', welcomeMessage: DEMO_LINES.join('\n'), items: {} });
     }
-    if (!ctx.requestText.includes(GROUP_DIRECTOR_MARK)) return DEMO_LINES.join('\n');
+    if (!GROUP_DIRECTOR_MARKS.some(mark => ctx.requestText.includes(mark))) return DEMO_LINES.join('\n');
     const [first, second] = new Set([...ctx.requestText.matchAll(GROUP_MEMBER_ID)].map(m => m[1]));
     // 认不出成员时只能回纯文本，App 会提示格式无法解析
     if (!first) return DEMO_LINES.join('\n');

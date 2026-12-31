@@ -21,7 +21,7 @@ describe('larger room footprint and visible neighbors',()=>{
  });
  it('shows closed adjacent rooms without merging them or allowing passage, excluding other floors',()=>{
   const h=createHome(catalog),a=h.rooms[0];a.items=[];const b=addRoom(h,'right');addRoom(h,'up');
-  expect(displayRooms(h,a).map(r=>r.id)).toEqual([a.id,b.id]);expect(roomGroups(h,catalog)).toHaveLength(3);
+  expect(displayRooms(h,a).map((r: any)=>r.id)).toEqual([a.id,b.id]);expect(roomGroups(h,catalog)).toHaveLength(3);
   expect(findWalkPath(walkingMap(h,0,catalog),[0,0],[ROOM_STEP.x,0])).toBeNull();
   setBoundary(h,a.id,'right',{kind:'open'},catalog);expect(findWalkPath(walkingMap(h,0,catalog),[0,0],[ROOM_STEP.x,0])).not.toBeNull();
  });
@@ -32,7 +32,7 @@ describe('larger room footprint and visible neighbors',()=>{
   r.items.push(piece('wooden_window',{x:-2.80,z:.3,y:2,rotation:90,color:'#91C9F4'}));
   const original=structuredClone(h),next=validateHome(h,catalog),nr=next.rooms[0];
   expect(h).toEqual(original);expect(next.roomSizeVersion).toBe(2);expect(validateHome(next,catalog)).toEqual(next);
-  expect(nr.items.slice(0,originalFurniture.length)).toEqual(originalFurniture);expect(gamingActivities(nr,catalog).find(a=>a.kind==='stream')?.reason).toBe('');
+  expect(nr.items.slice(0,originalFurniture.length)).toEqual(originalFurniture);expect(gamingActivities(nr,catalog).find((a: any)=>a.kind==='stream')?.reason).toBe('');
   const wall=nr.items.find(i=>i.assetId==='wall_fence')!,win=nr.items.find(i=>i.assetId==='wooden_window')!;
   expect(buildingEdge(wall)).toBe('right');expect(wall.length).toBeCloseTo(7.95);expect(nr.boundaries!.back!.door!.at).toBeCloseTo(.9);expect(nr.boundaries!.back!.door!.width).toBe(2);
   expect(win.stored).toBe(false);expect(win.color).toBe('#91C9F4');expect(wallPlacementError(win,catalog.find(a=>a.id==='wooden_window'),nr,catalog)).toBe('');

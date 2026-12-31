@@ -150,7 +150,7 @@ it('updateGroup 等待期间群改了名、换了成员不被盖回，解散的�
     const staleUpdate = ref.os.updateGroup; // 归档话题盒那一轮等模型时一直拿着的旧闭包
     await act(async () => { await ref.os.updateGroup(id, { name: '新名', members: ['a'] }); });
     let updated: unknown;
-    await act(async () => { updated = await staleUpdate(id, latest => ({ topicBoxes: [...(latest.topicBoxes ?? []), { id: 't1' } as any] })); });
+    await act(async () => { updated = await staleUpdate(id, (latest: any) => ({ topicBoxes: [...(latest.topicBoxes ?? []), { id: 't1' } as any] })); });
     expect(updated).toMatchObject({ name: '新名', members: ['a'], topicBoxes: [{ id: 't1' }] });
     expect(ref.os.groups).toEqual([updated]);
     expect(await DB.getGroups()).toEqual([updated]);

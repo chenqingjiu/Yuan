@@ -224,3 +224,16 @@ export const selectCharacterContextMessages = (messages: Message[], char: Charac
     computeContextRangeSnapshot(messages, (char.contextRangePolicyVersion || 0) >= 1 ? char : {
         ...char, contextUserStartMessageId: char.contextUserStartMessageId ?? char.hideBeforeMessageId,
     }, hwm).messages;
+
+/**
+ * 和这个角色最近一次往来的时间，没有返回 undefined。includeProcessed：已经归档进记忆宫殿的也算。
+ * 按时间取，不按编号：晚到的回复编号最大，时间却在它自己那一轮。
+ */
+export const readLastMessageAt = async (charId: string, includeProcessed = false): Promise<number | undefined> => {
+    const messages = await DB.getRecentMessagesByCharId(charId, 20, includeProcessed);
+    const times = messages
+        .map(message => message.timestamp)
+        .filter((timestamp): timestamp is number => typeof timestamp === 'number' && Number.isFinite(timestamp))
+        .sort((a, b) => a - b);
+    return times.at(-1);
+};

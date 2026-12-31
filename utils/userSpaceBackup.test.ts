@@ -21,7 +21,6 @@ import { canMigrateLocalKey } from './independentUserRemap';
 import { MIRRORED_KEYS } from './lsMirror';
 import { SELF_PET_ID } from './desktopPet/self';
 import { releasedPets } from './desktopPet/petRecord';
-import { storyReceipt } from './storySummaryBoxes';
 
 beforeEach(async () => {
     localStorage.clear();

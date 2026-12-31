@@ -106,6 +106,7 @@ describe('便利贴与窗台期盼的分寸措辞', () => {
             compressionCount: 1,
             createdAt,
             updatedAt: createdAt,
+            lastCompressedAt: null,
         });
 
         const out = await expandAndFormat(

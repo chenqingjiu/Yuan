@@ -57,9 +57,9 @@ it('面板上删除时段按库里最新的改：固定约定不写进日程，�
     const covered = { startTime: '08:30', activity: '早餐' }, walk = { startTime: '16:00', activity: '散步' }, dinner = { startTime: '19:00', activity: '晚饭' };
     await DB.saveAnniversary(entry);
     await DB.saveDailySchedule({ id: entry.charId + '_2028-01-01', date: '2028-01-01', charId: entry.charId, generatedAt: at.getTime(), slots: [covered, walk, dinner] });
-    const updated = await updateShownSchedule((await read())!, latest => ({ ...latest, slots: latest.slots.filter(slot => slot.activity !== '散步') }));
+    const updated = await updateShownSchedule((await read())!, (latest: any) => ({ ...latest, slots: latest.slots.filter((slot: any) => slot.activity !== '散步') }));
     expect(updated).toEqual(await read());
-    expect(updated!.slots.map(slot => slot.activity)).toEqual(['一起看电影', '晚饭']);
+    expect(updated!.slots.map((slot: any) => slot.activity)).toEqual(['一起看电影', '晚饭']);
     expect((await DB.getDailySchedule(entry.charId, '2028-01-01'))!.slots).toEqual([covered, dinner]);
 });
 

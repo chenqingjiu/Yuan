@@ -327,7 +327,7 @@ describe('写回', () => {
         await digest();
         expect(await land(reply(ACTIONS))).toBe('landed');
         const cloud = await shape();
-        const cloudPlates = h.plates.mock.calls[0].slice(1, 3).concat([h.plates.mock.calls[0][4]] as any);
+        const cloudPlates = (h.plates.mock.calls[0] as any[]).slice(1, 3).concat([(h.plates.mock.calls[0] as any[])[4]]);
         expect(cloud.nodes.join()).toContain('越想越重');
         expect(pending()).toBeNull();
 
@@ -336,7 +336,7 @@ describe('写回', () => {
         vi.spyOn(safeApi, 'safeFetchJson').mockResolvedValue(reply(ACTIONS));
         await digest();
         expect(cloud).toEqual(await shape());
-        expect(h.plates.mock.calls[1].slice(1, 3).concat([h.plates.mock.calls[1][4]] as any)).toEqual(cloudPlates);
+        expect((h.plates.mock.calls[1] as any[]).slice(1, 3).concat([(h.plates.mock.calls[1] as any[])[4]])).toEqual(cloudPlates);
     });
 
     it('等结果期间改过、删掉的条目不参与写回也不打标，其余照写；期盼已有结局的不动', async () => {

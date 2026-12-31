@@ -126,7 +126,7 @@ describe('collaboration context isolation', () => {
       id: 'upload', sessionId: 'session-a', role: 'user', content: '请读完这份文件', createdAt: 1,
       attachments: [{ id: 'att', assetId: 'asset', kind: 'source', name: '长文件.md', mimeType: 'text/markdown', size: 1, createdAt: 1, extractedText: body }],
     }]);
-    const chunkMessages = messages.filter(message => message.role === 'system' && message.content.startsWith('### 附件正文分块'));
+    const chunkMessages = messages.filter(message => message.role === 'system' && typeof message.content === 'string' && message.content.startsWith('### 附件正文分块'));
     expect(chunkMessages.length).toBeGreaterThan(1);
     expect(chunkMessages.every(message => typeof message.content === 'string' && message.content.length < 13_000)).toBe(true);
     const joined = chunkMessages.map(message => String(message.content).split('\n\n').slice(1).join('\n\n')).join('');

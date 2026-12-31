@@ -1,5 +1,5 @@
-import { CharacterProfile, DailySchedule } from '../types';
-import { contractSlotsForDay, overlayContractSlots } from './contractAppointments';
+import { CharacterProfile, DailySchedule, ScheduleSlot } from '../types';
+import { contractSlotsForDay, overlayContractSlots, stripContractSlots } from './contractAppointments';
 import { DB } from './db';
 import { getLocalDateKey } from './localDate';
 import { fnv1a32Hex } from './memoryPalace/trace';
@@ -72,4 +72,32 @@ export function getDailyScheduleForChar(
     at: Date = new Date(),
 ): Promise<DailySchedule | null> {
     return getLocalDailySchedule(char.id, at, resolveCharTimeZone(char));
+}
+
+/**
+ * 用户在日程面板上的修改：在库里最新的那份上改，不把界面手里的整份写回。
+ * change 拿到的和返回的都带固定约定，与界面看到的一致；返回 null 表示要改的已经不在，不写入。
+ */
+export async function updateShownSchedule(shown: DailySchedule, change: (latest: DailySchedule) => DailySchedule | null): Promise<DailySchedule | null> {
+    const fixed = shown.slots.filter(slot => slot.contractSourceId).map(({ contractReplacedSlots: _, ...slot }) => slot);
+    const saved = await DB.updateDailySchedule(shown.charId, shown.date, current => {
+        const changed = change(overlayContractSlots(current, fixed));
+        return changed && stripContractSlots(changed);
+    });
+    return saved && overlayContractSlots(saved, fixed);
+}
+
+export function editDailyScheduleSlot(schedule: DailySchedule, index: number, edits: ScheduleSlot): DailySchedule {
+    const previous = schedule.slots[index];
+    if (!previous || previous.contractSourceId) return schedule;
+    const slot = { ...previous, ...edits };
+    if (slot.activity !== previous.activity || slot.description !== previous.description
+        || slot.location !== previous.location || slot.homePosition !== previous.homePosition) {
+        delete slot.innerThought;
+        delete slot.theater;
+    }
+    const slots = [...schedule.slots];
+    slots[index] = slot;
+    // 移到已有约定的时刻时，和下次从库中读取一样，立即由固定约定占位。
+    return overlayContractSlots({ ...schedule, slots }, slots.filter(s => s.contractSourceId));
 }

@@ -1,6 +1,5 @@
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-// @ts-expect-error jsdom is installed for tests without its separate declaration package.
 import {JSDOM} from 'jsdom';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 const source=readFileSync(new URL('../public/startup-recovery.js',import.meta.url),'utf8');

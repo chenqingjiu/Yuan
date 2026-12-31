@@ -1,6 +1,5 @@
 import type { Server } from 'node:http';
 import WebSocket, { WebSocketServer } from 'ws';
-// @ts-expect-error Shared standalone Worker runtime is JavaScript.
 import { attachDoubaoAsrRelay } from '../worker/index.js';
 
 /** Dev and preview share the production relay. Audio passes through memory only. */

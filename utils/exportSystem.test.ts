@@ -46,7 +46,7 @@ it('只有一个用户时导出同一种格式，写明是谁的数据', async (
 
 it('有多个用户时按所选范围导出，默认当前用户', async () => {
     saveUserSpaces([{ id: 'default', name: '甲' }, { id: 'u_other', name: '乙' }]);
-    const ids = async (options?: any) => (await readSpaceArchive(await app().exportSystem('text_only', options))).manifest.spaces.map((space: any) => space.id);
+    const ids = async (options?: any) => (await readSpaceArchive(await app().exportSystem('text_only', options) as any)).manifest.spaces.map((space: any) => space.id);
     expect(await ids()).toEqual(['default']);
     expect(await ids({ userScope: 'all' })).toEqual(['default', 'u_other']);
 });
@@ -147,7 +147,7 @@ it('媒体包整行带走的表，已发布的旧版本都认得；多出来的�
         zip.file(path, JSON.stringify([row]));
     }
     zip.file('user-spaces.json', JSON.stringify(manifest));
-    await app().importSystem(file(new Blob([await zip.generateAsync({ type: 'uint8array' })])));
+    await app().importSystem(file(new Blob([await zip.generateAsync({ type: 'uint8array' }) as any])));
 });
 
 it('导出留痕和「导入中」标记里没有用户名字，只写编号', async () => {

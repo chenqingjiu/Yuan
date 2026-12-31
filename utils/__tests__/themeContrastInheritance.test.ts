@@ -392,12 +392,12 @@ describe('theme contrast & style inheritance boundaries', () => {
             { className: 'sully-chat-root' },
             React.createElement('style', null, css),
             React.createElement(
-              ChatCardSurface,
+              ChatCardSurface as any,
               { message: qixiMsg },
               React.createElement('div', { 'data-testid': 'qixi-art', style: { backgroundColor: 'rgb(36, 20, 58)' } }, '七夕'),
             ),
             React.createElement(
-              ChatCardSurface,
+              ChatCardSurface as any,
               { message: like520Msg },
               React.createElement('div', { 'data-testid': 'l520-art', style: { backgroundColor: 'rgb(253, 246, 227)' } }, '520'),
             ),
@@ -456,7 +456,7 @@ describe('theme contrast & style inheritance boundaries', () => {
         React.createElement(
           'div',
           null,
-          React.createElement(ChatHeaderShell, {
+          React.createElement(ChatHeaderShell as any, {
             selectionMode: false,
             selectedCount: 0,
             onCancelSelection: noop,
@@ -479,7 +479,7 @@ describe('theme contrast & style inheritance boundaries', () => {
         React.createElement(
           'div',
           null,
-          React.createElement(ChatHeaderShell, {
+          React.createElement(ChatHeaderShell as any, {
             selectionMode: false,
             selectedCount: 0,
             onCancelSelection: noop,
@@ -538,7 +538,7 @@ describe('theme contrast & style inheritance boundaries', () => {
     expect(vroidBody).not.toBeNull();
     expect(getComputedStyle(vroidBody).color).toBe('rgba(255, 255, 255, 0.7)');
 
-    const config: Live2DAvatarConfig = {
+    const config = {
       format: 'live2d',
       assetId: 'asset-1',
       fileName: 'model.zip',
@@ -547,7 +547,7 @@ describe('theme contrast & style inheritance boundaries', () => {
       fileCount: 2,
       importedAt: 1,
       actions: [],
-    };
+    } as unknown as Live2DAvatarConfig;
     await act(async () => {
       root.render(
         React.createElement(Live2DActionSettings, {

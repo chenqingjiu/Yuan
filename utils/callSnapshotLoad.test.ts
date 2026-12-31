@@ -43,7 +43,7 @@ describe('通话快照淘汰的取数', () => {
     const viaFullRead = findExpiredCallSnapshots(await DB.getMessagesByCharId(CHAR, true), SESSION);
     expect(viaIndex).toEqual(viaFullRead);
     expect(viaIndex.map(item => item.ref)).toEqual(['blobref:snap-3', 'blobref:snap-2', 'blobref:snap-1']);
-    expect((await loadCallMessages(CHAR)).every(message => message.metadata?.source === 'call' && !message.groupId)).toBe(true);
+    expect((await loadCallMessages(CHAR)).every((message: any) => message.metadata?.source === 'call' && !message.groupId)).toBe(true);
   });
 
   it('通话每轮淘汰快照时不再整段读取私聊', () => {

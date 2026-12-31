@@ -17,14 +17,14 @@ describe('furniture-local action menus',()=>{
  });
  it('uses authored bed sides and offers standing up only on the occupied furniture',()=>{
   const r=bedroom(),bed=r.items.find(i=>i.assetId==='show_bed')!,before=structuredClone(r),actions=furnitureInteractions(r,catalog,bed.id);
-  expect(actions.map(a=>a.label)).toEqual(['睡左边','睡右边']);expect(actions.map(a=>a.seat)).toEqual(['0','1']);expect(r).toEqual(before);
+  expect(actions.map((a: any)=>a.label)).toEqual(['睡左边','睡右边']);expect(actions.map((a: any)=>a.seat)).toEqual(['0','1']);expect(r).toEqual(before);
   expect(furnitureInteractions(r,catalog,bed.id,{seat:{itemId:bed.id}}).at(-1)?.action).toBe('chibi-stand');
   expect(furnitureInteractions(r,catalog,bed.id,{seat:{itemId:'other'}})).toHaveLength(2);
   bed.stored=true;expect(furnitureInteractions(r,catalog,bed.id)).toEqual([]);
  });
  it('offers the mirror actions and distinguishes floor/tabletop plants',()=>{
   const r=bedroom(),actions=(assetId:string)=>furnitureInteractions(r,catalog,r.items.find(i=>i.assetId===assetId)!.id);
-  expect(actions('suite_floor_mirror').map(a=>a.kind)).toEqual(['mirror-admire','mirror-outfit']);expect(actions('suite_plant_small')).toEqual([]);
+  expect(actions('suite_floor_mirror').map((a: any)=>a.kind)).toEqual(['mirror-admire','mirror-outfit']);expect(actions('suite_plant_small')).toEqual([]);
   expect(actions('suite_plant_large')).toMatchObject([{action:'chibi-water',reason:''}]);
   r.items.find(i=>i.assetId==='suite_plant_large')!.x=4.5;r.items.find(i=>i.assetId==='suite_plant_large')!.z=3.8;
   expect(actions('suite_plant_large')[0].reason).not.toBe('');
@@ -32,15 +32,15 @@ describe('furniture-local action menus',()=>{
  it('routes clicking computer parts or chairs to the correct station and preserves unmet requirements',()=>{
   const r={...createHome(catalog).rooms[0],items:gamingPreset('stream',catalog)},activities=gamingActivities(r,catalog);
   for(const id of ['gaming_desk','gaming_monitors','gaming_chair']){
-   const i=r.items.find(i=>i.assetId===id)!,actions=furnitureInteractions(r,catalog,i.id,{activities}).filter(a=>a.action==='chibi-game');
-   expect(actions.map(a=>a.kind)).toEqual(['computer','stream']);expect(actions.every(a=>a.id===r.items[0].id)).toBe(true);
+   const i=r.items.find((i: any)=>i.assetId===id)!,actions=furnitureInteractions(r,catalog,i.id,{activities}).filter((a: any)=>a.action==='chibi-game');
+   expect(actions.map((a: any)=>a.kind)).toEqual(['computer','stream']);expect(actions.every((a: any)=>a.id===r.items[0].id)).toBe(true);
   }
-  r.items=r.items.filter(i=>i.assetId!=='gaming_monitors');const broken=gamingActivities(r,catalog);
-  expect(furnitureInteractions(r,catalog,r.items[0].id,{activities:broken}).find(a=>a.kind==='computer')?.reason).toContain('显示器');
+  r.items=r.items.filter((i: any)=>i.assetId!=='gaming_monitors');const broken=gamingActivities(r,catalog);
+  expect(furnitureInteractions(r,catalog,r.items[0].id,{activities:broken}).find((a: any)=>a.kind==='computer')?.reason).toContain('显示器');
  });
  it('keeps both meal positions distinct and exposes existing fridge and plush controls',()=>{
   const r={...createHome(catalog).rooms[0],items:diningPreset(catalog)},activities=diningActivities(r,catalog);
-  const options=furnitureInteractions(r,catalog,r.items[0].id,{activities});expect(options).toHaveLength(2);expect(new Set(options.map(a=>a.station)).size).toBe(2);
+  const options=furnitureInteractions(r,catalog,r.items[0].id,{activities});expect(options).toHaveLength(2);expect(new Set(options.map((a: any)=>a.station)).size).toBe(2);
   for(const [assetId,action]of [['kitchen_fridge','fridge-toggle'],['bedroom_rabbit','chibi-hug']]){
    const item={...r.items[0],id:assetId,assetId};r.items=[item];expect(furnitureInteractions(r,catalog,item.id)[0]?.action).toBe(action);
   }

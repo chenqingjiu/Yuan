@@ -150,7 +150,7 @@ describe('WorldbookApp 分组与全开全关交互', () => {
             '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
             content.split('\n').map(line => '<w:p><w:r><w:t>' + line + '</w:t></w:r></w:p>').join('') +
             '</w:body></w:document>');
-        const file = new NodeFile([format === 'TXT' ? content : await zip.generateAsync({ type: 'nodebuffer' })], filename);
+        const file = new NodeFile([format === 'TXT' ? content : await zip.generateAsync({ type: 'nodebuffer' })] as any, filename);
         await importFile(file);
         expect(host.querySelector('textarea')?.value).toBe(content);
         expect(Array.from(host.querySelectorAll<HTMLInputElement>('input[placeholder^="例如"]')).map(input => input.value)).toEqual(['', '']);

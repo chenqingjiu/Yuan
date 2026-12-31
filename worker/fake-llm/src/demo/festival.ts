@@ -900,6 +900,7 @@ export const festival: DemoGroup = {
     },
     pending: [],
     skipped: {
+        '节日0点祝福': '没有写专门示例，回退默认演示回复',
         '520活动剧情生成': '函数的默认参数，两处调用都传了自己的用途名',
     },
 };

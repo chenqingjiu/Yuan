@@ -15,7 +15,7 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
 const click = async (name: string) => act(async () => {
   const button = [...host.querySelectorAll('button.navigation-picker-option')].find(item => item.textContent?.includes(name)) || [...host.querySelectorAll('button')].find(item => item.textContent?.includes(name) || item.getAttribute('aria-label') === name);
-  expect(button, name).toBeTruthy(); button!.click();
+  expect(button, name).toBeTruthy(); (button as HTMLElement).click();
 });
 const search = async (text: string) => act(async () => {
   const input = host.querySelector('input')!; input.value = text; Simulate.change(input);

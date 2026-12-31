@@ -200,7 +200,7 @@ it('offers character setup when empty and keeps first-run services behind the ex
 
 it('uses selected Doubao independently of browser recognition and stops listening when the page becomes hidden', async () => {
   const quick = vi.fn(async () => '接话'), full = vi.fn(async () => '续答'), stop = vi.fn();
-  vi.mocked(startDoubaoListening).mockReturnValueOnce(stop);
+  vi.mocked(startDoubaoListening).mockReturnValueOnce(stop as any);
   await act(async () => root.render(React.createElement(CompanionSurface, { ...props,
     api: { companionContinueAway: false, companionStt: { provider: 'doubao', apiKey: 'test-key', resourceId: 'volc.seedasr.sauc.duration' } },
     requestFactory: () => ({ quick, prepare: async () => ({}), full }),
@@ -233,7 +233,7 @@ it('uses selected Doubao independently of browser recognition and stops listenin
 it('keeps one opted-in call through the Sully desktop and a hidden tab, then releases it on hangup', async () => {
   const stop = vi.fn(), answer = deferred<string>();
   const full = vi.fn((_payload: unknown, _signal: AbortSignal) => answer.promise);
-  vi.mocked(startDoubaoListening).mockReturnValueOnce(stop);
+  vi.mocked(startDoubaoListening).mockReturnValueOnce(stop as any);
   const track = { stop: vi.fn(), label: '外置镜头' };
   const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
   const getUserMedia = vi.fn(async () => stream);

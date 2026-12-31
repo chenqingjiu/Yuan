@@ -4,7 +4,7 @@ import {wateringSpot} from '../apps/room3d/watering.js';
 import {moveFurniture} from '../apps/room3d/model.js';
 import catalog from '../public/room3d/catalog.json';
 const plant={id:'p',assetId:'monstera',x:0,y:.15,z:0,rotation:0,stored:false,color:null};
-const room=(items:any[]=[{...plant}])=>({id:'r',items});
+const room=(items:any[]=[{...plant}])=>({id:'r',items}) as any;
 const blocker=(id:string,x:number,z:number)=>({id,assetId:'block',x,y:.15,z,rotation:0,stored:false});
 const assets=[...catalog,{id:'block',surface:'floor',size:[.7,2,.7],boxes:[[-.35,0,-.35,.35,2,.35]]}];
 describe('plant watering clearance',()=>{

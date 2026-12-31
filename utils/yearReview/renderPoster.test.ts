@@ -12,7 +12,7 @@ afterEach(() => {
 
 it('海报独立于屏幕宽度，优先用高清图，缺部件时只回退对应人物，释放临时 URL', async () => {
     const canvas = { beginPath: vi.fn(), ellipse: vi.fn(), fill: vi.fn(), drawImage: vi.fn(), scale: vi.fn(), translate: vi.fn() };
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(canvas as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(canvas as any);
     const revoke = vi.fn();
     vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:poster'), revokeObjectURL: revoke });
     vi.stubGlobal('Image', class { async decode() {} });

@@ -11,13 +11,13 @@ import catalog from '../public/room3d/catalog.json';
 it('offers bed leisure only after lying in the selected bed, without mutating furniture',()=>{
  const room={id:'r',items:[{id:'bed',assetId:'bedroom_single_bed',x:0,y:.15,z:0,rotation:0}]},saved=JSON.stringify(room);
  const initial=furnitureInteractions(room,catalog,'bed',{body2:true});
- expect(initial.some(a=>a.mode)).toBe(false);
- const seat={bed:true,itemId:'bed',seatId:initial.find(a=>a.action==='chibi-bed').seat};
+ expect(initial.some((a: any)=>a.mode)).toBe(false);
+ const seat={bed:true,itemId:'bed',seatId:initial.find((a: any)=>a.action==='chibi-bed').seat};
  const actions=furnitureInteractions(room,catalog,'bed',{body2:true,seat});
- expect(furnitureInteractions(room,catalog,'bed',{body2:true,seat,transitioning:true}).some(a=>a.mode)).toBe(false);
- expect(furnitureInteractions(room,catalog,'bed',{body2:true,seat:{...seat,itemId:'other'}}).some(a=>a.mode)).toBe(false);
- expect(actions.filter(a=>a.mode).map(a=>a.mode)).toEqual(BED_LEISURE.map(([id])=>id));
- expect(furnitureInteractions(room,catalog,'bed').some(a=>a.mode)).toBe(false);
+ expect(furnitureInteractions(room,catalog,'bed',{body2:true,seat,transitioning:true}).some((a: any)=>a.mode)).toBe(false);
+ expect(furnitureInteractions(room,catalog,'bed',{body2:true,seat:{...seat,itemId:'other'}}).some((a: any)=>a.mode)).toBe(false);
+ expect(actions.filter((a: any)=>a.mode).map((a: any)=>a.mode)).toEqual(BED_LEISURE.map(([id])=>id));
+ expect(furnitureInteractions(room,catalog,'bed').some((a: any)=>a.mode)).toBe(false);
  expect(JSON.stringify(room)).toBe(saved);
 });
 

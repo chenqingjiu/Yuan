@@ -4,6 +4,7 @@ import {characterRemark} from '../../utils/characterRemark';
 import {isImageValue} from '../../utils/blobRef';
 import {useLocalBackHandler} from '../../hooks/useLocalBackHandler';
 import {filterCharactersByGroup,sortCharacterGroups,GROUP_FILTER_ALL,GROUP_FILTER_UNGROUPED} from '../character/CharacterGroupFilter';
+import SearchField from '../os/SearchField';
 import TokenImg from '../os/TokenImg';
 import {MomentArt,type Festival} from './MomentArt';
 import {FifthPresence} from './christmas/fifth/FifthPresence';
@@ -53,11 +54,12 @@ export type MomentView={
 type LobbyProps={
     events:Invitation[]; characters:CharacterProfile[]; groups:CharacterGroup[]; current?:string;
     memory:React.MutableRefObject<MomentView>; close:()=>void; blocked:boolean; direct?:boolean; onHold?:(id:number)=>void;
-    banner?:React.ReactNode;
+    /** 活动列表最上面的整行内容，例如年度报告的入口。 */
+    lead?:React.ReactNode;
 };
 
-function Icon({name}:{name:'back'|'next'|'find'|'close'|'filter'|'arrow'|'down'}){
-    const paths={back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',find:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',close:'M6 6l12 12M6 18 18 6',filter:'M3 7h6m4 0h8M3 17h11m4 0h3M9 4v6m8 4v6',arrow:'M3 12h17m-6-6 6 6-6 6',down:'m5 9 7 7 7-7'};
+function Icon({name}:{name:'back'|'next'|'find'|'filter'|'arrow'|'down'}){
+    const paths={back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',find:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',filter:'M3 7h6m4 0h8M3 17h11m4 0h3M9 4v6m8 4v6',arrow:'M3 12h17m-6-6 6 6-6 6',down:'m5 9 7 7 7-7'};
     return <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>;
 }
 
@@ -70,7 +72,7 @@ function Avatar({char}:{char:CharacterProfile}){
 const clean=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
 const hasRecord=(c:CharacterProfile,key:string)=>!!c.specialMomentRecords?.[key];
 
-export function MomentLobby({events,characters,groups,current,memory,close,blocked,onHold,direct,banner}:LobbyProps) {
+export function MomentLobby({events,characters,groups,current,memory,close,blocked,onHold,direct,lead}:LobbyProps) {
     const {foreground}=React.useContext(FifthPresence);
     const today=useLocalDay();
     const [view,update]=useState(memory.current);
@@ -117,16 +119,15 @@ export function MomentLobby({events,characters,groups,current,memory,close,block
     const saved=useMemo(()=>key?matches.filter(c=>hasRecord(c,key)):[],[matches,key]);
     const rows=view.recorded?saved:matches;
     const grouped=folders.length>0;
-    return <section className="sm-lobby" data-kind={event?.kind} aria-label="特别时光" onPointerDown={e=>{
-        if(input.current&&e.target!==input.current)input.current.blur();
-    }}>
+    useEffect(()=>{if(blocked)input.current?.blur();},[blocked]); // 长按弹出确认框时没有 click，键盘不会自己收
+    return <section className="sm-lobby" data-kind={event?.kind} aria-label="特别时光">
         <header className="sm-header">
             <button type="button" onClick={()=>event?back():close()} aria-label={direct?'返回':event?'返回活动列表':'回到桌面'}><Icon name="back"/></button>
             <h1 ref={heading} tabIndex={-1}>{event?invitationLabel(event.kind,today).title:'特别时光'}</h1>
         </header>
         {!event?<div className="sm-deck" ref={deck}>
-            <div className="sm-cards">{banner}
-                {events.map(e=>({e,...invitationLabel(e.kind,today)}))
+            {lead&&<div className="sm-lead">{lead}</div>}
+            <div className="sm-cards">{events.map(e=>({e,...invitationLabel(e.kind,today)}))
                 .sort((a,b)=>Number(b.status==='进行中')-Number(a.status==='进行中')).map(({e,date,status,title,occasion})=>{
                 const count=characters.reduce((n,c)=>n+Number(hasRecord(c,e.recordKey)),0);
                 return <button type="button" key={e.kind} className="sm-invite" data-kind={e.kind}
@@ -145,10 +146,8 @@ export function MomentLobby({events,characters,groups,current,memory,close,block
             <div className="sm-tools">
                 <div className="sm-search">
                     <Icon name="find"/>
-                    <input ref={input} enterKeyHint="search" placeholder="搜索名字或备注" aria-label="搜索名字或备注"
-                        autoComplete="off" spellCheck={false} value={query} onChange={e=>filter({query:e.target.value})}
-                        onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing)e.currentTarget.blur();}}/>
-                    {!!query&&<button type="button" aria-label="清空搜索" onClick={()=>{filter({query:''});input.current?.focus();}}><Icon name="close"/></button>}
+                    <SearchField ref={input} dismissOutside icon={false} inputClassName="" enterKeyHint="search" placeholder="搜索名字或备注" aria-label="搜索名字或备注"
+                        spellCheck={false} value={query} onChange={value=>filter({query:value})}/>
                 </div>
                 {grouped&&<label className="sm-groups" data-filtered={group!==GROUP_FILTER_ALL}>
                     <Icon name="filter"/><span>{group===GROUP_FILTER_ALL?'分组':groupNames.get(group)||'未分组'}</span><Icon name="down"/>
@@ -224,7 +223,7 @@ function MomentRows({event,rows,top,last,groupNames,current,blocked,choose,onHol
         else if((i+1)*h>el.scrollTop+el.clientHeight)el.scrollTop=(i+1)*h-el.clientHeight;
         refresh();focus(i);
     }
-    return <div className="sm-rows" role="list" aria-label="可选角色" ref={list} onScroll={()=>{cancel();refresh();}}>
+    return <div className="sm-rows overflow-y-auto" role="list" aria-label="可选角色" ref={list} onScroll={()=>{cancel();refresh();}}>
         <div ref={ruler} className="sm-ruler" aria-hidden="true"/>
         <div style={{height:'calc(var(--row) * '+rows.length+')'}}>
             {rows.slice(windowed.from,windowed.end).map((char,k)=>{

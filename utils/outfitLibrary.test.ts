@@ -19,7 +19,7 @@ it('round trips outfits including independent ears/tails, colors, fitting and la
  const hair={layers:{},extras:[],wardrobe:{top:'sailor-long',ears:'fox-ears',tail:'fox-tail',headwear:'bow-headband'},wardrobeColors:{'fox-tail':{fur:'#abc'}},wardrobeFits:{'fox-tail':{scale:125,offsetZ:-12}},wardrobeLayering:true};
  const original=makeOutfit('狐狸出门',hair),restored=importOutfit(exportOutfit(original));
  expect(restored.clothes).toEqual(original.clothes);expect(restored.id).not.toBe(original.id);
- const face={enabled:true},target={layers:{},extras:[],headSize:1.2,face};
+ const face={enabled:true},target:any={layers:{},extras:[],headSize:1.2,face};
  expect(applyOutfit(target,restored)).toMatchObject({headSize:1.2,face,wardrobe:hair.wardrobe});
  expect(exportOutfit(original)).not.toContain('headSize');expect(restored.clothes.wardrobeColors['fox-tail'].fur).toBe('#aabbcc');
 });
