@@ -343,6 +343,23 @@ export const CollaborationStore = {
   },
 
   /** Restore only the sections present in a backup; media-only restores upsert files. */
+  exportBackup: async (includeAssets: boolean, includeText = true): Promise<CollaborationBackupSnapshot> => {
+    const [sessions, messages, categories, settings, assets] = await Promise.all([
+      includeText ? getAll<CollaborationSession>(STORE_SESSIONS) : Promise.resolve([]),
+      includeText ? getAll<CollaborationMessage>(STORE_MESSAGES) : Promise.resolve([]),
+      includeText ? getAll<CollaborationCategory>(STORE_CATEGORIES) : Promise.resolve([]),
+      includeText ? CollaborationStore.loadSettings() : Promise.resolve(undefined),
+      includeAssets ? getAll<CollaborationAssetRecord>(STORE_ASSETS) : Promise.resolve([]),
+    ]);
+    return {
+      sessions: includeText ? sessions : undefined,
+      messages: includeText ? messages : undefined,
+      categories: includeText ? categories : undefined,
+      settings: includeText ? settings : undefined,
+      assets: includeAssets ? assets : undefined,
+    };
+  },
+
   importBackup: async (
     snapshot: CollaborationBackupSnapshot,
     options: { replaceAssets?: boolean; /** 本机已有内容的附件不覆盖，只补缺的和文字备份留下的空位。 */ keepExistingAssets?: boolean; /** 整表替换时留下的本机附件：包里的那份已损坏。 */ keepAssetIds?: readonly string[]; /** 文字备份：窗口和消息里本机现有的图不动。 */ keepLocalMedia?: boolean } = {},

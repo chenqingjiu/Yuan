@@ -12,12 +12,68 @@ import 'fake-indexeddb/auto';
 import { createRequire } from 'node:module';
 import { vi } from 'vitest';
 
-// jsdom 会把 globalThis.MessageEvent 换成自己的实现，而 Node 22 的 BroadcastChannel
-// 用主上下文的 EventTarget 派发 MessageEvent。两者混用时每次跨标签通信都会抛
-// ERR_INVALID_ARG_TYPE，连带把无关用例判失败。恢复预加载时保存的原生类。
-const { nativeMessageEvent } = createRequire(import.meta.url)('./test-zlib-polyfill.cjs') as { nativeMessageEvent?: typeof MessageEvent };
-if (nativeMessageEvent && typeof MessageEvent !== 'undefined' && MessageEvent !== nativeMessageEvent) {
-  (globalThis as any).MessageEvent = nativeMessageEvent;
+// jsdom 会把 globalThis.MessageEvent / EventTarget 换成自己的实现，而 Node 22 的
+// BroadcastChannel 用主上下文的事件类派发消息；两者混用时每次跨标签通信都会抛
+// ERR_INVALID_ARG_TYPE。不能直接恢复全局 MessageEvent——那会让 window.postMessage
+// 拿 Window 去构造 Node MessageEvent，反过来炸掉嵌入态分享。这里保留 jsdom 的全局类，
+// 只把 BroadcastChannel 隔离到预加载时保存的 Node 原生事件类上。
+const { nativeMessageEvent, nativeEventTarget } = createRequire(import.meta.url)('./test-zlib-polyfill.cjs') as {
+  nativeMessageEvent?: typeof MessageEvent;
+  nativeEventTarget?: typeof EventTarget;
+};
+if (nativeMessageEvent && nativeEventTarget && typeof BroadcastChannel !== 'undefined') {
+  const channels = new Map<string, Set<IsolatedBroadcastChannel>>();
+  class IsolatedBroadcastChannel {
+    readonly name: string;
+    onmessage: ((this: BroadcastChannel, ev: MessageEvent) => any) | null = null;
+    onmessageerror: ((this: BroadcastChannel, ev: MessageEvent) => any) | null = null;
+    private readonly target: EventTarget;
+    private closed = false;
+
+    constructor(name: string) {
+      this.name = name;
+      this.target = new nativeEventTarget!();
+      let peers = channels.get(name);
+      if (!peers) { peers = new Set(); channels.set(name, peers); }
+      peers.add(this);
+    }
+
+    postMessage(message: any) {
+      if (this.closed) return;
+      const peers = channels.get(this.name);
+      if (!peers) return;
+      for (const peer of peers) {
+        if (peer === this || peer.closed) continue;
+        queueMicrotask(() => peer.receive(message));
+      }
+    }
+
+    private receive(message: any) {
+      if (this.closed) return;
+      const event = new nativeMessageEvent!('message', { data: message });
+      this.target.dispatchEvent(event);
+      this.onmessage?.call(this, event);
+    }
+
+    close() {
+      if (this.closed) return;
+      this.closed = true;
+      const peers = channels.get(this.name);
+      peers?.delete(this);
+      if (peers?.size === 0) channels.delete(this.name);
+    }
+
+    addEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions) {
+      if (listener) this.target.addEventListener(type, listener as EventListener, options);
+    }
+
+    removeEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions) {
+      if (listener) this.target.removeEventListener(type, listener as EventListener, options);
+    }
+
+    dispatchEvent(event: Event) { return this.target.dispatchEvent(event); }
+  }
+  (globalThis as any).BroadcastChannel = IsolatedBroadcastChannel;
 }
 
 // vi.waitFor 默认只等 1 秒。它等的是条件成立，成立就立刻返回，这个数只决定多久算失败；

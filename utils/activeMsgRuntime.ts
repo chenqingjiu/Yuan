@@ -31,11 +31,13 @@ import { appendDevDebugLog, makeDebugLogger } from './devDebug';
 import {
   AMSG_INSTANT_CHAT_PENDING_EVENT,
   INSTANT_CHAT_STATUS_CHECK_INTERVAL_MS,
+  clearInstantChatPending,
   drainOutbox,
   failInstantChatPending,
   getInstantChatPending,
   listInstantChatPendings,
   settleInstantChatApiLog,
+  settleInstantChatExpiredNotices,
   settleInstantRound,
   isFinalSegment,
   settleLateCloudEmotionEvalLog,

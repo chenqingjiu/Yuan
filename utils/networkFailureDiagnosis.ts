@@ -852,6 +852,7 @@ export interface BuildFetchFailureSystemLogInput {
     advice?: { title: string; action: string };
     /** 宿主是安装包（iOS 与安卓）时传 true，诊断文案不提浏览器和扩展。 */
     isPackagedApp?: boolean;
+    isIosPackage?: boolean;
     endpoints?: ConfiguredEndpointSnapshot;
     pageOrigin?: string;
     pageProtocol?: string;
@@ -876,7 +877,7 @@ export const buildFetchFailureSystemLog = (input: BuildFetchFailureSystemLogInpu
         ambientMeta: input.ambientMeta,
         pageOrigin: input.pageOrigin,
         endpoints: input.endpoints,
-        isPackagedApp: input.isPackagedApp,
+        isPackagedApp: input.isPackagedApp ?? input.isIosPackage,
     });
 
     const wasBackgrounded = Boolean(
@@ -913,7 +914,7 @@ export const buildFetchFailureSystemLog = (input: BuildFetchFailureSystemLogInpu
         startedAt: input.startedAtPerf,
         perf: input.perf,
         now: ts,
-        isPackagedApp: input.isPackagedApp,
+        isPackagedApp: input.isPackagedApp ?? input.isIosPackage,
     });
 
     const context: SystemLogContext = {
@@ -948,7 +949,7 @@ export const buildFetchFailureSystemLog = (input: BuildFetchFailureSystemLogInpu
         identity,
         failureKind: kind,
         backgroundedDuringRequest: wasBackgrounded,
-        isPackagedApp: input.isPackagedApp,
+        isPackagedApp: input.isPackagedApp ?? input.isIosPackage,
     });
     const silent = kind === 'aborted' || isSilentHttpStatusError({
         status: 0,

@@ -181,10 +181,7 @@ export async function healLocalStorageMirror(): Promise<string[]> {
         return [];
     }
     const restored: string[] = [];
-    for (const key of MIRRORED_KEYS) {
-        const v = data[key];
-        if (typeof v !== 'string') continue;
-        if (hasLocalDocument(SESSION_SPACE_ID, key) || (localDocumentsReady() && isDisposableLocalKey(key))) continue;
+    for (const [key, value] of Object.entries(missingButMirrored(payload?.data, SESSION_SPACE_ID, localStorage))) {
         try {
             localStorage.setItem(key, value);
             restored.push(key);

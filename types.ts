@@ -2853,13 +2853,6 @@ export interface CharacterProfile {
    * 虚拟世界「彼方」的个人状态：是否自主登入、登入间隔、各本小说的独立书签等。
    */
   vrState?: VRWorldCharState;
-    activeSkinSetId?: string;
-    dateSkinSets?: SkinSet[];
-    customDateSprites?: string[];
-    dateBackground?: string;
-    dateEntryBackground?: string;
-    phoneState?: Record<string, unknown>;
-    letterConfig?: Record<string, unknown>;
 }
 
 /**
@@ -3671,6 +3664,10 @@ export interface FullBackupData {
         createdAt: number;
     }[];
     imagePatches?: import('./utils/backupImagePatch').ImagePatch[];
+    customApps?: import('./utils/customApps/types').InstalledCustomApp[];
+    customAppData?: import('./utils/customApps/types').CustomAppDataRecord[];
+    customAppWrites?: import('./utils/customApps/types').CustomAppWriteRecord[];
+
 }
 
 // --- CLOUD BACKUP TYPES ---

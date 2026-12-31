@@ -487,19 +487,46 @@ export class PendingSecretRows {
 }
 
 /** 恢复写完后，把抄下来的密钥填回仍为空的本地设置（定位这类由各自的流程写入的）。备份里带了值的位置不动。 */
-export function restoreLocalSecrets(storage: Storage | null | undefined, snapshot: SecretSnapshot): void {
-    if (!storage) return;
-    for (const [key, saved] of Object.entries(snapshot.local)) {
-        const current = storage.getItem(key);
-        if (typeof saved === 'string') {
-            const address = addressKeyOf(key) && storage.getItem(addressKeyOf(key)!);
-            if (isEmpty(current) && (!address || sameAddress(address, snapshot.addresses[key] ?? ''))) storage.setItem(key, saved);
-            continue;
+export function restoreLocalSecrets(
+    storageOrTarget: Storage | SecretTarget | null | undefined,
+    snapshot: SecretSnapshot,
+): void | Promise<void> {
+    const isStorage = !!storageOrTarget && typeof (storageOrTarget as Storage).getItem === 'function';
+    const target = isStorage ? undefined : storageOrTarget as SecretTarget | null | undefined;
+    const storage = isStorage ? storageOrTarget as Storage : target?.storage;
+    if (storage) {
+        for (const [key, saved] of Object.entries(snapshot.local)) {
+            const current = storage.getItem(key);
+            if (typeof saved === 'string') {
+                const address = addressKeyOf(key) && storage.getItem(addressKeyOf(key)!);
+                if (isEmpty(current) && (!address || sameAddress(address, snapshot.addresses[key] ?? ''))) storage.setItem(key, saved);
+                continue;
+            }
+            if (isEmpty(current)) continue;
+            const next = fill(current, saved, () => { snapshot.unfilled.add(labelOf(key)); }) as string;
+            if (next !== current) storage.setItem(key, next);
         }
-        if (isEmpty(current)) continue;
-        const next = fill(current, saved, () => { snapshot.unfilled.add(labelOf(key)); }) as string;
-        if (next !== current) storage.setItem(key, next);
     }
+    if (!target || !Object.keys(snapshot.stores).length) return;
+    return (async () => {
+        for (const [store, saved] of Object.entries(snapshot.stores)) {
+            const located = storeOf(target, store);
+            if (!located) continue;
+            const [db, table] = located;
+            const tx = db.transaction(table, 'readwrite');
+            const objectStore = tx.objectStore(table);
+            for (const [id, secrets] of saved.rows) {
+                const request = objectStore.get(id);
+                request.onsuccess = () => {
+                    const row = request.result;
+                    if (!row) return;
+                    const next = fill(row, secrets, () => { snapshot.unfilled.add(labelOf(store)); });
+                    if (next !== row) objectStore.put(next);
+                };
+            }
+            await done(tx);
+        }
+    })();
 }
 
 

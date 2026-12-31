@@ -80,6 +80,12 @@ export interface PlateSnapshot {
     entries: string[];
 }
 
+/** 提交给 LLM 时的门牌快照：条目 id 顺序（对应 U0/U1… 标签）与快照时间。 */
+export interface PlateSnapshotRef {
+    entryIds: string[];
+    at: number;
+}
+
 // ─── 卧室硬规则 ───────────────────────────────────────
 
 /**
@@ -213,6 +219,41 @@ export function remapBasedOnLabels(
         }
         return [{ ...item, basedOn: `${prefix}${currentIndex}` }];
     });
+}
+
+/**
+ * 把 LLM 回的 `basedOn` 标签（如 "U0"）对准到提交时快照里的条目 id。
+ *
+ * 只认「房间前缀 + 纯数字」，越界、前缀不对、数字掉了都返回 undefined（当新条目收，
+ * 不继承别人的来历）；返回 id 但当前列表里找不到，说明这条在快照之后被删掉了，
+ * 由 mergePlateItems 整条丢弃，不让删除过的认知复活。
+ */
+export function snapshotIdOf(
+    room: PlateRoom,
+    basedOn: string | null | undefined,
+    snapshotEntryIds: string[],
+): string | undefined {
+    if (!basedOn) return undefined;
+    const prefix = ROOM_LABEL_PREFIX[room];
+    const label = String(basedOn).trim().toUpperCase();
+    if (!label.startsWith(prefix)) return undefined;
+    const digits = label.slice(prefix.length);
+    if (!/^\d+$/.test(digits)) return undefined;
+    return snapshotEntryIds[Number(digits)];
+}
+
+/**
+ * 这条条目在快照之后有没有被本地改过。
+ *
+ * 从建出来到现在一个字都没改过（updatedAt === firstLearnedAt）的不算：交云端之前
+ * 送达保证会先把消化刚提交的候选机械并进门牌，那批的 updatedAt 必然晚于快照，
+ * 不豁免的话云端把粗糙候选改写成人话的结果会被原样退回去。
+ * snapshotAt 为 0（无从查起）时保守处理：凡是有过改动痕迹的一律算改过。
+ */
+export function editedSince(base: PlateEntry, snapshotAt: number): boolean {
+    if (base.updatedAt === base.firstLearnedAt) return false;
+    if (snapshotAt > 0 && base.updatedAt <= snapshotAt) return false;
+    return true;
 }
 
 /**

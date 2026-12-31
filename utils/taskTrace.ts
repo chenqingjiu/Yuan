@@ -112,6 +112,7 @@ export interface StepTrace {
     facts: Record<string, string | number>;
 }
 const STEP_KINDS = {
+    singleExport: { key: 'sullyos_notice_single_export_progress_v1', title: '上次备份导出未完成', source: '备份导出', advice: '导出过程中应用可能被系统关闭，备份未完成。请重新导出。' },
     pictureScan: { key: 'sullyos_notice_picture_scan_progress_v1', title: '上次图片扫描中断', source: '空间管家', advice: '扫描只查看本机图片。可以重新打开空间管家扫描。' },
     pictureClean: { key: 'sullyos_notice_picture_clean_progress_v1', title: '上次图片清理中断', source: '空间管家', advice: '重新扫描，核对已处理的位置。已确认并完成的清理不会自动撤销。' },
     cloudUpload: { key: 'sullyos_notice_cloud_upload_progress_v1', title: '上次云端备份上传未完成', source: '云端备份', advice: `上传过程中${PAGE}可能被系统关闭，云端不完整的备份不会出现在恢复列表中。请复制下方技术详情中的日志并发送给开发者，然后重新上传。` },
