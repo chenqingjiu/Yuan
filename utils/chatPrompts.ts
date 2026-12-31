@@ -34,6 +34,7 @@ import { getElevenLabsModel, getTtsProvider, getVoicePromptOverride } from './tt
 import { getElevenLabsVoiceActingGuide } from './elevenLabsTts';
 import { resolveCharTimeZone, nowInTimeZone, tzAwarenessNote } from './timezone';
 import { buildLifeRecordInjection } from './lifeRecords';
+import { buildAppleHealthInjection } from './appleHealth';
 import { isWorkerReachableUrl } from './amsgToolPack';
 import { isAmsg2EnabledForChar } from './amsg2Tasks';
 import { getCharNameById } from './charNameRegistry';
@@ -274,6 +275,10 @@ export interface PromptBuildOptions {
      */
     scene?: import('./worldbookScenes').WorldbookSceneId;
     forFirePack?: boolean;
+    /** 与 forFirePack 同用：这份模板会传到用户自己的 Worker。本机当场渲染的模板不传。 */
+    firePackForCloud?: boolean;
+    /** 借眼接在可读原文末尾；自动观察没有用户主动开口。 */
+    observation?: { automatic: boolean; lastInteractionTs?: number };
     /**
      * 角色「允许主动发照片」开关（Settings 里的 imageGenProactiveEnabled）。
      * 开启时在 Chat App Rules 的「发送照片」规则末尾注入「更主动一档」文案。缺省 → 不注入。
@@ -506,7 +511,12 @@ export const ChatPrompts = {
             scheduleSnapshot: schedulePromise,
             // conversational：私聊是真的有人在这个点跟角色说话，时间块才补那句语境框定
             // （见 ContextBuilder.buildTimeAwarenessBlock）。生成器类调用不给，默认就没有。
-            timeOptions: { skipTimeAwareness: forFirePack || timelyByWorker, conversational: true, userName: userProfile.name, includeUserClock: promptOptions?.includeUserClock === true },
+            timeOptions: {
+                skipTimeAwareness: forFirePack || timelyByWorker,
+                conversational: !promptOptions?.observation?.automatic,
+                lastInteractionTs: promptOptions?.observation?.lastInteractionTs,
+                userName: userProfile.name, includeUserClock: promptOptions?.includeUserClock === true,
+            },
         }));
 
         // ── 并发发起所有独立的异步取数（网络 + IndexedDB），下面按原顺序拼接 ──
@@ -675,6 +685,11 @@ ${groupLogStr}\n`;
                 return '';
             });
 
+        // 7b. Apple 健康摘要（只有 iOS 安装包有）。交给用户 Worker 的提示词另受「云端生成也带」开关管。
+        const appleHealthPromise = buildAppleHealthInjection(char, userProfile.name, {
+            forFirePack, toCloud: timelyByWorker || (forFirePack && promptOptions?.firePackForCloud === true),
+        });
+
         const wishBookPromise: Promise<string> = (!forFirePack && promptOptions?.scene !== 'offline.outing')
             ? loadWishBookContext(userProfile.name).catch(e => {
                 console.error('Failed to inject wish book context:', e);
@@ -682,7 +697,7 @@ ${groupLogStr}\n`;
             })
             : Promise.resolve('');
 
-        const [realtimeText, schedule, groupContextText, notionDiaryText, feishuDiaryText, notionNotesText, lifeRecordText, userLocationText, wishBookText] =
+        const [realtimeText, schedule, groupContextText, notionDiaryText, feishuDiaryText, notionNotesText, lifeRecordText, userLocationText, appleHealthText, wishBookText] =
             await Promise.all([
                 timed('realtime', realtimePromise),
                 timed('schedule', schedulePromise),
@@ -692,6 +707,7 @@ ${groupLogStr}\n`;
                 timed('notionNotes', notionNotesPromise),
                 timed('lifeRecord', lifeRecordPromise),
                 timed('userLocation', userLocationPromise),
+                timed('appleHealth', appleHealthPromise),
                 timed('wishBook', wishBookPromise),
             ]);
 
@@ -755,6 +771,8 @@ ${groupLogStr}\n`;
         }
 
         if (wishBookText) volatileState += `\n${wishBookText}\n`;
+        // Apple 健康的步数和读取时间每轮都变，同样进易变段。
+        volatileState += appleHealthText;
 
         // 应用内锁：只给私聊。群聊、家园、彼方、见面这些场景的回复没人解析锁标签，教了就是空头支票；
         // 主动消息模板不烤，锁的剩余时长由 Worker 到点渲染（docs/app-lock.md「角色看到什么」）。

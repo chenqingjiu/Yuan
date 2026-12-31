@@ -119,6 +119,7 @@ export async function callLifeAiCompletion(opts: {
     prompt: string;
     imageUrls?: string[];
     timeoutMs?: number;
+    signal?: AbortSignal;
 }): Promise<string> {
     const endpoint = resolveLifeAiEndpoint(opts.apiConfig, opts.needsVision);
     if (endpoint.model.startsWith('fake/')) {
@@ -151,6 +152,7 @@ export async function callLifeAiCompletion(opts: {
             stream: endpoint.stream ?? false,
         }),
         __sullyMeta: { ...callMeta, slotStream: endpoint.stream ?? false },
+        signal: opts.signal,
     } as RequestInit, 1, opts.timeoutMs ?? 60_000, callMeta);
 
     const text = extractContent(data).trim();
@@ -214,6 +216,7 @@ export async function parseMealWithAi(opts: {
     text?: string;
     imageUrl?: string;
     apiConfig: APIConfig;
+    signal?: AbortSignal;
 }): Promise<ParsedMealResult> {
     const desc = (opts.text || '').trim();
     const hasImage = Boolean(opts.imageUrl);
@@ -244,6 +247,7 @@ ${desc ? `用户描述：${desc}\n` : ''}
         purpose: '饮食营养估算',
         prompt,
         imageUrls: opts.imageUrl ? [opts.imageUrl] : undefined,
+        signal: opts.signal,
     });
     const parsed = extractLooseJson<Record<string, any>>(raw);
     if (!parsed) throw new Error('未能解析模型返回的饮食估算，请重试或直接手动保存文字');
@@ -274,6 +278,7 @@ export async function parseNutritionLabelWithAi(opts: {
     nameHint?: string;
     barcodeHint?: string;
     apiConfig: APIConfig;
+    signal?: AbortSignal;
 }): Promise<ParsedNutritionLabelResult> {
     if (!opts.imageUrl) throw new Error('请先选择食品包装或营养成分表照片');
     const prompt = `请识别这张食品包装照片中的「营养成分表」或包装信息（重点兼容中国国标 GB 28050 每100克/每100毫升/每份 + 千焦 kJ 标注，以及海外 Nutrition Facts）。
@@ -353,6 +358,7 @@ export async function parseBandScreenshotWithAi(opts: {
     imageUrl: string;
     today: string;
     apiConfig: APIConfig;
+    signal?: AbortSignal;
 }): Promise<ParsedBandSummary> {
     if (!opts.imageUrl) throw new Error('请先选择手环或健康 App 的截图');
     const prompt = `请识别这张运动手环 / 健康 App 截图中的数据（兼容小米运动健康、华为运动健康、Apple 健身/健康、Zepp、Keep、三星健康等）。

@@ -511,6 +511,8 @@ export interface APIConfig {
   // 鱼声默认模型（s2.1-pro / s2-pro / s1）。缺省 → 's2.1-pro'。
   // 角色 voiceProfile.fishModel 优先于这个全局默认。
   fishAudioModel?: string;
+  // 鱼声 S3 表演指引：开着且模型是 S3 系列时，换用教自由描述指示和成对标签的指南。缺省开，只有显式 false 才算关。
+  fishS3Directions?: boolean;
   // ElevenLabs BYOK 配置。Voice ID 存在角色 voiceProfile.elevenLabsVoiceId，避免角色串音色。
   elevenLabsApiKey?: string;
   // 缺省使用 eleven_v4；也支持 v4 Turbo、Flash v2.5、v3 和 Multilingual v2。
@@ -1950,6 +1952,8 @@ export interface SavingsGoal {
     name: string;
     targetAmount: number;
     currentAmount: number; 
+    manualSaved?: number;
+    autoSaved?: number;
     icon: string;
     isCompleted: boolean;
 }
@@ -2853,6 +2857,12 @@ export interface CharacterProfile {
    * 虚拟世界「彼方」的个人状态：是否自主登入、登入间隔、各本小说的独立书签等。
    */
   vrState?: VRWorldCharState;
+  activeSkinSetId?: string;
+  dateSkinSets?: SkinSet[];
+  customDateSprites?: string[];
+  dateBackground?: string;
+  dateEntryBackground?: string;
+  phoneState?: Record<string, unknown>;
 }
 
 /**
@@ -3200,6 +3210,7 @@ export interface MedPlan {
     createdAt: number;
     planKind?: 'longterm' | 'course';
     intervalDays?: number;     // 默认 1（每天）
+    carryForward?: boolean;    // 默认关。未打卡顺延，下一次间隔按实际记录日计算
     startDate?: string;        // YYYY-MM-DD（course 必填；也作为 interval 锚点）
     endDate?: string;          // YYYY-MM-DD（course 专用，含当天）
     /** 到点提醒，没有就是关。时间用上面的 time（docs/life-reminders.md）。 */
@@ -3410,7 +3421,7 @@ export interface GameSession {
     lastPlayedAt: number;
 }
 
-export type MessageType = 'contract_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'video' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'social_profile_card' | 'phone_card' | 'world_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'fanwai_card' | 'location_card' | 'game_replay' | 'letter_card' | 'letter_reply_card' | 'rss_share' | 'essay_card' | 'essay_note_card';
+export type MessageType = 'contract_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'video' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'social_profile_card' | 'phone_card' | 'world_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'fanwai_card' | 'location_card' | 'game_replay' | 'letter_card' | 'letter_reply_card' | 'rss_share' | 'essay_card' | 'essay_note_card' | 'app_shortcut_card' | 'friend_feed_card' | 'friend_feed_share_card';
 
 export interface Message {
     id: number;

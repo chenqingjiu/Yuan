@@ -66,7 +66,7 @@ import { PACKAGE_ICON_NAMES } from './package';
 import { HOST_ERROR_CODES, type HostErrorCode } from './protocol';
 import { EVENTS, GLOBAL_ATTRS, HTML_TAGS, INPUT_TYPES, SVG_ATTRS, SVG_TAGS, TAG_ATTRS } from './renderer';
 import { CUSTOM_APP_PERMISSIONS, CUSTOM_APP_SHORTCUT_SCENES, CUSTOM_APP_WRITE_TARGETS, type CustomAppManifest, type CustomAppPermission, type CustomAppShortcutScene, type CustomAppWidget, type CustomAppWriteTarget } from './types';
-import { WRITE_LIFE_CATEGORIES } from './writeTargets';
+import { FRIEND_POST_TEXT_LIMIT, WRITE_LIFE_CATEGORIES } from './writeTargets';
 import { WIDGET_TEMPLATE_BANNED_TAGS } from '../launcherWidgetTemplate';
 import { CUSTOM_APP_WIDGET_EXTRA_BANNED_TAGS } from './widgets';
 
@@ -255,6 +255,17 @@ export const WRITE_TARGET_DOCS: Record<CustomAppWriteTarget, WriteTargetDoc> = {
     ],
     host: '编号，日期类型记成「单次」',
     notes: ['纪念日是按角色存的。不能带约定：内容里出现 appointment 或 proposedAppointment 字段就抛 invalid_argument。'],
+  },
+  'feed.post': {
+    what: '以用户身份在哔哔发一条动态',
+    fields: [{
+      name: 'text', type: '字符串', required: true, rule: `动态正文，可以多行，首尾空白去掉，最多 ${FRIEND_POST_TEXT_LIMIT} 字`,
+      example: '今天的雾好大。', maxLength: FRIEND_POST_TEXT_LIMIT,
+    }],
+    host: '发布者（总是用户的主号）、发到公共广场、时间和编号；不能带图',
+    notes: [
+      '用户还没打开过哔哔，或在应用管理里停用了哔哔时抛 unavailable，确认框不弹，也不消耗名额。',
+    ],
   },
 };
 

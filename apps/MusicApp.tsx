@@ -1,6 +1,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOS } from '../context/OSContext';
+import { useMusicProgress } from '../context/MusicContext';
 import { useMusic, musicApi, normalizeCookie, toHttps, Song, loadMusicHooks, canAddSongToCharPlaylist } from '../context/MusicContext';
 import { DB } from '../utils/db';
 import { trackEvent } from '../utils/analytics';
@@ -40,8 +41,8 @@ const MusicApp: React.FC = () => {
   const { closeApp, addToast, characters, userProfile } = useOS();
   const {
     cfg, setCfg, effectiveWorkerUrl,
-    current, playing, progress, duration, loadingSong,
-    lyric, tlyric, activeLyricIdx,
+    current, playing, duration, loadingSong,
+    lyric, tlyric,
     profile, playSong, togglePlay, nextSong, prevSong, seek,
     liked, likesStatus, toggleLike, retryAccount, setAccountViewOpen, setToastHandler,
     listeningTogetherWith, removeListeningPartner,
@@ -49,6 +50,7 @@ const MusicApp: React.FC = () => {
     playMode, setPlayMode,
     regeneratingId, regeneratingStatus,
   } = useMusic();
+  const { progress, activeLyricIdx } = useMusicProgress();
   const isCurrentRegenerating = !!current && current.id === regeneratingId;
   const [showMusicCookie, setShowMusicCookie] = useState(false);
   // 诊断结果直接显示在按钮下方（不用原生 alert），方便截图发给排障的人

@@ -62,7 +62,7 @@ export async function confirmImportedCss(items: readonly ImportedCss[], confirmT
 /** 聊天装扮、见面、剧情、日程、日记、协同工作的作品包。 */
 function decorationCss(preset: DecorationPreset): ImportedCss[] {
     const { parts } = preset;
-    const items = (['bubbles', 'psyche', 'profile', 'schedule', 'journal', 'date', 'story', 'collaboration'] as const)
+    const items = (['bubbles', 'psyche', 'profile', 'schedule', 'journal', 'collaboration'] as const)
         .map((category): ImportedCss => ({ category, css: parts[category]?.customCss }));
     if (parts.css === undefined) return items;
     items.push({ category: 'whitebox', css: parts.css });
@@ -85,7 +85,6 @@ const appearanceCss = ({ theme = {}, chatThemes }: { theme?: Record<string, any>
     { category: 'psyche', css: theme.chatPsyche?.customCss },
     { category: 'schedule', css: theme.scheduleCardAppearance?.customCss },
     { category: 'journal', css: theme.journalAppearance?.customCss },
-    { category: 'story', css: theme.storyAppearance?.customCss },
     { category: 'widgets', css: theme.launcherWidgetCss },
     ...(Array.isArray(chatThemes) ? chatThemes.map((bubble): ImportedCss => ({ category: 'bubbles', css: bubble?.customCss })) : []),
 ];

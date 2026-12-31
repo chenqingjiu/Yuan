@@ -18,7 +18,6 @@ import { Door, Sparkle, Image, GearSix, Camera, MoonStars, ArrowUUpLeft, ArrowUU
 import { FURNITURE_ICONS } from '../utils/furnitureIcons';
 const Home3DView = React.lazy(() => import('./room3d/Home3DSetupEntry'));
 import DreamTheater from './DreamTheater';
-import { useDreamSim, dreamSimStore } from '../utils/dreamSimStore';
 import { roomLaunch } from '../utils/roomLaunch';
 import { characterLaunch } from '../utils/characterLaunch';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
@@ -627,20 +626,6 @@ const RoomApp: React.FC = () => {
         if (char) initializeRoomState(char, items, true);
         trackEvent('生成今天的房间');
     };
-
-    // 梦境全局指示条深链：点一下 → 直接进入对应角色的房间并打开梦境演出
-    const dreamSim = useDreamSim();
-    const dreamSimCharId = dreamSim.status === 'idle' ? undefined : dreamSim.charId;
-    useEffect(() => {
-        if (!dreamSim.deepLink || !dreamSimCharId) return;
-        const c = characters.find(x => x.id === dreamSimCharId);
-        if (c) {
-            setHomeTab('room');
-            handleEnterRoom(c);   // 设激活角色 + 进房间 + 载入家具（不阻塞生成）
-            setShowDream(true);
-        }
-        dreamSimStore.clearDeepLink();
-    }, [dreamSim.deepLink, dreamSimCharId, characters]);
 
     // 桌面主题（TamagotchiHome）的世界化入口：挂载时消费一次「进小屋意图」，
     // 落到指定 tab / 指定角色 / 直接开梦境。viewState/homeTab 已由惰性初始化到位，

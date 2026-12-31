@@ -471,6 +471,7 @@ export const XhsFreeRoamEngine = {
         apiConfig: APIConfig,
         realtimeConfig: RealtimeConfig,
         callbacks: FreeRoamCallbacks,
+        signal?: AbortSignal,
     ): Promise<XhsFreeRoamSession> => {
 
         const mcpUrl = realtimeConfig.xhsMcpConfig?.serverUrl;

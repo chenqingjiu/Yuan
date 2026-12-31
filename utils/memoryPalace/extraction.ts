@@ -7,7 +7,6 @@
 
 import type { Message, StoryMemorySettings } from '../../types';
 // 虚构剧场剧情记忆不在本仓库同步范围：保留类型形状，关闭剧情档案相关行为。
-type StoryMemorySettings = { enabled?: boolean; [key: string]: unknown };
 const checkStoryRecording = (_content: string, _settings?: StoryMemorySettings) => {};
 const storyRecordingGuide = (_settings?: StoryMemorySettings, _brief?: boolean): string => '';
 import type { MemoryEntity, MemoryNode, MemoryRoom } from './types';

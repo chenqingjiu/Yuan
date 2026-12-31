@@ -77,6 +77,7 @@ export const WORLDBOOK_SCENE_CATEGORIES = [
             { id: 'apps.bank', label: '存钱罐', hidden: true },
             { id: 'apps.watchroom', label: '观影室' },
             { id: 'apps.yearReview', label: '年度回顾' },
+            { id: 'apps.customApps', label: '自定义 App' },
         ],
     },
     {

@@ -50,7 +50,7 @@ import type { ChatCleanupPlan } from '../utils/chatHistoryCleanup';
 import ChatLayoutSettings from '../components/chat/ChatLayoutSettings';
 import ForwardTargetModal from '../components/chat/ForwardTargetModal';
 import SelfHarmNoticeCard from '../components/chat/SelfHarmNoticeCard';
-import { dismissSelfHarmNotice, isSelfHarmNoticeDismissed, matchesSelfHarmIntent } from '../utils/selfHarmNotice';
+import { useSelfHarmNotice } from '../hooks/useSelfHarmNotice';
 import { IS_IOS_PACKAGE } from '../utils/iosPackage';
 import { getDailyScheduleForChar } from '../utils/dailySchedule';
 import { isScheduleFeatureOn } from '../utils/scheduleFeature';
@@ -312,7 +312,7 @@ const GroupChat: React.FC = () => {
     const [profileSchedule, setProfileSchedule] = useState<DailySchedule | null>(null);
     const [decorationCollapsed, setDecorationCollapsed] = useState(false);
     const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
-    const [showSelfHarmNotice, setShowSelfHarmNotice] = useState(false);
+    const selfHarmNotice = useSelfHarmNotice();
     useEffect(() => { setVoiceDialogueLines(null); }, [activeGroup?.id, view]);
 
     // Data State
@@ -2452,7 +2452,7 @@ const GroupChat: React.FC = () => {
                 onSend={() => {
                     // 只在 iOS 安装包里生效，规则同私聊：只看输入框里亲手打的字，本机判断，不进记录、不发给模型、不埋点。
                     const input = draft.read();
-                    if (IS_IOS_PACKAGE && !isSelfHarmNoticeDismissed() && matchesSelfHarmIntent(input)) setShowSelfHarmNotice(true);
+                    if (IS_IOS_PACKAGE) void selfHarmNotice.check(input);
                     void handleSendMessage(input);
                 }}
                 onGenerate={() => { void triggerGroupAI(); }}
@@ -3099,7 +3099,7 @@ const GroupChat: React.FC = () => {
                 schedule={profileSchedule?.charId === profileMember.id ? profileSchedule : null}
                 onClose={() => setProfileMemberId(null)} />}
             {confirmDialog}
-            {showSelfHarmNotice && <SelfHarmNoticeCard onClose={() => { dismissSelfHarmNotice(); setShowSelfHarmNotice(false); }} />}
+            {IS_IOS_PACKAGE && <SelfHarmNoticeCard view={selfHarmNotice.view} listRef={scrollRef} onExpand={selfHarmNotice.expand} onClose={selfHarmNotice.close} />}
         </div>
     );
 };

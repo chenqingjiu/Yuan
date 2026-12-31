@@ -125,7 +125,7 @@ export function buildHealthContext(snapshot: HealthSnapshot): string {
     return parts.join('\n');
 }
 
-function getTimeLabel(ts: number): string {
+function getTimeLabel(ts: number | undefined): string {
     if (!ts) return '';
     const diff = Date.now() - ts;
     const mins = Math.floor(diff / 60000);

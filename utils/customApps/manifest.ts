@@ -64,7 +64,7 @@ export const API_VERSION_FEATURES: {
   fields: readonly { name: string; since: number; used: (manifest: CustomAppManifest) => boolean }[];
 } = {
   permissions: { 'calendar.read': 2, vision: 2, speech: 2, 'images.pick': 2, audio: 2, network: 3, status: 4 },
-  writeTargets: { 'worldbook.character': 2, 'memory.palace': 2 },
+  writeTargets: { 'worldbook.character': 2, 'memory.palace': 2, 'feed.post': 2 },
   fields: [
     { name: 'modelPurposes 的 kind', since: 2, used: (manifest) => manifest.modelPurposes.some((purpose) => purpose.kind !== undefined) },
     { name: 'writePurposes 的 openButton', since: 2, used: (manifest) => (manifest.writePurposes ?? []).some((purpose) => purpose.openButton) },

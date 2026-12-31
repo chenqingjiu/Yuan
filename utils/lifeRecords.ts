@@ -214,6 +214,17 @@ export const summarizeLifeRecord = (module: LifeRecordModule, kind: string, payl
     }
 };
 
+
+/** 运动记录是否计入「本周运动次数」：显式标记优先；旧手环汇总按正消耗或运动时长推断。 */
+export function countsAsWorkout(record: Pick<LifeRecord, 'module' | 'payload'>): boolean {
+    if (record.module !== 'exercise') return false;
+    const p: any = record.payload || {};
+    if (typeof p.countsAsWorkout === 'boolean') return p.countsAsWorkout;
+    if (typeof p.activeKcal === 'number' && p.activeKcal > 0) return true;
+    if (typeof p.exerciseMinutes === 'number' && p.exerciseMinutes > 0) return true;
+    return false;
+}
+
 export const LIFE_MODULE_LABELS: Record<LifeRecordModule, string> = {
     todo: '待办', diet: '饮食', exercise: '锻炼', water: '饮水', sleep: '睡眠', period: '生理期', med: '药盒', expense: '记账', custom: '自定义',
 };

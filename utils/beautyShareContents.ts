@@ -1,6 +1,6 @@
 import {parseWhiteboxSound} from './whiteboxSound';
 import {withCleanHomeShortcuts} from './homeShortcuts';
-import {removeCustomWidgetPatch,sanitizeHomeWidgetPage} from './launcherLayout';
+import {removeCustomWidgetPatch,sanitizeHomeWidgetPage,withoutCustomAppWidgets} from './launcherLayout';
 export type BeautyShareSelection = Record<string, boolean>;
 export const DEFAULT_SHARE_SELECTION: BeautyShareSelection = {};
 /** optIn：分享时默认不带，要主动勾选才带出去。 */
@@ -147,4 +147,13 @@ export function mergeAppliedTheme(preset:any,local:any,selection:BeautyShareSele
   const templates=new Map<string,any>([...templatesOf(local),...templatesOf(theme)].map(item=>[item.id,item]));
   if(templates.size)theme.launcherCustomWidgets=[...templates.values()];else delete theme.launcherCustomWidgets;
   return theme;
+}
+
+/**
+ * 外来的外观预设（别人分享的、文件导入的、用码领取的、装扮库里装的、投稿更新下来的）进本机时的主题：
+ * 去掉夹带的 App 自带组件，连实例带两个方向的坐标，组件页里的也去，再清理特殊皮肤快捷入口。
+ * 别人的 App 组件在本机没有意义，进门时就去掉，套用时不用再分辨预设是不是自己存的。
+ */
+export function incomingAppearanceTheme(theme:any):any {
+  return withCleanHomeShortcuts(theme&&typeof theme==='object'?withoutCustomAppWidgets(theme):theme);
 }

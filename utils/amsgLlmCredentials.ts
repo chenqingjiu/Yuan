@@ -75,10 +75,10 @@ export const normalizeChatApiUrl = (baseUrl: string, apiType?: LlmApiType): stri
  */
 export type LlmCredentialPurpose =
   | 'chat' | 'instant' | 'emotion' | 'memory'
-  | 'gen-schedule' | 'gen-dream';
+  | 'gen-schedule' | 'gen-dream' | 'gen-date' | 'gen-persona-sim' | 'gen-memory-extract' | 'gen-memory-compress' | 'gen-memory-digest' | 'gen-memory-plate' | 'gen-friend-feed' | 'gen-friend-reply' | 'gen-check-phone';
 
 export const ALL_CREDENTIAL_PURPOSES: readonly LlmCredentialPurpose[] = [
-  'chat', 'instant', 'emotion', 'memory', 'gen-schedule', 'gen-dream',
+  'chat', 'instant', 'emotion', 'memory', 'gen-schedule', 'gen-dream', 'gen-date', 'gen-persona-sim', 'gen-memory-extract', 'gen-memory-compress', 'gen-memory-digest', 'gen-memory-plate', 'gen-friend-feed', 'gen-friend-reply', 'gen-check-phone',
 ];
 
 /** 角色名下某个用途的 credId。上游只当它是不透明字符串（1–128 字符、不含控制字符）。 */

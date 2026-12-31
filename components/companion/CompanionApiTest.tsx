@@ -7,7 +7,7 @@ import './CompanionApiTest.css';
 export type BeginCompanionTest = (cancel: () => void) => void;
 
 export function CompanionApiTest({ label, description, config, disabled, begin, run, successLabel = '测试通过' }: {
-  label: string; description: string; config: unknown; disabled?: boolean; begin: BeginCompanionTest; run: CompanionTestRun; successLabel?: string;
+  label: string; description: string; config: unknown; disabled?: boolean; begin: BeginCompanionTest; run: CompanionTestRun; successLabel?: string; look?: string;
 }) {
   // Includes credentials only in local memory; never rendered or persisted. Editing invalidates the result.
   const scope = JSON.stringify(config);

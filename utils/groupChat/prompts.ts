@@ -117,9 +117,11 @@ export function buildGroupHistoryBlock(
         timeZone?: string;
         /** 成员都关了聊天时间感知：不标时间，也不插「隔了多久」的分隔行。 */
         hideTimestamps?: boolean;
+        /** 群友：历史里由群友发的消息按 id 认名字。 */
+        npcs?: ReadonlyArray<{ id: string; name: string }>;
     },
 ): GroupHistoryBlock {
-    const nameOf = (id: string) => (id === 'user' ? userName : characters.find(c => c.id === id)?.name || '成员');
+    const nameOf = (id: string) => (id === 'user' ? userName : characters.find(c => c.id === id)?.name || options?.npcs?.find(n => n.id === id)?.name || '成员');
     const now = Date.now();
     const validImageWindowIdx: number[] = [];
     msgs.forEach((m, i) => {

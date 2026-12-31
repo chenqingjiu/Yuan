@@ -45,6 +45,7 @@ import type { AvatarTouchRegion } from '../../types';
 export interface Live2DActionTrigger {
   id: string;
   nonce: number;
+  onFinish?: () => void;
 }
 
 /** 模型的可调参数元数据（VTS 风格自定义参数动作编辑器用）。 */
@@ -74,7 +75,7 @@ interface Live2DAvatarCanvasProps {
   /** Keep the user's selected wardrobe expression as a persistent parameter layer. */
   preserveActiveWardrobe?: boolean;
   onLoadingChange?: (loading: boolean, stage?: string) => void;
-  onError?: (message: string) => void;
+  onError?: (message: string, incomplete?: boolean) => void;
   onReady?: () => void;
   /** 提供透明背景的当前姿态快照；卸载时清空，供相机贴纸使用。 */
   onSnapshotReady?: (capture: (() => HTMLCanvasElement) | null) => void;

@@ -74,6 +74,8 @@ export interface BuildChatPayloadInput {
     appPrompt?: {
         rules: string;
         scene: string;
+        /** A live observation follows the last real exchange, without adding a fictitious chat turn. */
+        observation?: { automatic: boolean; cachedVision: boolean };
         messages?: Array<{role: 'user' | 'assistant'; content: string}>;
         /** A live companion can recall while its first reply is being generated.
          * Resolve the planned utterance AFTER recall, BEFORE worldbook scanning/depth placement. */
@@ -123,7 +125,6 @@ export interface BuildChatPayloadInput {
     translationConfig?: TranslationConfig | { enabled: boolean; sourceLang: string; targetLang: string };
     htmlMode?: { enabled: boolean; customPrompt?: string };
     thinkingChain?: ThinkingChainSettings;
-    thinkingChain?: { enabled: boolean; customPrompt?: string };
     /** 副 API：线下模式「他手机里的内容」没生成过时默认生成一次（每角色一份，失败不影响聊天） */
     subApiConfig?: { baseUrl?: string; apiKey?: string; model?: string } | null;
     /** 可选识图 API：开启后先把图片持久化转写为 [图片：描述]，主模型只接收文字。 */
@@ -468,6 +469,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
             // 角色「允许主动发照片」开关：由 Chat 主链路从 apiConfig 透传，注入主动发图引导
             imageGenProactiveEnabled: input.imageGenProactiveEnabled === true,
             appRules: input.appPrompt?.rules,
+            observation: input.appPrompt?.observation,
         },
     ));
     input.signal?.throwIfAborted();

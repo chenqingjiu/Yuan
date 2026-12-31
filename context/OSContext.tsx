@@ -55,7 +55,7 @@ import { createRestoreImageCache, collectBlobRefs, writeBlobsToZip, readBlobsInd
 import { missingBackupAssetsSummary, writeMissingBackupAssets, type BackupExportOptions, type BackupMissingAsset } from '../utils/backupMissingAssets';
 import { readBackupPreferences, resolveBackupInclude } from '../utils/backupPreferences';
 import { captureLocalSecrets, restoreLocalSecrets, stripSingleBackupSettings, stripStoreRow, type SecretSnapshot, type SecretTarget } from '../utils/backupSecrets';
-import { mergeAppliedTheme, selectBeautyShareContents, type BeautyShareSelection } from '../utils/beautyShareContents';
+import { incomingAppearanceTheme, mergeAppliedTheme, selectBeautyShareContents, type BeautyShareSelection } from '../utils/beautyShareContents';
 import { withCleanHomeShortcuts } from '../utils/homeShortcuts';
 import { initPwaIcon, clearPwaIcon } from '../utils/appIcon';
 import { LEGACY_DEFAULT_WALLPAPER, isLegacyDefaultWallpaper, shouldPreserveLegacyDefaultWallpaper } from '../utils/wallpaperCompat';
@@ -164,7 +164,8 @@ import { CONTRACT_APPOINTMENTS_CHANGED } from '../utils/contractAppointments';
 import { markAmsgStateDirty, markAmsgStateDirtyForAll, resumePendingAmsgStateSync, scheduleAmsgLlmCredentialSync, syncAmsgLlmCredentials, syncAmsgToolConfig, syncAmsgToolConfigAndPrompts, wipeAmsgCloudDataForReset } from '../utils/amsgStateSync';
 import { setCharNameRegistry } from '../utils/charNameRegistry';
 import { setMinimaxRegion } from '../utils/minimaxEndpoint';
-import { setElevenLabsModel, setTtsProvider, setVoicePromptOverrides } from '../utils/ttsProvider';
+import { setElevenLabsModel, setFishS3Directions, setTtsProvider, setVoicePromptOverrides } from '../utils/ttsProvider';
+import { fishS3DirectionsActive } from '../utils/fishAudioTts';
 import { DEFAULT_ELEVENLABS_MODEL } from '../utils/elevenLabsModels';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Capacitor } from '@capacitor/core';
@@ -455,12 +456,12 @@ interface OSContextType {
   // Songs (Songwriting)
   songs: SongSheet[];
   addSong: (song: SongSheet) => void;
-  updateSong: (id: string, updates: Partial<SongSheet>) => Promise<void>;
+  updateSong: (id: string, updates: Partial<SongSheet> | ((song: SongSheet) => Partial<SongSheet>), audioBlob?: Blob) => Promise<void>;
   deleteSong: (id: string) => void;
 
   // Groups
   groups: GroupProfile[];
-  createGroup: (name: string, members: string[]) => void;
+  createGroup: (name: string, members: string[], npcs?: GroupProfile['npcs']) => void;
   updateGroup: (id: string, updates: Partial<GroupProfile>) => Promise<void>;
   deleteGroup: (id: string) => void;
 
@@ -504,7 +505,7 @@ interface OSContextType {
   /** selection 里设成 false 的部分保留本机现有的，见 mergeAppliedTheme。 */
   applyAppearancePreset: (id: string, selection?: BeautyShareSelection) => Promise<void>;
   deleteAppearancePreset: (id: string) => void;
-  replaceAppearancePreset: (id:string, data:unknown, origin:import('../utils/decorationLibrary').DecorationOrigin)=>Promise<void>;
+  replaceAppearancePreset: (id:string, data:unknown, origin:import('../utils/decorationLibrary').DecorationOrigin, options?:{keepAppWidgets?:boolean;local?:boolean})=>Promise<void>;
   renameAppearancePreset: (id: string, name: string) => void;
   /** 带 selection 时按勾选去掉不导出的部分（照片组件里的图要明确勾选才带）；不带时原样导出整份预设。 */
   exportAppearancePreset: (id: string, selection?: BeautyShareSelection) => Promise<Blob>;
@@ -2803,6 +2804,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   useEffect(() => {
     setVoicePromptOverrides(apiConfig.voicePrompts);
   }, [apiConfig.voicePrompts]);
+  // 同步鱼声 S3 表演指引的生效状态，供拿不到 apiConfig 的 prompt 构建器选择指南。
+  useEffect(() => {
+    setFishS3Directions(fishS3DirectionsActive(apiConfig));
+  }, [apiConfig.fishAudioModel, apiConfig.fishS3Directions]);
   const userProfileRef = useRef(userProfile);
   userProfileRef.current = userProfile;
   const groupsRef = useRef(groups);
@@ -3857,13 +3862,14 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       }
   };
 
-  const createGroup = async (name: string, members: string[]) => {
+  const createGroup = async (name: string, members: string[], npcs?: GroupProfile['npcs']) => {
       const newGroup: GroupProfile = {
           id: `group-${Date.now()}`,
           name,
           members,
           avatar: generateAvatar(name),
-          createdAt: Date.now()
+          createdAt: Date.now(),
+          ...(npcs && npcs.length ? { npcs } : {}),
       };
       await DB.saveGroup(newGroup);
       setGroups(prev => [...prev, newGroup]);
@@ -3929,13 +3935,20 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       await DB.saveSong(song);
   };
 
-  const updateSong = async (id: string, updates: Partial<SongSheet>) => {
-      setSongs(prev => {
-          const next = prev.map(s => s.id === id ? { ...s, ...updates, lastActiveAt: Date.now() } : s);
-          const target = next.find(s => s.id === id);
-          if (target) DB.saveSong(target);
-          return next;
-      });
+  const updateSong = async (id: string, updates: Partial<SongSheet> | ((song: SongSheet) => Partial<SongSheet>), audioBlob?: Blob) => {
+      let saved: SongSheet | undefined;
+      setSongs(prev => prev.map(s => {
+          if (s.id !== id) return s;
+          const patch = typeof updates === 'function' ? updates(s) : updates;
+          saved = { ...s, ...patch, lastActiveAt: Date.now() };
+          return saved;
+      }));
+      if (!saved) return;
+      if (audioBlob && saved.audio?.assetKey) {
+          const now = Date.now();
+          await DB.saveAssetRaw(saved.audio.assetKey, { blob: audioBlob, mimeType: saved.audio.mimeType, createdAt: now, lastUsedAt: now });
+      }
+      await DB.saveSong(saved);
   };
 
   const deleteSong = async (id: string) => {
@@ -4353,13 +4366,15 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       }
   };
 
-  const replaceAppearancePreset = async (id:string, data:unknown, origin:import('../utils/decorationLibrary').DecorationOrigin) => {
+  const replaceAppearancePreset = async (id:string, data:unknown, origin:import('../utils/decorationLibrary').DecorationOrigin, options:{keepAppWidgets?:boolean;local?:boolean}={}) => {
       const existing=await DB.getAsset(`appearance_preset_${id}`);
       if(!existing)throw Error('原主题已删除，请重新领取');
       const old=JSON.parse(existing) as AppearancePreset;
       const raw=data as any;
       if(raw?.type!=='sully_appearance_preset'||!raw.theme)throw Error('主题格式无效');
-      const presetTheme=withCleanHomeShortcuts({...raw.theme});
+      if(!options.local)await (await import('../utils/importedCssGate')).confirmImportedAppearance(raw);
+      // 外来的预设（投稿更新）进本机时去掉 App 自带组件；在本机用当前桌面改存的（keepAppWidgets）是自己的，留着
+      const presetTheme=options.keepAppWidgets?withCleanHomeShortcuts({...raw.theme}):incomingAppearanceTheme({...raw.theme});
       if(presetTheme.wallpaper?.startsWith('blob:'))presetTheme.wallpaper=(await DB.getAsset('wallpaper'))||'';
       if(presetTheme.lockWallpaper?.startsWith('blob:'))presetTheme.lockWallpaper=(await DB.getAsset('lock_wallpaper'))||undefined;
       const preset=await migrateAppearancePresetBlobRefs({id,name:raw.name||old.name,createdAt:old.createdAt,theme:presetTheme,customIcons:raw.customIcons,chatThemes:raw.chatThemes,chatLayout:raw.chatLayout} as AppearancePreset);

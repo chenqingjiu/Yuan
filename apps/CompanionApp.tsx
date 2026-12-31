@@ -237,7 +237,7 @@ function CompanionCall({ archive, char, returnToPartners, user, api: storedApi, 
   const mounted = useRef(true);
   const canVoice = !!playSample || canSynthesizeSpeech(char, api);
   const primeVoice = () => {
-    if (voiceOn.current && canVoice && !playSample) voice.current.prime(api);
+    if (voiceOn.current && canVoice && !playSample) voice.current.prime();
   };
   const latest = lines.at(-1);
   const [subtitleClock] = useState(() => new CompanionSubtitleClock());

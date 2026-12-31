@@ -2104,7 +2104,8 @@ const Settings: React.FC = () => {
   // 本地导入和云端恢复共用。备份里带着后端地址时问一句：程序分不清这份文件是自己的
   // 还是别人的（换新设备时用户 id 本来就对不上），只有拿着文件的人知道，所以把话问出去。
   // 「仅导入数据」继续恢复；返回、关闭和离开页面都不是选择，整个恢复取消。
-  const confirmBackendRestore = async (addresses: string[], replacesWorker: boolean) => {
+  const confirmBackendRestore = async (addressOrAddresses: string | string[], replacesWorker = false) => {
+      const addresses = Array.isArray(addressOrAddresses) ? addressOrAddresses : [addressOrAddresses];
       const choice = await askBackendRestore(addresses, replacesWorker);
       if (choice === 'cancel') throw new BackupImportCancelledError();
       return choice === 'confirm';
@@ -2253,7 +2254,7 @@ const Settings: React.FC = () => {
                   : restoreFailureReason(err) ?? 'other',
           });
           const details = errorDetails(err);
-          showError('导入失败', details, undefined, backupErrorForLog(err, details));
+          showError('导入失败', details);
           addToast('导入失败，错误信息已展开', 'error');
       }
   };
@@ -2479,7 +2480,7 @@ const Settings: React.FC = () => {
               stage: /^恢复失败/.test(String(err?.message || '')) ? 'import' : 'download',
           });
           const details = errorDetails(err);
-          showError('云端恢复失败', details, undefined, backupErrorForLog(err, details));
+          showError('云端恢复失败', details);
       }
   };
 

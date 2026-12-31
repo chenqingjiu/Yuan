@@ -170,12 +170,14 @@ export interface SparkRefreshInput {
     source: SparkRefreshSource;
     /** 调用方自己的取消信号（Spark 关掉时取消它自己发起的那次） */
     signal?: AbortSignal;
+    /** 结果到手、开始存帖前调用，之后不能再停 */
+    onCommit?: () => void;
 }
 
 /**
  * 生成一批新帖子并落库。返回新帖子；已经有一次在跑或中途被取消时返回 null。失败抛错，报错原文给 Spark 的提示用。
  */
-export async function refreshSparkFeed({ apiConfig, characters, userProfile, identity, source, signal }: SparkRefreshInput): Promise<SocialPost[] | null> {
+export async function refreshSparkFeed({ apiConfig, characters, userProfile, identity, source, signal, onCommit }: SparkRefreshInput): Promise<SocialPost[] | null> {
     if (!apiConfig.apiKey) throw new Error('请配置 API Key');
     if (running) return null;
     const controller = new AbortController();
@@ -274,9 +276,16 @@ export async function refreshSparkFeed({ apiConfig, characters, userProfile, ide
         });
         if (!newPosts.length) throw new Error('模型返回的作者身份不匹配，未添加帖子');
         // Only persist the new batch. Re-saving a stale feed snapshot could erase comments or user posts that arrived while it was running.
-        Promise.all(newPosts.map(p => DB.saveSocialPost(p)))
-            .then(() => pruneSparkPosts(socialProfile.name))
-            .catch(console.error);
+        onCommit?.();
+        try {
+            await Promise.all(newPosts.map(p => DB.saveSocialPost(p)));
+        } catch (error) {
+            if (source === 'widget') console.warn('[Spark] 新帖存库失败', error);
+            else console.error('[Spark] 新帖存库失败', error);
+            throw error;
+        }
+        if (controller.signal.aborted) return null;
+        pruneSparkPosts(socialProfile.name).catch(console.error);
         window.dispatchEvent(new CustomEvent<SocialPost[]>(SPARK_POSTS_ADDED_EVENT, { detail: newPosts }));
         return newPosts;
     } catch (error: any) {

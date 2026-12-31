@@ -851,6 +851,7 @@ export async function planRoomVisit(
   apiConfig: APIConfig,
   charContext: Omit<CharacterContextInput, 'scene'>,
   remoteConfig?: RemoteVectorConfig,
+  _signal?: AbortSignal,
   ): Promise<{ script: RoomScript; memoryTexts: string[] }> {
   const memories = await fetchRoomMemories(params.charId, params.room, 8, remoteConfig);
   const memoryTexts = memories.map(m => m.content);

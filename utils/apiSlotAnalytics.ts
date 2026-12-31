@@ -25,6 +25,7 @@ export const API_SLOT_NAMES = [
   '协同工作',
   '节日活动',
   '测试推送',
+  '决策模型',
 ] as const;
 
 export type ApiSlotAnalyticsName = (typeof API_SLOT_NAMES)[number];

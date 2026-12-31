@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RolePlacementLayer, type RolePlacementControl } from './RolePlacement';
 import { Check, FadersHorizontal, HandTap, PencilSimple, Play, Plus, Prohibit, Robot, Trash, TShirt, X } from '@phosphor-icons/react';
+import type { APIConfig } from '../../types';
 import { inferLive2DActionTags, type Live2DAction, type Live2DActionPermission, type Live2DAvatarConfig } from '../../utils/live2dModelStore';
 import {
   describeLive2DParameter,
@@ -12,6 +13,9 @@ import { BUILTIN_SULLY_DEFAULT_FRAMING, isBuiltinSullyLive2D } from '../../utils
 
 interface Live2DActionSettingsProps {
   config: Live2DAvatarConfig;
+  characterId?: string;
+  apiConfig?: APIConfig;
+  onSaveAction?: (action: any) => Promise<void> | void;
   rolePlacement?: RolePlacementControl;
   characterName: string;
   accentColor: string;

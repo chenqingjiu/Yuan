@@ -43,7 +43,7 @@ export interface AmsgCapabilityInput {
   /** 私聊云端生成开着但被挡住的原因（Worker 不支持等），没有为空 */
   instantBlocked: string;
   /** 「云端生成」开着的功能（日程 / 梦境） */
-  cloudGenOn: CloudGenPurpose[];
+  cloudGenOn: readonly import('./cloudGen/types').CloudGenSwitchKey[];
   /** 开着的功能里有没有打开「完成时通知」的。只有这一项要靠推送。 */
   cloudGenNotify: boolean;
   /** 开着的功能这台 Worker 是不是都认识（ActiveMsgClient.probeCloudGenSupportDetailed）；unknown = 这一刻问不到 */

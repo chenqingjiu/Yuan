@@ -1,4 +1,3 @@
-import type { CloudGenPurpose } from './cloudGen/types';
 import { resolveFishModel } from './fishAudioTts';
 import { readDisabledApps } from './disabledApps';
 import { FISH_AUDIO_MODEL_IDS } from './fishAudioModels';
@@ -86,6 +85,7 @@ export async function collectDataScale(characters: CharacterProfile[]): Promise<
     memoryCount: number;
     maxMemoryCount: number;
     maxMessageCount: number;
+    yearReview: YearReviewCounts;
     storageBytes: number | null;
     storageQuotaBytes: number | null;
     persistedStorage: boolean | null;
@@ -575,7 +575,9 @@ export interface FeatureSources {
 }
 
 /** 快照里的功能简称：值要短（「上报值全是短枚举」那条守卫限 12 个字）。 */
-const CLOUD_GEN_SNAPSHOT_NAMES: Record<CloudGenPurpose, string> = { schedule: '日程', dream: '梦境' };
+const CLOUD_GEN_SNAPSHOT_NAMES: Array<[CloudGenSwitchKey, string]> = [['schedule', '日程'], ['dream', '梦境']];
+/** 其余有开关的功能合占一格，每项只留得下一个字：见面、哔哔刷新、哔哔接话、查手机、记忆整理。 */
+const OTHER_CLOUD_GEN_SNAPSHOT_NAMES: typeof CLOUD_GEN_SNAPSHOT_NAMES = [['date', '见'], ['friend-feed', '刷'], ['friend-reply', '接'], ['check-phone', '机'], ['memory', '忆']];
 
 /**
  * 日程 / 梦境的云端生成此刻实际开着没有、完成时通不通知，压成一格（这条快照的属性宽度有上限，
@@ -725,8 +727,9 @@ export function collectFeatureFlags(src: FeatureSources): Record<string, string>
         // 这一格问的是「配好了的人里有多少真把聊天切过去了」。全局总开关暂停时实际不走云端，记为关。
         // 设置页上这一格已叫「私聊」的云端生成；属性名不改，免得面板上的历史数据断开。
         即时对话: onOff(isAmsg2GloballyEnabled(src.amsg2Global) && isInstantChatSwitchedOn(src.amsg2Global)),
-        // 日程 / 梦境各自的「云端生成」+「完成时通知」（见 cloudGenSnapshotValue）。
+        // 日程 / 人格模拟 / 梦境各自的「云端生成」+「完成时通知」（见 cloudGenSnapshotValue）。
         云端生成: cloudGenSnapshotValue(src.amsg2Global),
+        其他云端生成: cloudGenSnapshotValue(src.amsg2Global, OTHER_CLOUD_GEN_SNAPSHOT_NAMES, ''),
         // 全局开着、却在某几个角色上单独关掉的有多少。角色级开关是「跟随全局」缺省，
         // 只有显式关才落 false——这一格数的就是这种显式关，回答「按角色区分有没有人用」。
         // 一个都没有的话这个开关可以从角色面板收掉。

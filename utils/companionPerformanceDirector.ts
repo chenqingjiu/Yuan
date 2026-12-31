@@ -29,6 +29,7 @@ export interface CompanionPerformanceDirectorInput {
   line: string;
   translation?: string;
   modelActions?: AvatarTouchModelAction[];
+  signal?: AbortSignal;
 }
 
 const buildLocalPersona = (character: CharacterProfile): string => {
@@ -50,6 +51,7 @@ export const requestCompanionPerformanceCues = async ({
   line,
   translation = '',
   modelActions = [],
+  signal,
 }: CompanionPerformanceDirectorInput): Promise<AvatarPerformanceCue[]> => {
   const emotionSlot = apiConfig.emotionApi ?? readStoredMainApi()?.emotionApi ?? character.emotionConfig?.api;
   const directorApi = resolveAuxiliaryApi(emotionSlot, apiConfig);
@@ -104,6 +106,7 @@ ${sentencePlan}`;
       max_tokens: AVATAR_PERFORMANCE_REHEARSAL_MAX_TOKENS,
       stream: false,
     }),
+    signal,
     __sullyFixedOutputLimit: true,
   }, 0, 30_000, {
     appName: '触感陪伴',

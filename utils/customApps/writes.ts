@@ -138,6 +138,8 @@ const WRITE_PRECHECKS: Record<CustomAppWriteTarget, (characterId: string | undef
   'bank.transaction': noCheck,
   'life.record': noCheck,
   'calendar.anniversary': requireCharacter,
+  // 本地已不提供哔哔（好友圈）功能：保留入口但始终不可用，避免为删掉的功能复活数据层。
+  'feed.post': async () => { throw new HostApiError('unavailable'); },
 };
 
 export const checkCustomAppWrite = (target: CustomAppWriteTarget, characterId: string | undefined): Promise<void> => WRITE_PRECHECKS[target](characterId);
@@ -310,6 +312,7 @@ export const WRITE_EXECUTORS: Record<CustomAppWriteTarget, (context: CustomAppWr
     anniversaryChanged();
     return [{ kind: 'anniversary', id: record.id }];
   },
+  'feed.post': async () => { throw new HostApiError('unavailable'); },
 };
 
 function anniversaryChanged() {

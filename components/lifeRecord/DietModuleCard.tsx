@@ -29,7 +29,7 @@ const compressMealPhoto = (file: File) => processImageToBlob(file, {
     maxWidth: 960, quality: 0.7, forceJpeg: true, flattenGif: true,
 });
 
-const MEAL_SLOTS = [
+export const MEAL_SLOTS = [
     { key: 'breakfast', label: '晨食 · 早' },
     { key: 'lunch', label: '午膳 · 午' },
     { key: 'dinner', label: '暮食 · 晚' },

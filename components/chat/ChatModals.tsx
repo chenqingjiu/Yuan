@@ -180,7 +180,7 @@ interface ChatModalsProps {
     // Emotion (embedded under schedule modal, synced on/off with scheduleStyle)
     apiPresets?: ApiPreset[];
     onAddApiPreset?: (name: string, config: APIConfig) => void;
-    onSaveEmotion?: (config: { enabled: boolean }) => void;
+    onSaveEmotion?: (config: { enabled: boolean; api?: APIConfig }) => void;
     onClearBuffs?: () => void;
     letterEnabled?: boolean;
     onToggleLetter?: () => void;

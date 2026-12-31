@@ -2081,7 +2081,16 @@ var ALL_CREDENTIAL_PURPOSES = [
   "emotion",
   "memory",
   "gen-schedule",
-  "gen-dream"
+  "gen-dream",
+  "gen-date",
+  "gen-persona-sim",
+  "gen-memory-extract",
+  "gen-memory-compress",
+  "gen-memory-digest",
+  "gen-memory-plate",
+  "gen-friend-feed",
+  "gen-friend-reply",
+  "gen-check-phone"
 ];
 var CHAR_CRED_ID_PATTERN = new RegExp(`^char:(.+)/(${ALL_CREDENTIAL_PURPOSES.join("|")})$`);
 var parseCharCredId = (credId) => {
@@ -18717,7 +18726,8 @@ var WORLDBOOK_SCENE_CATEGORIES = [
       { id: "apps.whiteDay", label: "\u7279\u522B\u65F6\u5149\xB7\u767D\u8272\u60C5\u4EBA\u8282" },
       { id: "apps.bank", label: "\u5B58\u94B1\u7F50", hidden: true },
       { id: "apps.watchroom", label: "\u89C2\u5F71\u5BA4" },
-      { id: "apps.yearReview", label: "\u5E74\u5EA6\u56DE\u987E" }
+      { id: "apps.yearReview", label: "\u5E74\u5EA6\u56DE\u987E" },
+      { id: "apps.customApps", label: "\u81EA\u5B9A\u4E49 App" }
     ]
   },
   {

@@ -325,7 +325,7 @@ async function buildDailyScheduleRequest(char: CharacterProfile, userProfile: Us
 export async function landDailyScheduleResponse(
     data: unknown,
     char: CharacterProfile,
-    opts: { date: string; homePrompt: boolean; generatedAt: number; fixed?: RequestedAppointment[] },
+    opts: { date: string; homePrompt: boolean; generatedAt: number; fixed?: RequestedAppointment[]; beforeSave?: () => void },
 ): Promise<DailySchedule | null> {
     // 与主链路对齐：extractContent 会剥掉思维链模型(<think>...)并回落 reasoning_content，
     // extractJson 负责去围栏 / 从 prose 里抽 {...} / 修截断 + 尾逗号等多重兜底。
@@ -384,6 +384,7 @@ export async function landDailyScheduleResponse(
 
     // Missing or stale room IDs must not overwrite a usable old schedule.
     if (opts.homePrompt && !hasHomeSchedulePositions(schedule, char)) return null;
+    opts.beforeSave?.();
     const {submitScheduleHomeVisits}=await import('./homeVisits');
     await submitScheduleHomeVisits(char,schedule.date,parsed.homeVisits,schedule);
     const currentFixed = contractSlotsForDay(await DB.getContractRecords(char.id), char.id, schedule.date, resolveCharTimeZone(char));
@@ -420,7 +421,8 @@ export async function generateDailyScheduleForChar(
     char: CharacterProfile,
     userProfile: UserProfile,
     apiConfig: ApiConfig,
-    forceRegenerate: boolean = false
+    forceRegenerate: boolean = false,
+    _signal?: AbortSignal,
 ): Promise<DailySchedule | null> {
 
     // 总开关关闭时直接短路，避免副 API / 兜底调用

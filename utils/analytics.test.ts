@@ -86,6 +86,7 @@ const SCALE = {
     memoryCount: 1,
     maxMemoryCount: 1,
     maxMessageCount: 1,
+    yearReview: { totalMessages: 1, groupMessages: 1, calls: 1, palaceMemories: 1, diaries: 1, galleryImages: 1, emojis: 1, bankTransactions: 1, songs: 1 },
     storageBytes: 0,
     storageQuotaBytes: 1024 * 1024 * 1024,
     persistedStorage: false,

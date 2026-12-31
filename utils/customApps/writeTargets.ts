@@ -58,6 +58,9 @@ export const WRITE_LIFE_CATEGORIES = {
 } as const;
 export type WriteLifeCategory = keyof typeof WRITE_LIFE_CATEGORIES;
 
+/** 哔哔动态正文上限（同发帖页输入框）。本地已不提供哔哔功能，仅作 feed.post 入口校验与文档口径。 */
+export const FRIEND_POST_TEXT_LIMIT = 4000;
+
 /** HTML 卡片消毒的结果里，确认框和写库要用的另外两样。 */
 export interface CustomAppWriteCard {
   /** 卡片里实际用到的登记图片地址。确认框的预览不加载它们、逐条列出；写进消息供渲染时的内容策略放行。 */
@@ -186,5 +189,15 @@ export const WRITE_TARGET_RULES: Record<CustomAppWriteTarget, CustomAppWriteTarg
       return { text: lines(`标题：${title}`, `日期：${date}`), fields: { title, date } };
     },
     describe: (_purpose, name) => `为「${name}」新增一个纪念日`,
+  },
+  'feed.post': {
+    perCharacter: false,
+    // 同用户在哔哔里发一条纯文字动态：首尾空白去掉，超过动态上限就拒。
+    read(data) {
+      const text = readText(data.text).trim();
+      if (text.length > FRIEND_POST_TEXT_LIMIT) throw new HostApiError('invalid_argument');
+      return { text, fields: { text } };
+    },
+    describe: () => '以你的身份在哔哔发布一条动态',
   },
 };

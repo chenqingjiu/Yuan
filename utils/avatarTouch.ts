@@ -46,7 +46,7 @@ export interface AvatarTouchHit extends AvatarTouchRequest {
   zone: AvatarTouchZone;
   /** Precise visual target; zone remains the backward-compatible reaction bucket. */
   part?: AvatarTouchPart;
-  source: 'live2d-custom-region' | 'live2d-hit-area' | 'live2d-bounds' | 'vrm-raycast' | 'portrait-bounds';
+  source: 'live2d-custom-region' | 'live2d-hit-area' | 'live2d-mesh' | 'live2d-bounds' | 'vrm-raycast' | 'portrait-bounds';
   rawAreas: string[];
 }
 
@@ -217,7 +217,7 @@ export const applyAvatarTouchForce = (
   };
 };
 
-const zoneForTouchPart = (part: AvatarTouchPart): AvatarTouchZone => {
+export const zoneForTouchPart = (part: AvatarTouchPart): AvatarTouchZone => {
   if (part === 'hair' || part === 'head') return 'head';
   if (part === 'face') return 'face';
   if (part === 'hand' || part === 'arm') return 'hand';
@@ -225,7 +225,7 @@ const zoneForTouchPart = (part: AvatarTouchPart): AvatarTouchZone => {
   return 'other';
 };
 
-const partForTouchZone = (zone: AvatarTouchZone): AvatarTouchPart => {
+export const partForTouchZone = (zone: AvatarTouchZone): AvatarTouchPart => {
   if (zone === 'head') return 'head';
   if (zone === 'face') return 'face';
   if (zone === 'hand') return 'hand';

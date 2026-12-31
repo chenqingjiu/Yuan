@@ -100,6 +100,7 @@ export interface VRSessionDeps {
     forcedLetterId?: string;
     /** 用户亲手点的（「让 ta 现在去逛一次」这类），不受自动登入的最小间隔闸限制。 */
     manual?: boolean;
+    gen?: unknown;
 }
 
 export interface VRSessionResult {
@@ -286,7 +287,11 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
     if (!char.vrState?.enabled) return { ok: false, reason: 'not-enabled' };
     if (!manual && !allowsAutomaticVR(char.vrState)) return { ok: false, reason: 'manual-only' };
     const updateCharacter = async (id: string, patch: Partial<CharacterProfile>) => {
-        try { await deps.updateCharacter(id, current => withLatestVRParticipation(current, patch)); }
+        try {
+            await deps.updateCharacter(id, current => patch.vrState
+                ? { ...patch, ...withLatestVRParticipation(current, { vrState: patch.vrState }) }
+                : patch);
+        }
         catch (error) { console.warn('[VRWorld] 角色足迹保存失败，下次保存角色时补上', error); }
     };
 

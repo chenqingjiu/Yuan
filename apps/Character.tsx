@@ -1766,8 +1766,6 @@ ${isInitialGeneration ? `
                                            model,
                                            notes: formData.voiceProfile?.notes || '',
                                        })}
-                                       className="w-full bg-slate-50 rounded-2xl px-3 py-2 text-xs border border-slate-200"
-                                       placeholder="TTS 模型（默认 speech-2.8-hd）"
                                    />
                                </div>
 
@@ -2035,7 +2033,7 @@ ${isInitialGeneration ? `
        <Modal isOpen={showBatchModal} title="批量记忆总结" onClose={() => { setShowBatchModal(false); setShowPromptEditor(false); }} footer={
            isBatchProcessing ?
            <div className="w-full py-3 bg-slate-100 text-primary font-bold rounded-2xl text-center flex items-center justify-center gap-2"><div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>{batchProgress}</div> :
-           <button onClick={handleBatchSummarize} className="w-full py-3 bg-primary text-white font-bold rounded-2xl">开始生成</button>
+           <button onClick={() => handleBatchSummarize()} className="w-full py-3 bg-primary text-white font-bold rounded-2xl">开始生成</button>
        }>
            <div className="space-y-3">
                <p className="text-xs text-slate-400">将遍历所有聊天记录，按天使用所选提示词模板生成记忆总结。</p>
@@ -2132,8 +2130,9 @@ ${isInitialGeneration ? `
                 ) : (
                     <>
                         <SearchField
+                            aria-label="搜索世界书"
                             value={wbModalSearch}
-                            onChange={e => setWbModalSearch(e.target.value)}
+                            onChange={value => setWbModalSearch(value)}
                             placeholder="搜索词条标题、世界书名或分组..."
                             className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-700 outline-none focus:bg-white focus:border-primary/50 transition-all"
                         />

@@ -685,6 +685,7 @@ export function trackDataScaleOnce(params: {
   memoryCount: number;
   maxMemoryCount: number;
   maxMessageCount: number;
+  yearReview?: YearReviewCounts;
   storageBytes: number | null;
   storageQuotaBytes: number | null;
   persistedStorage: boolean | null;
@@ -698,6 +699,8 @@ export function trackDataScaleOnce(params: {
     记忆条数: bucketMemoryCount(params.memoryCount),
     单角色最大记忆条数: bucketMemoryCount(params.maxMemoryCount),
     单角色最大聊天条数: bucketMessageCount(params.maxMessageCount),
+    // 年终报告排名用的细档，取完 2026 年 12 月的分布后删。
+    ...(params.yearReview ? yearReviewProps({ characterCount: params.characterCount, memoryCount: params.memoryCount, yearReview: params.yearReview }) : {}),
     // 浏览器不给配额信息时（Safari 部分版本、隐私模式）这一项直接缺席，不猜、不填 0。
     ...(params.storageBytes === null ? {} : { 本地存储占用: bucketStorageBytes(params.storageBytes) }),
     // 占了配额的百分之多少。配额读不到、或者浏览器回了个 0（隐私模式下有这种），

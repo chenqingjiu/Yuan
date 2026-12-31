@@ -65,6 +65,13 @@ export function getVoicePromptOverride(key: VoicePromptKey): string | undefined 
 }
 
 
+let currentFishS3Directions = false;
+
+/** 同步「鱼声 S3 表演指引」此刻是否生效（开关开着且全局模型是 S3），供拿不到 apiConfig 的 prompt 构建器选指南。 */
+export function setFishS3Directions(active: boolean): void {
+  currentFishS3Directions = active;
+}
+
 export function getFishS3Directions(): boolean {
   return currentFishS3Directions;
 }

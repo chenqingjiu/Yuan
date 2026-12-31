@@ -597,6 +597,7 @@ export type ForgeSARIdentityInput = {
     userProfile: UserProfile;
     groups: GroupProfile[];
     realtimeConfig?: RealtimeConfig;
+    gen?: unknown;
 };
 
 /**
@@ -920,6 +921,7 @@ export type RunSARSimulationTurnInput = {
     userText: string;
     onDelta?: (fullText: string) => void;
     retryReplyId?: number;
+    gen?: unknown;
 };
 
 const extractSARAssistantRaw = (data: any) => {

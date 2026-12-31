@@ -1510,7 +1510,8 @@ const MessageItem = React.memo(({
                     customColors={thinkingChainOptions?.customColors}
                     onOpenSettings={thinkingChainOptions?.onOpenSettings}
                     translation={m.metadata?.thinkingChainTranslation}
-                    onTranslate={thinkingChainOptions?.onTranslate ? () => thinkingChainOptions.onTranslate!(m) : undefined}
+                    messageId={m.id}
+                    onTranslate={thinkingChainOptions?.onTranslate ? signal => thinkingChainOptions.onTranslate!(m, signal) : undefined}
                 />
             </div>
         </div>

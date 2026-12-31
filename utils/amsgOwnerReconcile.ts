@@ -90,5 +90,3 @@ export async function keepUsingCloudOwners(conflicts: ReadonlyArray<CloudOwnerCo
 
 
 export const AMSG_OWNER_CHECK_AFTER_IMPORT_LS_KEY = 'amsg2_owner_check_after_import';
-
-type Character = { id: string; name: string };

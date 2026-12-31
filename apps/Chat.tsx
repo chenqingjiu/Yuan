@@ -81,7 +81,7 @@ import { buildImageChatContext } from '../utils/imageGenContext';
 import ConfirmDialog from '../components/os/ConfirmDialog';
 import Checkbox from '../components/os/Checkbox';
 import SelfHarmNoticeCard from '../components/chat/SelfHarmNoticeCard';
-import { dismissSelfHarmNotice, isSelfHarmNoticeDismissed, matchesSelfHarmIntent } from '../utils/selfHarmNotice';
+import { useSelfHarmNotice } from '../hooks/useSelfHarmNotice';
 import { IS_IOS_PACKAGE } from '../utils/iosPackage';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import { claimLargeImageRoundNotice, LARGE_IMAGE_ROUND_NOTICE } from '../utils/chatImageBudget';
@@ -383,7 +383,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const [showImageGenPanel, setShowImageGenPanel] = useState(false);
     const processedMsgIdsRef = useRef<Set<number>>(new Set());
     const { requestConfirm, confirmDialog } = useConfirmDialog();
-    const [showSelfHarmNotice, setShowSelfHarmNotice] = useState(false);
+    const selfHarmNotice = useSelfHarmNotice();
 
     // Archive Prompts State
     const [archivePrompts, setArchivePrompts] = useState<{id: string, name: string, content: string}[]>(DEFAULT_ARCHIVE_PROMPTS);
@@ -1681,7 +1681,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             setReplyTarget(null);
         }
 
-        let savedUserMsgId: string;
+        let savedUserMsgId: number;
         try {
             savedUserMsgId = await DB.saveMessage(msgPayload, recording ? { blob: recording, originalText: text } : undefined);
         } catch (err) {
@@ -2469,7 +2469,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             lastTextSendAtRef.current = sendAt;
         }
         // 只在 iOS 安装包里生效。只看用户在输入框里亲手打的字；只在本机判断，结果不进记录、不发给模型、不埋点。
-        if (IS_IOS_PACKAGE && customContent === undefined && customType === undefined && !isSelfHarmNoticeDismissed() && matchesSelfHarmIntent(input)) setShowSelfHarmNotice(true);
+        if (IS_IOS_PACKAGE && customContent === undefined && customType === undefined) void selfHarmNotice.check(input);
         const finish = autoReply.beginSend(char?.id || null);
         try {
             const sent = await sendText(customContent, customType, metadata, recording);
@@ -4576,8 +4576,22 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         if (!locatingChat && char?.id) clearLocationPin(char.id);
     }, [locatingChat, char?.id]);
     const locationMessage = locatingChat ? [...messages].reverse().find(message => message.role === 'user') : undefined;
+    const scheduleGenerationView = isScheduleGenerating ? {
+        running: true,
+        label: '正在生成日程…',
+        failure: null,
+        stop: () => {},
+        dismiss: () => {},
+    } : undefined;
+    const vectorizeGenerationView = {
+        running: isVectorizing,
+        label: isVectorizing ? (vectorizeProgress || '正在整理…') : '',
+        failure: null,
+        stop: () => {},
+        dismiss: () => {},
+    };
     if (!char) {
-        return (
+    return (
             <div className="flex flex-col items-center justify-center h-full bg-[#f1f5f9] text-center px-8 gap-3">
                 <div className="text-4xl">💤</div>
                 <div className="text-slate-600 text-sm font-medium">暂时没有可用的角色</div>
@@ -5275,7 +5289,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 onConfirm={() => answerLinkCard(false)} onCancel={() => answerLinkCard(true)} />
             {recordManagerOpen && char && <ChatRecordManager owner={{ id: char.id }} name={char.name} onClose={() => setRecordManagerOpen(false)} onImported={() => { void reloadMessages(visibleCountRef.current); }} />}
             {confirmDialog}
-            {showSelfHarmNotice && <SelfHarmNoticeCard onClose={() => { dismissSelfHarmNotice(); setShowSelfHarmNotice(false); }} />}
+            {IS_IOS_PACKAGE && <SelfHarmNoticeCard view={selfHarmNotice.view} listRef={scrollRef} onExpand={selfHarmNotice.expand} onClose={selfHarmNotice.close} />}
             <ChatModals
                 compactHome={!!homePhone}
                 modalType={modalType} setModalType={setModalType}
@@ -5294,7 +5308,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     // 同步写 localStorage，让 palace extraction 的风格追加能读到最新选择
                     try { localStorage.setItem('chat_active_archive_prompt_id', id); } catch {}
                 }}
-                editingPrompt={editingPrompt} setEditingPrompt={setEditingPrompt} isSummarizing={isSummarizing} archiveProgress={archiveProgress}
+                editingPrompt={editingPrompt} setEditingPrompt={setEditingPrompt} archiveGeneration={isSummarizing ? { running: true, label: archiveProgress || '正在归档…', failure: null, stop: () => {}, dismiss: () => {} } : undefined}
                 selectedMessage={selectedMessage} selectedEmoji={selectedEmoji} activeCharacter={char} messages={messages}
                 allHistoryMessages={allHistoryMessages}
                 historyLoaded={historyLoadedFor === char.id}
@@ -5375,7 +5389,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 htmlModeCustomPrompt={settingsHtmlModeCustomPrompt}
                 setHtmlModeCustomPrompt={setSettingsHtmlModeCustomPrompt}
                 chatVoiceEnabled={!!char.chatVoiceEnabled}
-                onToggleChatVoice={() => updateCharacter(char.id, { chatVoiceEnabled: !char.chatVoiceEnabled })}
                 chatVoiceAutoPlay={!!char.chatVoiceAutoPlay}
                 onToggleChatVoiceAutoPlay={() => updateCharacter(char.id, { chatVoiceAutoPlay: !char.chatVoiceAutoPlay })}
                 chatVoiceLang={char.chatVoiceLang || ''}
@@ -5392,6 +5405,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 onToggleVoiceFavorite={selectedMessage ? () => handleToggleVoiceFavorite(selectedMessage) : undefined}
                 scheduleData={scheduleData}
                 isScheduleGenerating={isScheduleGenerating}
+                scheduleGeneration={scheduleGenerationView}
                 onScheduleEdit={handleScheduleEdit}
                 onScheduleDelete={handleScheduleDelete}
                 onScheduleReroll={() => generateDailySchedule(char, true)}
@@ -5401,9 +5415,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 isScheduleFeatureEnabled={isScheduleFeatureOn(char)}
                 onToggleScheduleFeature={handleToggleScheduleFeature}
                 isMemoryPalaceEnabled={!!char.memoryPalaceEnabled}
-                isVectorizing={isVectorizing}
                 vectorizePendingCount={vectorizePendingCount}
-                vectorizeProgress={vectorizeProgress}
+                vectorizeGeneration={vectorizeGenerationView}
                 retainRecentForVectorize={retainRecentForVectorize}
                 setRetainRecentForVectorize={setRetainRecentForVectorize}
                 vectorizeResult={vectorizeResult}
@@ -5447,8 +5460,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     character={char}
                     slot={scheduleData.slots[theaterSlotIdx] || null}
                     lines={scheduleData.slots[theaterSlotIdx]?.theater?.lines || null}
-                    isGenerating={isTheaterGenerating}
-                    error={theaterError}
+                    generation={{ running: isTheaterGenerating, label: '正在演绎…', failure: theaterError ? { title: '篇章同步中断', action: theaterError } : null, stop: () => {}, dismiss: () => {} }}
                     onReplay={() => runTheater(theaterSlotIdx, true)}
                     onSendCard={(exposed) => handleSendTheaterCard(theaterSlotIdx, exposed)}
                     onClose={() => setTheaterSlotIdx(null)}

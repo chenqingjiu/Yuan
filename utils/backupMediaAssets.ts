@@ -20,7 +20,7 @@ export const mayBeTextAsset = (id: unknown): id is string => typeof id === 'stri
 /** 文字包带走的行。直接存着二进制的（生成的歌曲、录音）置空后没有意义，不进文字包。 */
 export const isTextAsset = (row: any): boolean => mayBeTextAsset(row?.id) && !hasBlob(row);
 /** 装着正文的类别，按存储用量的分类登记判断（docs/storage-usage.md）。 */
-const BODY_CATEGORIES: ReadonlySet<StorageCategoryKey> = new Set<StorageCategoryKey>(['chat', 'favorites', 'friendFeed', 'help']);
+const BODY_CATEGORIES: ReadonlySet<StorageCategoryKey> = new Set<StorageCategoryKey>(['chat', 'favorites', 'help']);
 /** 行里可能没有图、本身却是美化作品的：外观预设、装扮和白框收藏、作品来源、各角色选用的部件、像素形象的搭配、像素小屋的主题。 */
 const BEAUTY_WORK = /^(?:appearance_preset_|chat_decoration_presets_v1$|chrome_css_presets$|beauty_source_|decoration_origin_|decoration_slots_|pixel_char_|pixel_home_theme_)/;
 /** 媒体包带走的行，也是本机没有时可以由媒体包补上的行。文字包不带的行（字体、语音、歌曲）只有这里带。 */

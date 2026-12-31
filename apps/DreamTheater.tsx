@@ -3,7 +3,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
 import { CharacterProfile, CharacterBuff, UserProfile } from '../types';
-import type { DreamArchetype, DreamFragment, DreamScript, DreamLog } from '../types';
+import type { DreamArchetype, DreamCatArchetype, DreamFragment, DreamScript, DreamLog } from '../types';
+import { LOST_DREAMS } from '../utils/dreamWeave';
 import { ContextBuilder } from '../utils/context';
 import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
 import { isScheduleFeatureOn } from '../utils/scheduleGenerator';
@@ -53,6 +54,13 @@ const THEMES: Record<DreamArchetype, DreamTheme> = {
     prophetic: { label: '预言之梦', sub: 'Prophetic Dream', accent: '#c9a8ff', bg: 'radial-gradient(130% 100% at 50% 15%, #271a3a 0%, #181029 60%, #0d0816 100%)', ambient: 'sparkle', serif: true },
     lucid:     { label: '清醒梦',   sub: 'Lucid Dream',     accent: '#7ef0d0', bg: 'radial-gradient(140% 110% at 50% 30%, #15302e 0%, #0e201f 55%, #081413 100%)', ambient: 'sparkle' },
     deepsleep: { label: '深眠',     sub: 'Deep Sleep',      accent: 'rgba(255,255,255,0.35)', bg: 'radial-gradient(120% 120% at 50% 50%, #0a0b10 0%, #050608 70%, #000 100%)', ambient: 'none', serif: true },
+    loop:      { label: LOST_DREAMS.loop.label, sub: 'Loop', accent: '#b1dcff', bg: 'radial-gradient(ellipse at 70% 18%, #1b3351, #0c1224 68%, #080b15)', ambient: 'stars' },
+    reflection:{ label: LOST_DREAMS.reflection.label, sub: 'Reflection', accent: '#a1e7e0', bg: 'linear-gradient(110deg, #092024, #182432 48%, #0b1221 51%, #102529)', ambient: 'bubbles' },
+    rewind:    { label: LOST_DREAMS.rewind.label, sub: 'Rewind', accent: '#ffcd95', bg: 'radial-gradient(ellipse at 20% 17%, #412c26, #20191e 58%, #100e14)', ambient: 'dust' },
+    nested:    { label: LOST_DREAMS.nested.label, sub: 'Inside', accent: '#cfbaff', bg: 'radial-gradient(ellipse at 50% 60%, #302745, #14142b 65%, #0b0a16)', ambient: 'stars' },
+    crosstalk: { label: LOST_DREAMS.crosstalk.label, sub: 'Crosstalk', accent: '#ffafbc', bg: 'linear-gradient(160deg, #322233, #161629 55%, #0e0d1e)', ambient: 'dust' },
+    vanish:    { label: LOST_DREAMS.vanish.label, sub: 'Vanishing', accent: '#c4d0dd', bg: 'linear-gradient(160deg, #253141, #101924 70%, #10121d)', ambient: 'dust' },
+    eclipse:   { label: LOST_DREAMS.eclipse.label, sub: 'Eclipse', accent: '#ffdd9b', bg: 'radial-gradient(ellipse at 60% 30%, #3a2921, #171522 45%, #070714 90%)', ambient: 'stars' },
 };
 
 // 选择器/调试用的固定顺序与「修正后的连续编号」。
@@ -88,7 +96,7 @@ const rollArchetype = (logs: { archetype: DreamArchetype }[] = []): DreamArchety
 // ============================================================
 // 仓库相对路径前缀（文件名带空格，encodeURIComponent 后交给 CdnImg 走多 CDN 镜像兜底）。
 const DREAM_BOX_DIR = 'img/DREAMS/';
-const DREAM_BOX_FILE: Record<DreamArchetype, string> = {
+const DREAM_BOX_FILE: Record<DreamCatArchetype, string> = {
     sweet: '01 Sweet Dream .png',
     nightmare: '02 Nightmare .png',
     flower: '03 Flower Dream.png',
@@ -103,7 +111,7 @@ const DREAM_BOX_FILE: Record<DreamArchetype, string> = {
     lucid: '12 Lucid Dream.png',
     deepsleep: 'Deep Sleep .png',
 };
-const boxPath = (a: DreamArchetype): string => DREAM_BOX_DIR + encodeURIComponent(DREAM_BOX_FILE[a]);
+const boxPath = (a: DreamArchetype): string => DREAM_BOX_DIR + encodeURIComponent(DREAM_BOX_FILE[a as DreamCatArchetype] ?? DREAM_BOX_FILE.deepsleep);
 
 // 盲盒系列（目前就这一款；保留结构便于以后扩成多套）
 const DREAM_BOX_SERIES = { id: 'dreamcats-01', title: '小小梦境 · 喵梦盲盒', sub: 'Dream Cats' };

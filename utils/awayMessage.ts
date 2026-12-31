@@ -425,7 +425,12 @@ export const runLocalProactiveTurn = async (char: CharacterProfile, turn: LocalP
   // 本地这一刻就知道是哪一类：世界书生效场景在打包时直接按这一类挑（与 worker 到点按类型
   // 去掉标记块的结果逐字一致，见 worldbook 的 renderWorldbookRolls）。
   const proactiveKind = 'away';
-  const built = await buildFirePack(char, userProfile, groups, realtimeConfig, { all: allEmojis, categories: allCategories }, { proactiveKind });
+  // 后处理复用打包时读取的同一份原文。自动归档水位落后时，提前再读一份可能把整段私聊装两次。
+  // 仅限这一轮，落库和回连前的 stillWanted 仍然查最新消息。
+  let contextMsgs: Message[] = [];
+  const built = await buildFirePack(char, userProfile, groups, realtimeConfig, { all: allEmojis, categories: allCategories }, {
+    proactiveKind, onLocalContext: messages => { contextMsgs = messages; },
+  });
   // 万一模板里带着推迟标记（概率条目等到点再抽），本地这一刻就是「到点」，
   // 用 Worker 同一个函数当场判一次。整轮（含二轮请求）共用这一次的结果。
   const pack = Array.isArray(built.worldbookRolls)
@@ -496,11 +501,11 @@ export const runLocalProactiveTurn = async (char: CharacterProfile, turn: LocalP
       await applyAssistantPostProcessing(text, {
         char, userProfile, emojis, categories, realtimeConfig, groups,
         spokenAt: at,
-        contextMsgs: messages,
+        contextMsgs,
         fullMessages: secondPassMessages,
         // 思考链只挂在第一段：整轮只有一份推理。
         initialData: i === 0 ? data : null,
-        historyMsgCount: messages.length,
+        historyMsgCount: contextMsgs.length,
         mcdInheritMeta: turn.meta,
         xhsCaches: {
           xsecTokenCache: new Map(), noteTitleCache: new Map(), commentUserIdCache: new Map(),

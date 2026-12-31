@@ -100,8 +100,8 @@ const sharedConfig: UserConfig = {
   },
   plugins: [
     { name: 'companion-doubao-asr',
-      configureServer(server) { if (server.httpServer) installDoubaoAsrRelay(server.httpServer); },
-      configurePreviewServer(server) { installDoubaoAsrRelay(server.httpServer); },
+      configureServer(server) { if (server.httpServer) installDoubaoAsrRelay(server.httpServer as import('node:http').Server); },
+      configurePreviewServer(server) { installDoubaoAsrRelay(server.httpServer as import('node:http').Server); },
     },
     homeResourcePacksPlugin(),
     startupRecoveryPlugin(appBuildId, releaseChannel, CANARY_HOST),

@@ -143,6 +143,8 @@ export interface DigestResult {
      * 的话，他看到的是整理阶段一闪而过、门牌纹丝不动，跟没跑过一模一样。
      */
     plateCloudPending?: boolean;
+    /** 云端审视有一部分失败时留下的错误，已写入的部分照常返回。 */
+    restError?: unknown;
 }
 
 // ─── 轮数计数 & 自动触发 ─────────────────────────────

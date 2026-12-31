@@ -55,7 +55,6 @@ const PURPOSES_BY_LABEL = {
 
 /** 用途后面拼了别的内容的（世界名、应用名、序号、多个回连动作用「、」相连），只认开头，拼接的部分不进上报。 */
 const LABEL_BY_PREFIX: readonly (readonly [prefix: string, label: KnownLabel])[] = [
-    ['生成虚构应用·', '查手机'],
     ['自定义 App · ', '自定义App'],
     ['群聊', '群聊'],
     ['视频通话·', '通话'],
@@ -76,7 +75,7 @@ const LABEL_BY_PURPOSE = new Map<string, KnownLabel>(
 
 export function localGenPurposeLabel(purpose: unknown): LocalGenLabel {
     if (typeof purpose !== 'string') return '其他';
-    return LABEL_BY_PURPOSE.get(purpose) ?? '其他';
+    return LABEL_BY_PURPOSE.get(purpose) ?? LABEL_BY_PREFIX.find(([prefix]) => purpose.startsWith(prefix))?.[1] ?? '其他';
 }
 
 export interface LocalGenRequest { label: LocalGenLabel; url: string; hiddenCountAtStart: number }

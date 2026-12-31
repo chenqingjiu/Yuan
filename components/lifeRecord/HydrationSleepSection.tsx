@@ -184,7 +184,7 @@ export interface SleepPanelProps {
     onOpenBandImport: () => void;
 }
 
-function calcDurationMinutes(sleepAt: string, wakeAt: string): number | undefined {
+export function calcDurationMinutes(sleepAt: string, wakeAt: string): number | undefined {
     const m1 = sleepAt.match(/^(\d{1,2}):(\d{2})$/);
     const m2 = wakeAt.match(/^(\d{1,2}):(\d{2})$/);
     if (!m1 || !m2) return undefined;

@@ -1081,7 +1081,8 @@ export async function runLike520CallA(
     char: CharacterProfile,
     userProfile: UserProfile,
     apiConfig: ApiConfig,
-    recentMessages: Message[]
+    recentMessages: Message[],
+    _signal?: AbortSignal,
 ): Promise<Like520CallAResult> {
     // 召回 520 主题记忆
     // 关键：传空 recentMessages，强制 retrieveMemories 走"冷启动 fallback"路径——
@@ -1112,6 +1113,7 @@ export async function runLike520CallB(
     callA: Like520CallAResult,
     chosenTucao: Like520TucaoKey,
     recentMessages: Message[],
+    _signal?: AbortSignal,
 ): Promise<Like520CallBResult> {
     // Call B 已经在 char 上有 memoryPalaceInjection（Call A 已注入），不再重新召回
     const recentMsgs = selectCharacterContextMessages(recentMessages, char)

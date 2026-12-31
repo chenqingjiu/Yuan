@@ -171,6 +171,7 @@ export async function generateSlotTheater(
     slotIndex: number,
     apiConfig: ApiConfig,
     forceRegenerate: boolean = false,
+    _signal?: AbortSignal,
 ): Promise<DailySchedule | null> {
 
     if (!isScheduleFeatureOn(char)) return null;

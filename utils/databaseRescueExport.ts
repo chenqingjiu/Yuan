@@ -308,6 +308,7 @@ function buildSummaryBanner(
 
 export async function exportDamagedDatabaseRescue(
   onProgress?: (text: string) => void,
+  _options?: unknown,
 ): Promise<DatabaseRescueResult> {
   const healedCharacters: RescueCharacterRecovery[] = [];
   const placeholderCharacters: RescueCharacterRecovery[] = [];
