@@ -184,7 +184,7 @@ describe('timelyByWorker —— 时效段交给 worker，前端这份不重复�
         const withMode = await buildChatRequestPayload({ ...baseInput(), timelyByWorker: true });
         const joined = joinMessages(withMode.fullMessages);
         expect(joined).not.toContain('### 当前时间 (Now)');
-        expect(joined).not.toContain('【真实世界感知系统】');
+        expect(joined).not.toContain('【现实世界信息 · 系统查到的】');
         expect(joined).not.toContain('【今日特殊】');
         expect(joined).not.toContain('[外部工具已接入');
         expect(joined).not.toContain('[MCP 工具 ON');
@@ -199,7 +199,7 @@ describe('timelyByWorker —— 时效段交给 worker，前端这份不重复�
         const joined = joinMessages(normal.fullMessages);
         expect(joined).toContain('### 当前时间 (Now)');
         // 上一条的 not.toContain 要有意义，得先确认默认构建里这几段真的在
-        expect(joined).toContain('【真实世界感知系统】');
+        expect(joined).toContain('【现实世界信息 · 系统查到的】');
         expect(joined).toContain('[外部工具已接入');
         expect(joined).toContain('[MCP 工具 ON');
         expect(normal.flags.mcpChatActive).toBe(true);

@@ -509,7 +509,7 @@ interface OSContextType {
   renameAppearancePreset: (id: string, name: string) => void;
   /** 带 selection 时按勾选去掉不导出的部分（照片组件里的图要明确勾选才带）；不带时原样导出整份预设。 */
   exportAppearancePreset: (id: string, selection?: BeautyShareSelection) => Promise<Blob>;
-  importAppearancePreset: (file: File) => Promise<string>;
+  importAppearancePreset: (file: File, options?: { keepAppWidgets?: boolean; local?: boolean }) => Promise<string>;
 
   addToast: (message: string, type?: Toast['type'], action?: { label: string; onClick: () => void }) => void;
   // 番外收藏（拾光 App）
@@ -4431,7 +4431,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       );
   };
 
-  const importAppearancePreset = async (file: File): Promise<string> => {
+  const importAppearancePreset = async (file: File, options: { keepAppWidgets?: boolean; local?: boolean } = {}): Promise<string> => {
       // 兼容两种格式：新版 .zip（内含 preset.json）/ 旧版 .json 明文
       let raw: any;
       if (await isZipFile(file)) {
@@ -4446,11 +4446,12 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           raw = JSON.parse(text);
       }
       if (raw.type !== 'sully_appearance_preset') throw new Error('无效的外观预设文件');
+      if (!options.local) await (await import('../utils/importedCssGate')).confirmImportedAppearance(raw);
       const preset = await migrateAppearancePresetBlobRefs({
           id: `ap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           name: raw.name || '导入的预设',
           createdAt: Date.now(),
-          theme: raw.theme,
+          theme: options.keepAppWidgets ? withCleanHomeShortcuts(raw.theme) : incomingAppearanceTheme(raw.theme),
           customIcons: raw.customIcons,
           chatThemes: raw.chatThemes,
           chatLayout: raw.chatLayout,

@@ -96,7 +96,7 @@ it.each(['adaptive', 'full-window', 'breakpoint', 'fully-archived', 'merged-syst
     const prompt = messages[0].content;
     expect(prompt).toContain('【本次任务】');
     expect(prompt.split('请把这 3 次按时间先后分别写出来')).toHaveLength(2);
-    expect(prompt).toContain('分享随手拍的照片');
+    expect(prompt).toContain('可以分享刚看到的趣事');
     for (let id = 1; id <= 12; id++) {
       expect(prompt.includes(`HISTORY_${id}_END`)).toBe(id >= firstVisible);
     }

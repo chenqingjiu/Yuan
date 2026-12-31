@@ -17,6 +17,9 @@ import { IS_IOS_PACKAGE, packageHas } from '../../utils/iosPackage';
 import { LAUNCHER_WIDGET_CSS_SELECTOR_GROUPS, validateLauncherWidgetCss } from '../../utils/launcherWidgetCss';
 import { SAMPLE_CUSTOM_WIDGET, validateCustomWidget, WIDGET_TEMPLATE_BANNED_TAGS, WIDGET_TEMPLATE_FIELDS } from '../../utils/launcherWidgetTemplate';
 import { validateScopedCss } from '../../utils/scopedCss';
+import type { ImportedCss } from '../../utils/importedCssGate';
+import { importedCssProblemText, inspectImportedCss } from '../../utils/importedCssCheck';
+import { BUBBLE_CSS_HINT, BUBBLE_CSS_SCOPE } from '../../utils/bubbleCss';
 import { parseStandardWorldbook, readWorldbookEntries, SULLY_WORLDBOOK_FORMAT, WORLDBOOK_POSITION_LABELS } from '../../utils/worldbook';
 import type {
   CollaborationAttachment,
@@ -298,24 +301,59 @@ const worldbookEntriesOf = (payload: Record<string, unknown>): unknown[] => {
   return [];
 };
 
+/** 装进本机前交给 importedCssGate 的 CSS 段。作品里没有自定义样式时返回空数组。 */
+export const installableCss = (artifact: CollaborationInstallableArtifact): ImportedCss[] => {
+  if (artifact.kind === 'bubble-theme') {
+    return [{ category: 'bubbles', css: typeof artifact.payload.customCss === 'string' ? artifact.payload.customCss : undefined }];
+  }
+  if (artifact.kind === 'whitebox-css') return [{ category: 'whitebox', css: cssOf(artifact) }];
+  if (artifact.kind === 'journal-css') return [{ category: 'journal', css: cssOf(artifact) }];
+  if (artifact.kind === 'schedule-css') return [{ category: 'schedule', css: cssOf(artifact) }];
+  if (artifact.kind === 'psyche-css') return [{ category: 'psyche', css: cssOf(artifact) }];
+  if (artifact.kind === 'launcher-widget-css') return [{ category: 'widgets', css: cssOf(artifact) }];
+  if (artifact.kind === 'appearance-preset') {
+    const theme = (artifact.payload as any)?.theme;
+    if (!theme || typeof theme !== 'object') return [];
+    return [
+      { category: 'whitebox', css: theme.chatChromeCustomCss },
+      { category: 'whitebox', css: theme.chatWhiteboxBackground?.css },
+      { category: 'profile', css: theme.chatProfileAppearance?.customCss },
+      { category: 'psyche', css: theme.chatPsyche?.customCss },
+      { category: 'schedule', css: theme.scheduleCardAppearance?.customCss },
+      { category: 'journal', css: theme.journalAppearance?.customCss },
+      { category: 'widgets', css: theme.launcherWidgetCss },
+    ];
+  }
+  return [];
+};
+
 export const validateInstallableArtifact = (artifact: CollaborationInstallableArtifact): string[] => {
   const errors: string[] = [];
   const requireCss = (regex: RegExp, hint: string) => {
     const css = cssOf(artifact);
-    if (!css.trim()) errors.push('作品里没有可用的 CSS。');
+    if (!css.trim()) errors.push('作品中缺少可用的 CSS。');
     else errors.push(...validateScopedCss(css, regex, hint).errors);
+  };
+  const addCssProblem = (css: string, category: 'whitebox' | 'journal' | 'schedule' | 'psyche') => {
+    if (!css.trim()) return;
+    const problem = inspectImportedCss(css, category).problem;
+    if (problem) errors.push(importedCssProblemText(problem));
   };
   if (artifact.kind === 'bubble-theme') {
     const css = typeof artifact.payload.customCss === 'string' ? artifact.payload.customCss : '';
     if (!artifact.payload.user || !artifact.payload.ai) errors.push('气泡主题缺少 user 或 ai 两侧样式。');
-    if (css) errors.push(...validateScopedCss(css, bubbleSelector, '.sully-bubble-user / .sully-bubble-ai / .sully-voice-bar').errors);
-  } else if (artifact.kind === 'whitebox-css') requireCss(WHITEBOX_SCOPE_REGEX, WHITEBOX_SCOPE_HINT);
-  else if (artifact.kind === 'journal-css') requireCss(JOURNAL_CSS_SCOPE_REGEX, JOURNAL_CSS_SCOPE_HINT);
-  else if (artifact.kind === 'schedule-css') requireCss(SCHEDULE_CSS_SCOPE_REGEX, SCHEDULE_CSS_SCOPE_HINT);
-  else if (artifact.kind === 'psyche-css') requireCss(psycheSelector, '.sully-psyche*');
+    if (css) {
+      errors.push(...validateScopedCss(css, BUBBLE_CSS_SCOPE, BUBBLE_CSS_HINT).errors);
+      const problem = inspectImportedCss(css, 'bubbles').problem;
+      if (problem) errors.push(importedCssProblemText(problem));
+    }
+  } else if (artifact.kind === 'whitebox-css') { requireCss(WHITEBOX_SCOPE_REGEX, WHITEBOX_SCOPE_HINT); addCssProblem(cssOf(artifact), 'whitebox'); }
+  else if (artifact.kind === 'journal-css') { requireCss(JOURNAL_CSS_SCOPE_REGEX, JOURNAL_CSS_SCOPE_HINT); addCssProblem(cssOf(artifact), 'journal'); }
+  else if (artifact.kind === 'schedule-css') { requireCss(SCHEDULE_CSS_SCOPE_REGEX, SCHEDULE_CSS_SCOPE_HINT); addCssProblem(cssOf(artifact), 'schedule'); }
+  else if (artifact.kind === 'psyche-css') { requireCss(psycheSelector, '.sully-psyche*'); addCssProblem(cssOf(artifact), 'psyche'); }
   else if (artifact.kind === 'launcher-widget-css') {
     const css = cssOf(artifact);
-    if (!css.trim()) errors.push('作品里没有可用的 CSS。');
+    if (!css.trim()) errors.push('作品中缺少可用的 CSS。');
     else errors.push(...validateLauncherWidgetCss(css).errors);
   } else if (artifact.kind === 'launcher-widget') {
     const result = validateCustomWidget(artifact.payload, { allowedApps: LAUNCHER_WIDGET_ALLOWED_APPS, omittedApps: LAUNCHER_WIDGET_OMITTED_APPS });
@@ -337,7 +375,7 @@ export const validateInstallableArtifact = (artifact: CollaborationInstallableAr
     let entries: unknown[];
     try { entries = worldbookEntriesOf(artifact.payload); }
     catch (error) { return [...errors, (error as Error).message]; }
-    if (entries.length === 0) errors.push('世界书里没有条目。');
+    if (entries.length === 0) errors.push('世界书缺少条目。');
     entries.forEach((entry, index) => {
       const value = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
       const entryTitle = typeof value.comment === 'string' ? value.comment : value.title;

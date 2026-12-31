@@ -99,7 +99,7 @@ describe('导入前的关口', () => {
     });
 
     it('作品包里的每一类都查到，只有头像框的作品按头像框的范围查', async () => {
-        for (const category of ['psyche', 'profile', 'schedule', 'journal', 'date', 'story', 'collaboration'] as const) {
+        for (const category of ['psyche', 'profile', 'schedule', 'journal', 'collaboration'] as const) {
             const preset = makeWorkshopPreset(category);
             (preset.parts[category] as { customCss?: string }).customCss = 'html{color:red}';
             await expect(confirmImportedDecorations([makeWorkshopPreset('whitebox'), preset]), category).rejects.toThrow('无法导入');
@@ -118,7 +118,7 @@ describe('导入前的关口', () => {
 
     it('外观预设里的每一处 CSS 都查到', async () => {
         const bad = { customCss: 'html{color:red}' };
-        for (const theme of [{ chatProfileAppearance: bad }, { chatPsyche: bad }, { scheduleCardAppearance: bad }, { journalAppearance: bad }, { storyAppearance: bad }, { launcherWidgetCss: 'html{color:red}' }, { launcherWidgetCss: '@import "https://a.example/x.css";' }]) {
+        for (const theme of [{ chatProfileAppearance: bad }, { chatPsyche: bad }, { scheduleCardAppearance: bad }, { journalAppearance: bad }, { launcherWidgetCss: 'html{color:red}' }, { launcherWidgetCss: '@import "https://a.example/x.css";' }]) {
             await expect(confirmImportedAppearance({ theme }), Object.keys(theme)[0]).rejects.toThrow();
         }
         await expect(confirmImportedAppearance({ theme: {}, chatThemes: [{ customCss: '' }, { customCss: ESCAPE }] })).rejects.toThrow('此气泡样式包含嵌套规则');
@@ -278,7 +278,7 @@ describe('导入装扮页', () => {
 describe('分享前的检查', () => {
     it('与导入的结论一致，不询问、不计入导入的统计，日志不带选择器', async () => {
         const nested = (selector: string) => `${selector}{color:red;@media (width > 1px){color:blue}}`;
-        const selectors = { psyche: '.sully-psyche-card', profile: '.chat-profile-sheet', schedule: '.sully-schedule-root', journal: '.sully-journal-root', date: '.meeting-reading', story: '.meeting-reading', collaboration: '.collab-ui-root', bubbles: '.sully-bubble-ai' } as const;
+        const selectors = { psyche: '.sully-psyche-card', profile: '.chat-profile-sheet', schedule: '.sully-schedule-root', journal: '.sully-journal-root', collaboration: '.collab-ui-root', bubbles: '.sully-bubble-ai' } as const;
         const packs = Object.entries(selectors).map(([category, selector]) => {
             const preset = makeWorkshopPreset(category as keyof typeof selectors);
             (preset.parts[category as keyof typeof selectors] as { customCss?: string }).customCss = nested(selector);

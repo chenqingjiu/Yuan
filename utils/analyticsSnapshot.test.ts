@@ -819,7 +819,8 @@ describe('快照事件的属性宽度', () => {
     });
 
     it('SAR 发布功能保持小快照', () => {
-        expect(Object.keys(collectSARFeatureFlags()).length).toBeLessThanOrEqual(12);
+        // 上游 16 格；本地没有剧情工作坊，去掉剧情归档前确认、剧情记忆自定义两格，剩 14 格。
+        expect(Object.keys(collectSARFeatureFlags())).toHaveLength(14);
     });
 
     it('当前功能启用', () => {
