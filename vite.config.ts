@@ -6,6 +6,7 @@ import { staticCachePlugin } from './scripts/static-cache-build';
 import { customAppSandboxPlugin } from './scripts/custom-app-sandbox-plugin';
 import { homeResourcePacksPlugin } from './scripts/home-resource-packs.mjs';
 import { startupRecoveryPlugin } from './scripts/startup-recovery-plugin';
+import { browserCompatPlugin } from './scripts/browser-compat-plugin';
 import { pageBuildMetadataPlugin } from './scripts/build-metadata';
 import { APP_VERSION_TAG } from './utils/appVersion';
 import { CANARY_BASE, CANARY_HOST, releaseUpdateVersion } from './utils/releaseChannel';
@@ -104,6 +105,7 @@ const sharedConfig: UserConfig = {
       configurePreviewServer(server) { installDoubaoAsrRelay(server.httpServer as import('node:http').Server); },
     },
     homeResourcePacksPlugin(),
+    browserCompatPlugin(),
     startupRecoveryPlugin(appBuildId, releaseChannel, CANARY_HOST),
     pageBuildMetadataPlugin({ buildId: appBuildId, branch: gitInfo.branch, commit: gitInfo.commit, time: buildTime }),
     react(),
