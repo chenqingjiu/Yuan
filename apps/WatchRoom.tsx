@@ -25,7 +25,9 @@ import {
     domesticMiniMaxVideoKey,
 } from '../utils/companion/videoProviders';
 import { LiveTranscript } from '../utils/watchRoom/liveTranscript';
-import { VisualTimeline, FRAME_STEP, type VisualApi, type PausedShot } from '../utils/watchRoom/visualTimeline';
+import { VisualTimeline, FRAME_STEP, type VisualApi, type PausedShot, type PausedStill } from '../utils/watchRoom/visualTimeline';
+import { attachFrameImages, sameModelEndpoint } from '../utils/watchRoom/pausedVision';
+import { shouldAttachMainVisionImages } from '../utils/mainVisionCapability';
 import { filmFingerprint, type WatchRecord } from '../utils/watchRoom/types';
 import { buildResumeRecap, wantsRecap } from '../utils/watchRoom/recap';
 import { isBlobRef } from '../utils/blobRef';
@@ -275,6 +277,18 @@ const WatchRoomApp: React.FC = () => {
 
         return { ...first, fallback };
     }, [apiConfig, visualSource]);
+
+    /**
+     * 暂停定格这一帧能不能直接交给主模型看：
+     * 这轮用的就是主模型（没有给角色单独配别的模型），且主模型能识图。
+     * 能的话不再让识图/视频模型把定格帧转成文字。
+     */
+    const mainModelSeesFrames = useCallback((): boolean => {
+        if (!char || !apiConfig) return false;
+        if (!shouldAttachMainVisionImages()) return false;
+        const api = resolveDialogueApi(apiConfig, char as any);
+        return sameModelEndpoint(api, apiConfig);
+    }, [apiConfig, char]);
 
     useEffect(() => {
         const tr = trRef.current!;
@@ -624,13 +638,24 @@ const WatchRoomApp: React.FC = () => {
         const pausedAt = v?.paused ? pauseAtRef.current : null;
         const fromPause = pausedAt !== null && !!v && Math.abs(pausedAt - at) < 1.5;
         let shot: PausedShot | null = null;
-        if (fromPause && v && visualApi) {
+        let still: PausedStill | null = null;
+        if (fromPause && v) {
+            // 主模型能看图：暂停定格这一帧直接附图给主模型，不再请识图模型转成文字
+            if (mainModelSeesFrames()) {
+                try {
+                    still = visRef.current?.still(at)
+                        || await visRef.current?.captureStill(v, at)
+                        || null;
+                } catch { still = null; }
+            }
             // 暂停时已经预取过，这里多半是同步命中；没命中就等它一次
-            try {
-                shot = visRef.current?.frozen(at)
-                    || await visRef.current?.freeze(v, at, visualApi)
-                    || null;
-            } catch { shot = null; }
+            if (!still && visualApi) {
+                try {
+                    shot = visRef.current?.frozen(at)
+                        || await visRef.current?.freeze(v, at, visualApi)
+                        || null;
+                } catch { shot = null; }
+            }
         }
         resumeAfterRef.current = fromPause;
 
@@ -673,7 +698,17 @@ const WatchRoomApp: React.FC = () => {
                 lines.push(`【续看前情】${resumeRecap}`);
                 recapAdded = true;
             }
-            if (shot) {
+            const hasFrame = !!still || !!shot;
+            if (still) {
+                lines.push('【定格画面】对方按下暂停，画面就停在随这条消息附上的图里'
+                    + (still.band ? '（共两张：第一张是按暂停时的那一帧画面，第二张是画面下方字幕区域的放大图）' : '')
+                    + '。直接看图说这一刻：画面里有什么、正在发生什么、字幕写的什么。');
+                // 拼图一包读四格，只给定格那一格等于把前 10 秒全丢了。
+                // 把这一包按时间摊开，她才接得上「先坐下、再递纸」这种连续动作。
+                if (beforeShots) {
+                    lines.push(`【他按暂停前这十几秒，画面是这么走过来的】（时间码是播放位置，不是现在）\n${beforeShots}`);
+                }
+            } else if (shot) {
                 lines.push(`【定格画面 ${fmtTime(at)}】${shot.desc || '这一帧没看清'}`);
                 lines.push(`【这一帧的字幕】${frameSub || '这一帧没有字幕'}`);
                 // 拼图一包读四格，只给定格那一格等于把前 10 秒全丢了。
@@ -693,20 +728,31 @@ const WatchRoomApp: React.FC = () => {
             if (windowSub) {
                 lines.push(`${recapWide ? '【前面演过的】' : '【暂停前刚演过的】'}（方括号是播放位置，不是你被问的那一刻）\n${windowSub}`);
             }
-            if (!shot && !windowSub && heardText) {
+            if (!hasFrame && !windowSub && heardText) {
                 lines.push(`【旁听】这一段没读到字幕，只听见些模糊的声音：「${heardText}」。`
                     + `识别器在环境音下经常听岔，这只是背景，不要当成原话复述。`);
             }
-            if (!shot && !windowSub && !heardText) {
+            if (!hasFrame && !windowSub && !heardText) {
                 lines.push('这一段没看清也没读到字幕，别硬猜剧情，可以问对方刚才演了什么。');
             }
-            lines.push('你对片子的了解只有这几样：此刻定格的那一帧、按暂停前那十几秒连续的画面、'
-                + '画面下方烧进去的字幕、以及你听见的声音。'
-                + '【定格画面】就是对方按下暂停、想跟你说的那一刻；【他按暂停前这十几秒…】是画面怎么一步步走到这一格的，'
-                + '【暂停前刚演过的】是停下之前那几十秒的台词。这两块都是「刚刚」，不是正在发生的事。'
-                + '画面那几行是识图模型每隔 2.5 秒看一格、按顺序转述给你的，要按时间先后理解，'
-                + '别当成同一刻发生的几件事，也别把转述原样念出来。'
-                + '台词只认字幕原文，听来的只作背景；没读到就是没读到，不要靠猜补全。');
+            if (still) {
+                lines.push('你对片子的了解只有这几样：此刻定格的那一帧（随这条消息附图，你自己看）、按暂停前那十几秒连续的画面、'
+                    + '画面下方烧进去的字幕、以及你听见的声音。'
+                    + '【定格画面】就是对方按下暂停、想跟你说的那一刻，直接看附图，别再说自己看不见；'
+                    + '【他按暂停前这十几秒…】是画面怎么一步步走到这一格的，'
+                    + '【暂停前刚演过的】是停下之前那几十秒的台词。这两块都是「刚刚」，不是正在发生的事。'
+                    + '带时间码的画面行是之前每隔几秒抽一格、按顺序转述给你的，要按时间先后理解，'
+                    + '别当成同一刻发生的几件事，也别把转述原样念出来。'
+                    + '台词只认字幕原文（包括附图里的字幕），听来的只作背景；没看到就是没看到，不要靠猜补全。');
+            } else {
+                lines.push('你对片子的了解只有这几样：此刻定格的那一帧、按暂停前那十几秒连续的画面、'
+                    + '画面下方烧进去的字幕、以及你听见的声音。'
+                    + '【定格画面】就是对方按下暂停、想跟你说的那一刻；【他按暂停前这十几秒…】是画面怎么一步步走到这一格的，'
+                    + '【暂停前刚演过的】是停下之前那几十秒的台词。这两块都是「刚刚」，不是正在发生的事。'
+                    + '画面那几行是识图模型每隔 2.5 秒看一格、按顺序转述给你的，要按时间先后理解，'
+                    + '别当成同一刻发生的几件事，也别把转述原样念出来。'
+                    + '台词只认字幕原文，听来的只作背景；没读到就是没读到，不要靠猜补全。');
+            }
             if (recapAdded) {
                 lines.push('【更早的画面】和【续看前情】是之前演过的旧片段，只在对方问起前文时用来接话，'
                     + '不要当成此刻正在发生的事，也不要主动复述。');
@@ -744,13 +790,14 @@ const WatchRoomApp: React.FC = () => {
                 withScene,
             );
 
+            const outgoing = attachFrameImages(built as any, still);
             const res = await fetch(`${(api.baseUrl || '').replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     Authorization: `Bearer ${api.apiKey}`,
                 },
-                body: JSON.stringify({ model: api.model, messages: built, stream: false }),
+                body: JSON.stringify({ model: api.model, messages: outgoing, stream: false }),
             });
             if (!res.ok) throw new Error(`模型返回 ${res.status}`);
             const data = await res.json();
@@ -783,7 +830,7 @@ const WatchRoomApp: React.FC = () => {
                 }
             }
         }
-    }, [input, char, busy, apiConfig, userProfile, title, msgs, visualApi]);
+    }, [input, char, busy, apiConfig, userProfile, title, msgs, visualApi, mainModelSeesFrames]);
 
     const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -866,10 +913,15 @@ const WatchRoomApp: React.FC = () => {
                                 pauseAtRef.current = v.currentTime;
                                 setPaused(true);
                                 setNowAt(Math.floor(v.currentTime / 5) * 5);
-                                // 暂停瞬间就开始识别，不等他打完字——多半几十秒，早回来了
-                                if (visualApi) {
-                                    const at = v.currentTime;
+                                // 暂停瞬间就开始准备，不等他打完字——多半几十秒，早回来了
+                                const at = v.currentTime;
+                                if (mainModelSeesFrames()) {
+                                    // 主模型自己能看图：定格这一帧直接留着发给它，不再请识图模型转文字
+                                    void visRef.current?.captureStill(v, at);
+                                } else if (visualApi) {
                                     void visRef.current?.freeze(v, at, visualApi);
+                                }
+                                if (visualApi) {
                                     // 顺手把最后 15 秒按 0.8 秒一帧补一遍字幕：
                                     // 后台 2.5 秒一帧会漏掉一闪而过的短句，而她想问的
                                     // 往往正是这十几秒。只读字幕带，一轮不到一分钱。
@@ -908,9 +960,13 @@ const WatchRoomApp: React.FC = () => {
                                     seekTimerRef.current = window.setTimeout(() => {
                                         const vv = videoRef.current;
                                         if (!vv || !vv.paused || vv.ended) return;
-                                        if (visualApi) {
-                                            const at = vv.currentTime;
+                                        const at = vv.currentTime;
+                                        if (mainModelSeesFrames()) {
+                                            void visRef.current?.captureStill(vv, at);
+                                        } else if (visualApi) {
                                             void visRef.current?.freeze(vv, at, visualApi);
+                                        }
+                                        if (visualApi) {
                                             // 拖到哪儿问哪儿，同样把前 15 秒补密一遍
                                             void visRef.current?.rescanSubs(at - 15, at, visualApi);
                                         }

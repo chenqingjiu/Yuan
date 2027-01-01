@@ -93,6 +93,9 @@ const tileBandPrompt = (n: number) => `这是影视作品画面下方区域的�
 /** 暂停定格那一帧的识别结果。desc 是画面，sub 是这一帧的字幕。 */
 export type PausedShot = { at: number; desc: string; sub: string };
 
+/** 暂停定格那一帧的原始截图（data URL）：主模型能看图时直接附图，不再让识图模型转成文字。 */
+export type PausedStill = { at: number; full: string; band: string | null };
+
 /** 一次视觉请求的结果。multi 表示「这条通道不收多图」，调用方要去掉字幕带重发。 */
 type AskResult =
     | { ok: true; text: string }
@@ -282,6 +285,9 @@ export class VisualTimeline {
     /** 暂停定格的识别结果，按整秒缓存：同一个画面连问几句只花一次钱 */
     private frozenCache = new Map<number, PausedShot>();
     private frozenPending = new Map<number, Promise<PausedShot | null>>();
+    /** 暂停定格的原图（整帧 + 字幕带），同样按整秒缓存；给能直接看图的主模型用 */
+    private stillCache = new Map<number, PausedStill>();
+    private stillPending = new Map<number, Promise<PausedStill | null>>();
 
     /** 这条时间轴是不是已经彻底停工（审核拦截） */
     get blocked(): boolean {
@@ -340,6 +346,8 @@ export class VisualTimeline {
         this.runFailed = false;
         this.frozenCache.clear();
         this.frozenPending.clear();
+        this.stillCache.clear();
+        this.stillPending.clear();
         this.abortAll();
     }
 
@@ -1084,6 +1092,34 @@ export class VisualTimeline {
     /** 已经读过的那一帧，同步取。发送时先看这个，命中的话不用等。 */
     frozen(at: number): PausedShot | null {
         return this.frozenCache.get(Math.round(at)) || null;
+    }
+
+    /**
+     * 只抓暂停定格的原图，不调视觉模型。主模型自己能看图时走这条：
+     * 把整帧和字幕带直接附给主模型，省掉一次转述，也不会把字幕读错。
+     */
+    async captureStill(v: HTMLVideoElement, at: number): Promise<PausedStill | null> {
+        const key = Math.round(at);
+        const hit = this.stillCache.get(key);
+        if (hit) return hit;
+        const running = this.stillPending.get(key);
+        if (running) return running;
+
+        const job = (async (): Promise<PausedStill | null> => {
+            const frames = await this.grabLive(v);
+            if (!frames) return null;
+            const out: PausedStill = { at, full: frames.full, band: frames.band };
+            this.stillCache.set(key, out);
+            return out;
+        })().finally(() => { this.stillPending.delete(key); });
+
+        this.stillPending.set(key, job);
+        return job;
+    }
+
+    /** 已经抓好的定格原图，同步取。 */
+    still(at: number): PausedStill | null {
+        return this.stillCache.get(Math.round(at)) || null;
     }
 
     /**
