@@ -93,3 +93,9 @@ export const preloadApp = (id: AppID): void => {
   }
   void request.catch(() => { requested.delete(id); });
 };
+
+/** 预热并等代码块加载完成：来电接听前先挂好电话页，iOS 才肯在这次点按里解锁声音。 */
+export const warmApp = async (id: AppID): Promise<void> => {
+  const request = payloadWarmer ? payloadWarmer(id) : importers[id]?.();
+  if (request) await request;
+};

@@ -1006,6 +1006,8 @@ export interface SlotTheater {
 }
 
 export interface ScheduleSlot {
+    /** 模型漏填零点时，系统补出的自由安排；位置未知。 */
+    unplanned?: boolean;
     /** 时光契约读取时叠加的约定及其覆盖的原时段，写回日程前移除投影。 */
     contractSourceId?: string;
     contractReplacedSlots?: ScheduleSlot[];
@@ -2368,6 +2370,8 @@ export interface CharacterProfile {
   /** 应用内锁：允许这个角色上锁 / 允许主动上锁（docs/app-lock.md）。分享角色时不带。 */
   appLockEnabled?: boolean;
   appLockProactive?: boolean;
+  /** 能不能主动来电；不写跟随「通话偏好」的默认值。 */
+  proactiveCall?: 'allow' | 'deny';
   /** 相伴纪念日（YYYY-MM-DD，可空）：用于桌面槽位与特殊日期「相伴 N 天」计算 */
   relationshipStartDate?: string;
   /** 来信配置（开关/调性/注入力度），见 utils/letter/*。 */
@@ -3423,7 +3427,7 @@ export interface GameSession {
     lastPlayedAt: number;
 }
 
-export type MessageType = 'contract_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'video' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'social_profile_card' | 'phone_card' | 'world_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'novel_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'fanwai_card' | 'location_card' | 'game_replay' | 'letter_card' | 'letter_reply_card' | 'rss_share' | 'essay_card' | 'essay_note_card' | 'app_shortcut_card' | 'friend_feed_card' | 'friend_feed_share_card';
+export type MessageType = 'invite_card' | 'contract_card' | 'sully_help_card' | 'secret_note' | 'text' | 'image' | 'video' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'social_profile_card' | 'phone_card' | 'world_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'novel_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'fanwai_card' | 'location_card' | 'game_replay' | 'letter_card' | 'letter_reply_card' | 'rss_share' | 'essay_card' | 'essay_note_card' | 'app_shortcut_card' | 'friend_feed_card' | 'friend_feed_share_card';
 
 export interface Message {
     id: number;

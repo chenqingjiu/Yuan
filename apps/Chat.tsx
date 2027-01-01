@@ -38,15 +38,17 @@ import { buildChatFineTuneCss, mergeChatFineTune } from '../utils/chatFineTuneCs
 import TokenImg from '../components/os/TokenImg';
 import { isScheduleFeatureOn, isScheduleGeneratingFor, requestDailySchedule, SCHEDULE_LANDED_EVENT, subscribeScheduleGenerating, type ScheduleLandedEventDetail } from '../utils/scheduleGenerator';
 import { CONTRACT_APPOINTMENTS_CHANGED } from '../utils/contractAppointments';
-import { getDailyScheduleForChar } from '../utils/dailySchedule';
+import { addDailyScheduleSlot, editDailyScheduleSlot, getDailyScheduleForChar, updateShownSchedule } from '../utils/dailySchedule';
 import { useLocalDateKey } from '../hooks/useLocalDateKey';
 import { resolveCharTimeZone } from '../utils/timezone';
-import { generateSlotTheater } from '../utils/theaterGenerator';
+import { generateSlotTheater, isSameSlot } from '../utils/theaterGenerator';
 import TheaterPlayer from '../components/schedule/TheaterPlayer';
 import { buildSARMemoryBoundaryInstruction, formatMessageWithTime, normalizeMessageContent } from '../utils/messageFormat';
 import { getRoomLabel } from '../utils/memoryPalace/types';
 import { XhsMcpClient, extractNotesFromMcpData, normalizeXhsLiteDetail } from '../utils/xhsMcpClient';
-import { extractWebpageContent, detectFirstUrl, detectXhsShortUrl, extractXhsShareTitle, isXhsUrl, extractXhsNoteLink, expandShortUrl, type ExtractedWebpage } from '../utils/webpageExtractor';
+import { retrySharedXhsNote, sendSharedXhsNote } from '../utils/sendSharedXhsNote';
+import { resolveSharedXhsLink } from '../utils/xhsShareRead';
+import { extractWebpageContent, detectFirstUrl, detectXhsShortUrl, extractXhsShareTitle, isXhsUrl, extractXhsNoteLink, type ExtractedWebpage } from '../utils/webpageExtractor';
 import { isVideoShareUrl, parseVideoShareUrl, parseXhsNoteFromShareUrl } from '../utils/videoParser';
 import { isDevDebugAvailable } from '../utils/devDebug';
 import { isImageValue, migrateDataUrlToRef, putImageBlob, putImageBlobDeduped, useBlobRefUrl } from '../utils/blobRef';
@@ -82,7 +84,7 @@ import ConfirmDialog from '../components/os/ConfirmDialog';
 import Checkbox from '../components/os/Checkbox';
 import SelfHarmNoticeCard from '../components/chat/SelfHarmNoticeCard';
 import { useSelfHarmNotice } from '../hooks/useSelfHarmNotice';
-import { IS_IOS_PACKAGE } from '../utils/iosPackage';
+import { IS_IOS_PACKAGE, packageHas } from '../utils/iosPackage';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import { claimLargeImageRoundNotice, LARGE_IMAGE_ROUND_NOTICE } from '../utils/chatImageBudget';
 import { loadChatInputPreferences, saveChatInputPreferences } from '../utils/chatInputPreferences';
@@ -136,7 +138,7 @@ import { useChatNotificationSound } from '../hooks/useChatNotificationSound';
 import { normalizeTranslationLangLabel, isTranslationLangPreset } from '../utils/translationLang';
 import { trackDiaryEvent, trackEvent, noteMessageSent } from '../utils/analytics';
 import { markAmsgStateDirty, markAmsgStateDirtyForAll } from '../utils/amsgStateSync';
-import { AMSG_INSTANT_CHAT_PENDING_EVENT, AMSG_INSTANT_CHAT_PENDING_LS_KEY, getInstantChatPending } from '../utils/amsgInstantChat';
+import { AMSG_INSTANT_CHAT_PENDING_EVENT, AMSG_INSTANT_CHAT_PENDING_LS_KEY, getInstantChatPending, isCharReplying } from '../utils/amsgInstantChat';
 import { formatAmsgToolTrace } from '../utils/amsgToolTrace';
 import { generateLetter, extractImageMarkers } from '../utils/letter/generator';
 import { saveLetterReply, letterReplyMeta } from '../utils/letter/reply';
@@ -320,7 +322,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const [theaterError, setTheaterError] = useState('');
     const pendingTheater = useRef<{ scheduleId: string; index: number } | null>(null);
     // 按角色判断（含云端在飞的那份）：聊天组件切角色时是复用的，共用一个标记会让下一个角色被跳过。
-    const isScheduleGenerating = useSyncExternalStore(subscribeScheduleGenerating, () => isScheduleGeneratingFor(activeCharacterId), () => false);
+    const isScheduleGenerating = useSyncExternalStore(subscribeScheduleGenerating, () => isScheduleGeneratingFor(char), () => false);
     const [allHistoryMessages, setAllHistoryMessages] = useState<Message[]>([]);
     const [historyLoadedFor, setHistoryLoadedFor] = useState<string | null>(null);
     const [transferAmt, setTransferAmt] = useState('');
@@ -1726,86 +1728,19 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             // 同时识别桌面/旧版 xhslink.com 与手机版新版 xhslink.cn。
             const xhsShortUrl = detectXhsShortUrl(text);
             if ((xhsFullNoteId || xhsShortUrl) && await decideLinkCard('xhsCards')) {
-                let noteId = xhsFullNoteId || '';
-                let xsecToken = xhsFullNote?.xsecToken;
-                let sourceLink = xhsFullNote;
-                let shortLinkError = '';
-                // 短链（xhslink.com / xhslink.cn）不含 id/token —— 先经 sfworker 展开成真实链接再提取。
-                if (!noteId && xhsShortUrl) {
-                    try {
-                        const finalUrl = await expandShortUrl(xhsShortUrl);
-                        const expandedNote = extractXhsNoteLink(finalUrl);
-                        noteId = expandedNote?.noteId || '';
-                        xsecToken = expandedNote?.xsecToken;
-                        sourceLink = expandedNote;
-                        if (!noteId) shortLinkError = '短链返回的页面中未找到笔记地址';
-                        if (isDevDebugAvailable()) console.log('[卡片调试] 小红书短链展开 →', finalUrl, '| noteId =', noteId);
-                    } catch (e) {
-                        console.warn('xhslink 短链展开失败:', e);
-                        shortLinkError = e instanceof Error ? e.message : '短链展开失败';
-                    }
-                }
+                const { link: sourceLink, error: shortLinkError } = await resolveSharedXhsLink(text);
                 // 兼容旧版「【标题 | 小红书】」和新版「标题 ... 短链 打开【小红书】」。
                 // 不能直接取第一个【】块：新版唯一的括号内容是应用名，会把卡片标题错误写成“小红书”。
                 const titleFromText = extractXhsShareTitle(text);
 
                 // 拿不到 noteId（短链展开失败/被挡）就不建空卡，保留原文给用户，并明确
                 // 告诉用户如何排查。此前这里完全静默，表现就是“角色能分享、用户分享不了”。
-                if (noteId) {
-                    // 基础卡数据来自分享文案，零后端依赖。
-                    let note: any = {
-                        noteId, title: titleFromText || '', desc: '', author: '',
-                        authorId: '', likes: 0, xsecToken, url: sourceLink?.url, xsecSource: sourceLink?.xsecSource,
-                    };
-
-                    // 有小红书 MCP/Lite 才抓详情补全（正文/封面/作者/赞数）。
-                    const mcpUrl = realtimeConfig?.xhsMcpConfig?.serverUrl;
-                    if (mcpUrl && realtimeConfig?.xhsMcpConfig?.enabled) {
-                        try {
-                            const noteUrl = sourceLink?.url || `https://www.xiaohongshu.com/explore/${noteId}${xsecToken ? `?xsec_token=${encodeURIComponent(xsecToken)}&xsec_source=pc_share` : ''}`;
-                            // loadAllComments：和角色自己浏览笔记 (XHS_DETAIL) 一致地把评论区也抓回来，
-                            // 否则 user 分享的笔记只有标题/正文，角色读不到评论（char 分享给 user 的却能看到）。
-                            const result = await XhsMcpClient.getNoteDetail(mcpUrl, noteUrl, xsecToken, { loadAllComments: true });
-                            if (isDevDebugAvailable()) console.log('[卡片调试] 小红书抓取 result =', result);
-                            if (result.success && result.data) {
-                                const fetched = normalizeXhsLiteDetail(result.data);
-                                // 抓到的字段补全基础卡；id/标题/token 保底，标题优先文案标题（更完整可读）。
-                                note = { ...note, ...fetched, noteId: fetched.noteId || note.noteId, title: titleFromText || fetched.title || note.title, xsecToken: fetched.xsecToken || xsecToken,
-                                    url: sourceLink?.url || fetched.url, xsecSource: sourceLink?.xsecSource || fetched.xsecSource };
-                            } else if (!result.success) {
-                                // 基础卡仍然可以发送，只提示详情读取失败，避免误以为整次分享失败。
-                                addToast(`小红书正文读取失败，已发送基础卡片。请尝试开启/关闭科学上网、切换 Wi‑Fi/流量，或检查 Lite 配置。${result.error ? `（${result.error}）` : ''}`, 'info');
-                            }
-                        } catch (e) {
-                            console.warn('XHS link fetch via MCP failed (已用文案兜底):', e);
-                            addToast('小红书正文读取失败，已发送基础卡片。请尝试开启/关闭科学上网、切换 Wi‑Fi/流量，或检查 Lite 配置。', 'info');
-                        }
-                    }
-
-                    if (!note.desc && !(note.imageUrls?.length) && !note.videoUrl) {
-                        try {
-                            const parseUrl = sourceLink?.url || xhsShortUrl
-                                || `https://www.xiaohongshu.com/explore/${noteId}${xsecToken ? `?xsec_token=${encodeURIComponent(xsecToken)}&xsec_source=pc_share` : ''}`;
-                            const parsed = await parseXhsNoteFromShareUrl(parseUrl);
-                            note = {
-                                ...note,
-                                ...parsed,
-                                noteId: (parsed as any).noteId || note.noteId,
-                                title: titleFromText || (parsed as any).title || note.title,
-                                xsecToken,
-                            };
-                        } catch {
-                        }
-                    }
-
-                    await DB.saveMessage({
-                        charId: char.id,
-                        role: 'user',
-                        type: 'xhs_card',
-                        content: note.title || '小红书笔记',
-                        metadata: { ...metadata, xhsNote: note, originalShareText: text, originalShareUrl: detectFirstUrl(text) || xhsShortUrl }
-                    });
-                    // F12 调试（仅开发分支）：打印卡片存了啥 + 角色实际会读到的文本。
+                if (sourceLink) {
+                    const config = realtimeConfig?.xhsMcpConfig;
+                    const note = await sendSharedXhsNote({
+                        link: sourceLink, title: titleFromText, serverUrl: config?.enabled ? config.serverUrl : undefined,
+                        charId: char.id, metadata, originalShareText: text, originalShareUrl: detectFirstUrl(text) || xhsShortUrl || undefined,
+                    }, addToast);
                     if (isDevDebugAvailable()) {
                         console.log('[卡片调试] 小红书卡片·metadata =', note);
                         console.log('[卡片调试] 小红书卡片·角色将读到 =\n' + normalizeMessageContent(
@@ -1815,7 +1750,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     }
                     xhsCardCreated = true;
                 } else {
-                    addToast(`小红书链接解析失败，原消息已保留。通常是网络或代理导致短链无法展开：请尝试开启/关闭科学上网、切换 Wi‑Fi/流量，并检查网络代理与小红书 Lite 配置。${shortLinkError ? `（${shortLinkError}）` : ''}`, 'error');
+                    trackEvent('私聊小红书短链展开失败');
+                    addToast(`小红书短链展开失败，${shortLinkError}。原消息已保留，可改发完整笔记网址。`, 'error');
                 }
             }
 
@@ -2527,6 +2463,22 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         await reloadMessages(visibleCountRef.current);
     }, [char, reloadMessages, addToast, characters, userProfile, groups, realtimeConfig, requestConfirm]);
 
+    const xhsServer = packageHas('xiaohongshu') && realtimeConfig?.xhsMcpConfig?.enabled
+        ? realtimeConfig.xhsMcpConfig.serverUrl : undefined;
+    const retryXhsCard = useCallback(async (msg: Message) => {
+        if (!xhsServer || msg.charId !== char?.id) return;
+        const result = await retrySharedXhsNote(msg, xhsServer);
+        if (!result) return;
+        if (result.message) {
+            const updated = result.message;
+            setMessages(rows => rows.map(row => row.id === updated.id && row.charId === updated.charId
+                && row.timestamp === updated.timestamp ? updated : row));
+            addToast('已补回笔记详情', 'success');
+        } else {
+            addToast(result.error, 'info');
+        }
+    }, [xhsServer, char?.id, addToast]);
+
     // 顶栏 ⚡ 手动触发（也是「发完后自动生成」到点时调的那一下）。
     const restoreLibraryCard = useCallback(async (msg: Message) => {
         if (char?.id !== msg.charId) return;
@@ -2986,26 +2938,54 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         return () => { current = false; };
     }, [modalType, profileOpen, char?.id, char?.scheduleFeatureEnabled, char?.scheduleStyle, char?.customTimezoneEnabled, char?.customTimezone, charDateKey]);
 
-    // 日程表随 fire_pack 一起上云（角色到点按它说自己在干嘛），改完要让云端那份跟上：
-    // 用户把「健身」改成「在家养病」，角色晚上还说「刚从健身房回来」就穿帮了。
-    const handleScheduleEdit = async (index: number, slot: ScheduleSlot) => {
-        if (!scheduleData || scheduleData.slots[index]?.contractSourceId) return;
-        const newSlots = [...scheduleData.slots];
-        newSlots[index] = slot;
-        const updated = { ...scheduleData, slots: newSlots };
-        setScheduleData(updated);
-        await DB.saveDailySchedule(updated);
-        markAmsgStateDirty({ char, userProfile, groups, realtimeConfig });
+    const refreshSchedule = async () => {
+        if (!char || (!profileOpen && modalType !== 'schedule')) return;
+        try { setScheduleData(await getDailyScheduleForChar(char)); } catch { setScheduleData(null); }
+    };
+    // 生成日程、角色回复期间都不让改日程，也不让重新生成：新日程写库前会比对版本，期间一动就整份作废；
+    // 角色回复时手里拿的是旧日程，这时改了时段，TA 对日程的改动会找不到时段。还没有今天的日程时不涉及回复。
+    // 面板按渲染时的状态禁用按钮；这里在写入前再查一次，挡住确认框开着时才开始的那种。
+    const isReplyHoldingSchedule = !!scheduleData?.generatedAt && (isTyping || instantChatPending);
+    const scheduleLockedNow = (): boolean => {
+        const hint = isScheduleGeneratingFor(char) ? '日程生成期间无法修改，请稍后再试。'
+            : scheduleData?.generatedAt && isCharReplying(char.id) ? '角色回复期间无法修改日程，请稍后再试。' : '';
+        if (hint) addToast(hint, 'info');
+        return !!hint;
     };
 
-    const handleScheduleDelete = async (index: number) => {
-        if (!scheduleData || scheduleData.slots[index]?.contractSourceId) return;
-        const newSlots = scheduleData.slots.filter((_, i) => i !== index);
-        const updated = { ...scheduleData, slots: newSlots };
-        setScheduleData(updated);
-        await DB.saveDailySchedule(updated);
+    // 日程表随 fire_pack 一起上云（角色到点按它说自己在干嘛），改完要让云端那份跟上：
+    // 用户把「健身」改成「在家养病」，角色晚上还说「刚从健身房回来」就穿帮了。
+    const saveScheduleChange = async (shown: DailySchedule, change: (latest: DailySchedule) => DailySchedule | null, rejectedHint: string): Promise<'saved' | 'rejected' | 'failed' | 'locked'> => {
+        if (scheduleLockedNow()) return 'locked';
+        let updated: DailySchedule | null;
+        try {
+            updated = await updateShownSchedule(shown, change);
+        } catch (error) {
+            console.error('[Schedule] 日程修改保存失败', error);
+            addToast('日程保存失败，请重试。', 'error');
+            return 'failed';
+        }
+        if (!updated) { addToast(rejectedHint, 'info'); void refreshSchedule(); return 'rejected'; }
+        setScheduleData(prev => prev?.id === updated.id ? updated : prev);
         markAmsgStateDirty({ char, userProfile, groups, realtimeConfig });
+        return 'saved';
     };
+    const changeScheduleSlot = async (index: number, change: (latest: DailySchedule, index: number) => DailySchedule) => {
+        const target = scheduleData?.slots[index];
+        if (!scheduleData || !target || target.contractSourceId) return;
+        await saveScheduleChange(scheduleData, latest => {
+            const at = latest.slots.findIndex(slot => isSameSlot(slot, target));
+            return at < 0 ? null : change(latest, at);
+        }, '该时段已变更，本次修改未保存。请重新操作。');
+    };
+    const handleScheduleAdd = async (slot: ScheduleSlot): Promise<boolean> => {
+        if (!scheduleData) return false;
+        const outcome = await saveScheduleChange(scheduleData, latest => addDailyScheduleSlot(latest, slot), '此时间已有日程，请更换时间。');
+        if (outcome !== 'locked') trackEvent('添加日程时段', { 结果: outcome === 'saved' ? '已添加' : outcome === 'rejected' ? '时间重复' : '保存失败' });
+        return outcome === 'saved';
+    };
+    const handleScheduleEdit = (index: number, slot: ScheduleSlot) => changeScheduleSlot(index, (latest, at) => editDailyScheduleSlot(latest, at, slot));
+    const handleScheduleDelete = (index: number) => changeScheduleSlot(index, (latest, at) => ({ ...latest, slots: latest.slots.filter((_, i) => i !== at) }));
 
     const handleScheduleCoverChange = async (dataUrl: string) => {
         if (!scheduleData) return;
@@ -3103,14 +3083,14 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
     const handleScheduleStyleChange = async (style: 'lifestyle' | 'mindful') => {
         // 正在生成时不换：旧风格那份晚落地会盖掉新风格的
-        if (!char || isScheduleGenerating) return;
+        if (!char || scheduleLockedNow()) return;
         if (scheduleData?.slots?.length && char.scheduleStyle !== style) {
             if (!(await requestConfirm({
                 title: '切换日程风格并重新生成？',
                 message: '今日已生成的日程将被替换。',
                 confirmText: '确认切换',
                 variant: 'warning',
-            }))) return;
+            })) || scheduleLockedNow()) return;
         }
         // 与情绪/意识流强制同步：启用日程时自动启用情绪感知
         const prevEmotion = char.emotionConfig;
@@ -4944,6 +4924,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             onResolveLifeRecord={handleResolveLifeRecord}
                             onOpenCollaborationFile={handleOpenCollaborationFile}
                             onRestoreLibraryCard={restoreLibraryCard}
+                            onRetryXhsCard={xhsServer ? retryXhsCard : undefined}
                             thinkingChainOptions={thinkingChainOptions}
                             sendPhase={m.role === 'user' && sendProgress?.messageId === m.id ? sendProgress.phase : undefined}
                             toolTrace={showToolTrace ? toolTraceText : undefined}
@@ -5427,9 +5408,11 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 scheduleData={scheduleData}
                 isScheduleGenerating={isScheduleGenerating}
                 scheduleGeneration={scheduleGenerationView}
+                onScheduleAdd={handleScheduleAdd}
                 onScheduleEdit={handleScheduleEdit}
                 onScheduleDelete={handleScheduleDelete}
-                onScheduleReroll={() => generateDailySchedule(char, true)}
+                isReplyHoldingSchedule={isReplyHoldingSchedule}
+                onScheduleReroll={() => { if (!scheduleLockedNow()) void generateDailySchedule(char, true); }}
                 onScheduleCoverChange={handleScheduleCoverChange}
                 onScheduleStyleChange={handleScheduleStyleChange}
                 onPlayTheater={handlePlayTheater}

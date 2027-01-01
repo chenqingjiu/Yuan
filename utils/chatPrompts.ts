@@ -40,7 +40,7 @@ import { isAmsg2EnabledForChar } from './amsg2Tasks';
 import { getCharNameById } from './charNameRegistry';
 import { getLocalDateKey } from './localDate';
 import { groupTopicSummaryText } from './groupChat/topicBoxes';
-import { getDailyScheduleForChar } from './dailySchedule';
+import { getScheduleKnownToChar } from './scheduleGenerating';
 import { formatRelativeAge } from './groupChat/relativeTime';
 import { isBlobRef } from './blobRef';
 import { voiceLanguagePromptLabel } from './voiceLanguage';
@@ -466,7 +466,7 @@ export const ChatPrompts = {
         //    总开关关闭时跳过查询与注入，确保不额外调用任何 LLM 依赖链
         const scheduleFeatureOn = !forFirePack && isScheduleFeatureOn(char);
         const schedulePromise: Promise<DailySchedule | null> = scheduleFeatureOn
-            ? getDailyScheduleForChar(char).catch(e => {
+            ? getScheduleKnownToChar(char).catch(e => {
                 console.error('Failed to load daily schedule:', e);
                 return null;
             })
@@ -777,8 +777,8 @@ ${groupLogStr}\n`;
         // 应用内锁：只给私聊。群聊、家园、彼方、见面这些场景的回复没人解析锁标签，教了就是空头支票；
         // 主动消息模板不烤，锁的剩余时长由 Worker 到点渲染（docs/app-lock.md「角色看到什么」）。
         // 教学跟着可锁名单走、几轮不变，进稳定段；状态每轮现读，和音乐、日程一起进实时段。
-        const appLockOn = char.appLockEnabled === true && !forFirePack
-            && promptOptions?.appRules === undefined && promptOptions?.scene === 'chat.private';
+        const plainPrivateChat = !forFirePack && promptOptions?.appRules === undefined && promptOptions?.scene === 'chat.private';
+        const appLockOn = char.appLockEnabled === true && plainPrivateChat;
         let appLockTeaching = '';
         if (appLockOn) {
             const now = Date.now();

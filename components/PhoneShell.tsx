@@ -149,6 +149,7 @@ import { isIOSStandaloneWebApp, resolveStatusBarMode } from '../utils/iosStandal
 import { canHideShellBackdropWhenSettled, useReducedBlur } from '../utils/blurPolicy';
 import AppErrorBoundary from './os/AppErrorBoundary';
 import AppLockScreen from './os/AppLockScreen';
+import IncomingCallHost from './call/IncomingCallHost';
 import AppDisabledScreen from './os/AppDisabledScreen';
 import { useDisabledApps } from '../utils/disabledApps';
 import { findAppLock, useAppLocks } from '../utils/appLock';
@@ -527,6 +528,8 @@ const PhoneShell: React.FC = () => {
   const fifth = useFifthTrip(inFifthApp, isLocked || Boolean(findAppLock(appLocks, 'app', AppID.SpecialMoments, Date.now())));
   // 通话 App 卸载时不会挂起正在打的电话。进来时没锁的那一次就不再中途换成遮罩页，否则通话直接丢；下次进来再拦。
   const callOpenedUnlockedRef = useRef(false);
+  /** 同行暂离后还在后台继续，这时不响来电。 */
+  const [companionActive, setCompanionActive] = useState(false);
 
   useEffect(() => {
     if (activeApp === AppID.Launcher) {
@@ -1273,7 +1276,7 @@ const PhoneShell: React.FC = () => {
                 </Suspense>
               </AppErrorBoundary>
             </FifthSlot>}
-            <CompanionSessionSlot foreground={activeApp === AppID.Companion} resume={() => openApp(AppID.Companion)}
+            <CompanionSessionSlot onRetainedChange={setCompanionActive} foreground={activeApp === AppID.Companion} resume={() => openApp(AppID.Companion)}
               otherCallBars={Number(Boolean(suspendedCall && activeApp !== AppID.Call))}>
               {retain => <AppErrorBoundary resetKey={AppID.Companion} onCloseApp={() => { retain(false); closeApp(); }}>
                 <Suspense fallback={<AppLoadingFallback onReturn={closeApp} animationEnabled={theme.appLoadingAnimationEnabled !== false}/>}>
@@ -1304,6 +1307,7 @@ const PhoneShell: React.FC = () => {
 
           {/* Overlays: Global Mini Player (when music is playing in background) */}
           <GlobalMiniPlayer />
+          <IncomingCallHost companionActive={companionActive} />
           {petLayer}
           <NavigationBall />
           {!isLocked && <SARModuleMonitor />}

@@ -153,6 +153,7 @@ import { evaluateEmotionBackground } from '../hooks/useChatAI';
 import {HOME_SECRETS_UPDATED} from '../utils/homeSecrets';
 import { CHAT_GEN_EVENTS, setChatViewSnapshot, isEmbeddedChatVisible } from '../utils/chatGenEvents';
 import { findAppLock, readAppLocks, readAppLockSettings, subscribeAppLocks, writeAppLockSettings } from '../utils/appLock';
+import type { CallRequest } from '../utils/charInviteCard';
 import { isViewingChatWith } from '../utils/appLockChatVisibility';
 import { runLocalAwayMessages } from '../utils/awayMessage';
 import { mergePalaceFragmentsIntoMemories } from '../utils/memoryPalace/pipeline';
@@ -583,8 +584,12 @@ interface OSContextType {
   handleBack: () => void;
 
   // Call Suspend
-  suspendedCall: { charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[] } | null;
-  suspendCall: (info: { charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[] }) => void;
+  suspendedCall: { charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[]; answeredRequest?: CallRequest | null } | null;
+  suspendCall: (info: { charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[]; answeredRequest?: CallRequest | null }) => void;
+  // 接听角色来电或回拨：电话页挂载时取走，直接接通
+  callRequest: CallRequest | null;
+  startCallWithChar: (request: CallRequest) => void;
+  consumeCallRequest: () => void;
   resumeCall: () => void;
   clearSuspendedCall: () => void;
 
@@ -1112,7 +1117,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const [appManagerFocusId, setAppManagerFocusId] = useState<string | null>(null);
   const [appManagerInstallPackage, setAppManagerInstallPackage] = useState<CustomAppPackage | null>(null);
   const [appManagerInstallLink, setAppManagerInstallLink] = useState<string | null>(null);
-  const [suspendedCall, setSuspendedCall] = useState<{ charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[] } | null>(null);
+  const [suspendedCall, setSuspendedCall] = useState<{ charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[]; answeredRequest?: CallRequest | null } | null>(null);
+  const [callRequest, setCallRequest] = useState<CallRequest | null>(null);
 
   const sendProactiveNativeNotification = useCallback(async (charId: string, charName: string, body: string) => {
       if (!Capacitor.isNativePlatform()) return;
@@ -5356,9 +5362,20 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   };
   const consumeAppManagerFocus = () => { setAppManagerFocusId(null); setAppManagerInstallPackage(null); setAppManagerInstallLink(null); };
   const closeApp = useCallback(() => setActiveApp(AppID.Launcher), []);
+  // 接听角色来电、回拨未接来电：打开电话页并直接接通
+  const startCallWithChar = (request: CallRequest) => {
+    if (suspendedCall) { addToast('请先结束当前通话', 'info'); return; }
+    setCallRequest(findAppLock(readAppLocks(), 'app', AppID.Call, Date.now()) ? null : request);
+    setActiveApp(AppID.Call);
+  };
+  const consumeCallRequest = () => setCallRequest(null);
+  // 页面没能挂载（加载失败、被锁）就离开的，请求作废：否则下次打开电话会自己接通
+  useEffect(() => {
+    if (activeApp !== AppID.Call) consumeCallRequest();
+  }, [activeApp]);
   const unlock = () => setIsLocked(false);
 
-  const suspendCall = (info: { charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[] }) => {
+  const suspendCall = (info: { charId: string; charName: string; charAvatar?: string; startedAt: number; bubbles?: any[]; sessionId?: string; elapsedSeconds?: number; voiceLang?: string; pendingAvatarTouches?: AvatarTouchRecord[]; answeredRequest?: CallRequest | null }) => {
     setSuspendedCall(info);
     setActiveApp(AppID.Launcher);
   };
@@ -5487,6 +5504,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     handleBack,
     suspendedCall,
     suspendCall,
+    callRequest,
+    startCallWithChar,
+    consumeCallRequest,
     resumeCall,
     clearSuspendedCall,
     activeCustomAppId,

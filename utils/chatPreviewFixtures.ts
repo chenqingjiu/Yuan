@@ -37,7 +37,7 @@ export const CHAT_TYPE_SAMPLES = {
  app_shortcut_card:msg(232,'app_shortcut_card','[发起了应用「心情日记」的快捷方式「记录心情」]',{appShortcut:{appId:'preview',shortcutId:'log-mood',args:{'心情':'有点开心','备注':'傍晚一起散步，风很舒服。'},appName:'心情日记',shortcutLabel:'记录心情'}}),
  friend_feed_card:msg(29,'friend_feed_card','[好友圈记录] 你评论：那我带杯子过来。',{source:'friend_feed',friendFeedComment:{postId:'preview-coffee',commentId:'preview-comment',postAuthor:'小雨',postExcerpt:'今天终于把咖啡机研究明白了。先声明：上次的焦味不算。',comment:'那我带杯子过来。焦味的那杯先留给你。'}},'system'),
 // 秘密小纸条不在气泡里渲染，Sully-11 卡片只给内置客服角色用，其余未提供预览样例的类型也不在装扮预览里展示。
-} satisfies Record<Exclude<MessageType, 'secret_note' | 'sully_help_card' | 'video' | 'phone_card' | 'world_card' | 'fanwai_card' | 'location_card' | 'game_replay' | 'letter_card' | 'letter_reply_card' | 'rss_share' | 'essay_card' | 'essay_note_card'>, Message>;
+} satisfies Record<Exclude<MessageType, 'invite_card' | 'secret_note' | 'sully_help_card' | 'video' | 'phone_card' | 'world_card' | 'fanwai_card' | 'location_card' | 'game_replay' | 'letter_card' | 'letter_reply_card' | 'rss_share' | 'essay_card' | 'essay_note_card'>, Message>;
 
 export interface ChatPreviewScene {id:string;label:string;messages:Message[];expanded?:boolean;voiceLoading?:boolean;voicePlaying?:boolean}
 const scene=(id:string,label:string,messages:Message[],extra:Partial<ChatPreviewScene>={}):ChatPreviewScene=>({id,label,messages,...extra});

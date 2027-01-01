@@ -14666,6 +14666,47 @@ var extractAppLockDirectives = (text2) => {
   };
 };
 
+// utils/charInviteParse.ts
+var MAX_NOTE = 120;
+var KEYWORDS = "CALL|\u6253\u7535\u8BDD|\u6765\u7535";
+var MEET_KEYWORDS = "MEET|\u9080\u8BF7\u89C1\u9762|\u89C1\u9762\u9080\u8BF7";
+var BRACKETED_RE = new RegExp(
+  `(\\[{1,2}|\u3010{1,2})\\s*(ACTION\\s*[:\uFF1A]\\s*)?(${KEYWORDS})\\s*(?:[:\uFF1A|\uFF5C]([^\\[\\]\u3010\u3011\\r\\n]{0,360}))?(?:\\]{1,2}|\u3011{1,2})`,
+  "giu"
+);
+var MEET_TAG_RE = new RegExp(
+  `(\\[{2}|\u3010{2})\\s*(ACTION\\s*[:\uFF1A]\\s*)?(?:${MEET_KEYWORDS})\\s*(?:[:\uFF1A|\uFF5C]([^\\[\\]\u3010\u3011\\r\\n]{0,360}))?(?:\\]{2}|\u3011{2})`,
+  "giu"
+);
+var BARE_LINE_RE = new RegExp(
+  `^[ \\t]*ACTION[ \\t]*[:\uFF1A][ \\t]*(${KEYWORDS})[ \\t]*(?:[:\uFF1A|\uFF5C]([^\\r\\n]{0,360}))?$`,
+  "gimu"
+);
+var cleanField2 = (value, max) => Array.from(value.replace(/[|｜]/gu, "/").replace(/[[\]【】]/gu, "").replace(/\s+/gu, " ").trim()).slice(0, max).join("");
+var parseBody = (keyword, rest) => {
+  const k = keyword.toLowerCase();
+  if (k !== "call" && k !== "\u6253\u7535\u8BDD" && k !== "\u6765\u7535") return null;
+  const note = cleanField2(rest, MAX_NOTE);
+  return { kind: "call", ...note ? { note } : {} };
+};
+var extractCharInviteDirectives = (text2) => {
+  const directives = [];
+  let malformedCount = 0;
+  const consume = (keyword, rest) => {
+    const directive = parseBody(keyword, rest);
+    if (directive) directives.push(directive);
+    else malformedCount += 1;
+    return "";
+  };
+  const cleaned = (text2 || "").replace(MEET_TAG_RE, "").replace(BRACKETED_RE, (whole, open2, prefix, keyword, rest) => open2.length === 2 || prefix ? consume(keyword, rest ?? "") : whole).replace(BARE_LINE_RE, (_whole, keyword, rest) => consume(keyword, rest ?? ""));
+  if (!directives.length && !malformedCount) return { cleanedText: text2 || "", directives, malformedCount };
+  return {
+    cleanedText: cleaned.replace(/[ \t]+\r?\n/gu, "\n").replace(/\n{3,}/gu, "\n\n").trim(),
+    directives,
+    malformedCount
+  };
+};
+
 // utils/contractDirective.ts
 function extractContractDirectives(input) {
   const actions = [];
@@ -14913,9 +14954,13 @@ function classifyLLMOutput(text2) {
     directives.push({ type: "change_schedule", time: d.startTime, activity: d.activity });
   }
   const lockParsed = extractAppLockDirectives(scheduleParsed.cleanedText);
-  const textAfterSchedule = lockParsed.cleanedText;
+  const inviteParsed = extractCharInviteDirectives(lockParsed.cleanedText);
+  const textAfterSchedule = inviteParsed.cleanedText;
   for (const d of lockParsed.directives) {
     directives.push(d.op === "lock" ? { type: "app_lock", kind: d.kind, target: d.target, minutes: d.minutes, ...d.note ? { note: d.note } : {} } : { type: "app_unlock", ...d.kind ? { kind: d.kind } : {}, ...d.target ? { target: d.target } : {} });
+  }
+  for (const d of inviteParsed.directives) {
+    if (d.kind === "call") directives.push({ type: "invite_call", ...d.note ? { note: d.note } : {} });
   }
   for (const spec of SIDE_EFFECT_TAGS) {
     const matches = Array.from(textAfterSchedule.matchAll(spec.re));
@@ -20427,6 +20472,21 @@ function buildXhsNoteLink(note, mobile = false) {
   return url.href;
 }
 
+// utils/xhsDiagnostics.ts
+function numericCode(value) {
+  return (typeof value === "number" || typeof value === "string") && /^-?\d{1,7}$/.test(String(value)) ? Number(value) : void 0;
+}
+function classifyXhsFailure(value, http, fallback = "unknown") {
+  const raw = value?.raw_error ?? value?.raw;
+  const status = numericCode(raw?.http_status ?? value?.http_status);
+  const upstream2 = status && status >= 100 && status <= 599 ? status : void 0;
+  const code = value instanceof Error || typeof DOMException !== "undefined" && value instanceof DOMException ? void 0 : numericCode(raw?.code ?? value?.code ?? value?.data?.code);
+  const effective = upstream2 ?? http;
+  const text2 = [value, value?.message, value?.msg, value?.error, value?.data?.msg, raw?.msg, raw?.message].filter((s) => typeof s === "string").join(" ");
+  const reason = value?.name === "TimeoutError" || effective === 408 || effective === 504 || /超时|timed?\s?out/i.test(text2) ? "timeout" : value?.name === "AbortError" || /\baborted\b/i.test(text2) ? "aborted" : effective === 429 || /频繁|限流|次数过多|too many requests/i.test(text2) ? "limited" : effective === 403 || /验证码|安全验证|访问受限|风控|captcha|forbidden/i.test(text2) ? "denied" : /cookie.{0,12}(缺少|不完整)|未配置 cookie/i.test(text2) ? "cookie" : effective === 401 || /未登录|登录.{0,4}(失效|过期)|重新登录|登录校验|cookie.{0,12}(过期|失效)|not logged in/i.test(text2) ? "login" : /笔记(已删除|不可访问|不存在|无法访问)|仅自己可见/.test(text2) ? "missing" : /non-JSON/i.test(text2) || value?.name === "SyntaxError" ? "invalid" : effective && effective >= 500 ? "server" : /failed to fetch|load failed|networkerror|network request failed|offline/i.test(text2) ? "network" : /未返回笔记详情/.test(text2) && !raw ? "empty" : effective && effective >= 400 || value?.success === false || value?.error || code && code !== 200 ? "rejected" : fallback;
+  return { reason, http, upstream: upstream2, code };
+}
+
 // utils/xhsMcpClient.ts
 var XHS_SPIDER_V3_EXPERIMENT = Object.freeze({
   optInValue: "spider-v3-isolated-cookie",
@@ -20567,27 +20627,37 @@ var trySpiderV3CommentPatch = async (baseUrl, requestBody, cookie, detail, signa
     return detail;
   }
 };
-var bridgePost = async (serverUrl, endpoint, body = {}, signal) => {
+var bridgePost = async (serverUrl, endpoint, body = {}, signal, diagnose = false, testSession) => {
   signal?.throwIfAborted();
   const baseUrl = serverUrl.replace(/\/+$/, "").replace(/\/api$/, "");
   const url = `${baseUrl}/api/${endpoint}`;
   const headers = { "Content-Type": "application/json" };
-  const ck = resolveLiteCookie();
+  const ck = testSession ? testSession.cookie : resolveLiteCookie();
   if (ck) headers["x-xhs-cookie"] = ck;
-  const requestPlatform = endpoint === "check-login" ? litePlatform : litePlatform === "auto" ? resolvePersistedLitePlatform() : litePlatform;
+  const requestPlatform = testSession ? testSession.platform ?? "auto" : endpoint === "check-login" ? litePlatform : litePlatform === "auto" ? resolvePersistedLitePlatform() : litePlatform;
   if (requestPlatform !== "auto") headers["x-xhs-platform"] = requestPlatform;
+  const requestSignal = signal ?? (diagnose ? AbortSignal.timeout?.(2e4) : void 0);
+  let status;
+  const fail3 = (error, cause) => ({
+    success: false,
+    error,
+    ...diagnose && { failure: classifyXhsFailure(cause, status, status ? "empty" : "network") }
+  });
   try {
     const resp = await fetch(url, {
-      signal,
+      // 手动测试和私聊会单独写脱敏诊断，避免全局拦截器重复记录原始响应。
+      ...diagnose && { __sullyHandlesFailure: true },
+      signal: requestSignal,
       method: "POST",
       headers,
       body: JSON.stringify(body)
     });
+    status = resp.status;
     if (resp.status === 401) {
-      return { success: false, error: "\u672A\u767B\u5F55\uFF0C\u8BF7\u5148\u767B\u5F55\u5C0F\u7EA2\u4E66" };
+      return fail3("\u672A\u767B\u5F55\uFF0C\u8BF7\u5148\u767B\u5F55\u5C0F\u7EA2\u4E66", null);
     }
     if (!resp.ok) {
-      const rawErr = await resp.text().catch(() => "");
+      const rawErr = await resp.text();
       let errMsg = "";
       try {
         const errData = rawErr ? JSON.parse(rawErr) : {};
@@ -20595,23 +20665,26 @@ var bridgePost = async (serverUrl, endpoint, body = {}, signal) => {
       } catch {
         errMsg = /^\s*<(?:!doctype|html|head|body)\b/i.test(rawErr) ? summarizeHtmlErrorBody(rawErr).headline : rawErr.trim().slice(0, 200);
       }
-      return { success: false, error: errMsg || `HTTP ${resp.status}` };
+      return fail3(errMsg || `HTTP ${resp.status}`, errMsg);
     }
     let data = await resp.json();
-    if (data.error) {
-      return { success: false, error: formatUnknownError(data.error, "\u5C0F\u7EA2\u4E66\u63A5\u53E3\u62A5\u9519") };
+    if (data?.error) {
+      return fail3(formatUnknownError(data.error, "\u5C0F\u7EA2\u4E66\u63A5\u53E3\u62A5\u9519"), data);
+    }
+    if (endpoint === "get-feed-detail" && !hasNoteDetail(data)) {
+      return fail3("\u5C0F\u7EA2\u4E66\u672A\u8FD4\u56DE\u7B14\u8BB0\u8BE6\u60C5", data);
     }
     const detectedPlatform = data?.platform || data?.data?.platform;
-    if (detectedPlatform === "xhs" || detectedPlatform === "rednote") {
+    if (!testSession && (detectedPlatform === "xhs" || detectedPlatform === "rednote")) {
       litePlatform = detectedPlatform;
     }
-    if (endpoint === "get-feed-detail" && ck) {
+    if (endpoint === "get-feed-detail" && ck && !(diagnose && body.load_all_comments === false)) {
       data = await trySpiderV3CommentPatch(baseUrl, body, ck, data, signal);
     }
     return { success: true, data };
   } catch (e) {
     signal?.throwIfAborted();
-    return { success: false, error: formatUnknownError(e, "\u5C0F\u7EA2\u4E66\u8BF7\u6C42\u5931\u8D25") };
+    return fail3(formatUnknownError(e, "\u5C0F\u7EA2\u4E66\u8BF7\u6C42\u5931\u8D25"), requestSignal?.aborted ? requestSignal.reason : e);
   }
 };
 var mcpRequestIdCounter = 0;
@@ -20895,30 +20968,37 @@ var XhsMcpClient = {
     if (nextCookie !== liteCookie) litePlatform = "auto";
     liteCookie = nextCookie;
   },
-  testConnection: async (serverUrl, cookie, signal) => {
+  testConnection: async (serverUrl, cookie, signal, diagnoseLite = false) => {
     signal?.throwIfAborted();
-    if (cookie !== void 0) XhsMcpClient.setCookie(cookie);
+    if (!diagnoseLite && cookie !== void 0) XhsMcpClient.setCookie(cookie);
     const mode = detectMode(serverUrl);
     if (mode === "bridge") {
+      const healthSignal = signal ?? (typeof AbortSignal !== "undefined" ? AbortSignal.timeout?.(1e4) : void 0);
       try {
         const baseUrl = serverUrl.replace(/\/+$/, "").replace(/\/api$/, "");
         const healthResp = await fetch(`${baseUrl}/api/health`, {
-          signal: signal ?? (typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(1e4) : void 0)
+          ...diagnoseLite && { __sullyHandlesFailure: true },
+          signal: healthSignal
         });
-        if (!healthResp.ok) return { connected: false, error: `Bridge \u670D\u52A1\u672A\u54CD\u5E94 (HTTP ${healthResp.status})` };
-        const loginResult = await bridgePost(serverUrl, "check-login", void 0, signal);
+        if (!healthResp.ok) return { connected: false, error: `Bridge \u670D\u52A1\u672A\u54CD\u5E94 (HTTP ${healthResp.status})`, failure: classifyXhsFailure(null, healthResp.status) };
+        if (diagnoseLite && (await healthResp.json())?.status !== "ok") {
+          return { connected: false, failure: { reason: "invalid", http: healthResp.status } };
+        }
+        const session = diagnoseLite ? { cookie: cookie ?? "" } : void 0;
+        const loginResult = await bridgePost(serverUrl, "check-login", void 0, signal, diagnoseLite, session);
         const tools = ["check-login", "search", "list-feeds", "get-feed-detail", "publish", "publish-video", "long-article", "post-comment", "reply-comment", "like-feed", "favorite-feed", "user-profile", "login", "get-qrcode"];
         let loggedIn = false, nickname, userId, platform;
-        if (loginResult.success && loginResult.data) {
+        if (loginResult.success && loginResult.data && loginResult.data.success !== false) {
           const d = loginResult.data;
           if (typeof d === "string") {
-            loggedIn = d.includes("\u5DF2\u767B\u5F55") || d.includes("logged");
+            loggedIn = d.includes("\u5DF2\u767B\u5F55") || /\blogged in\b/i.test(d) && !/\bnot logged/i.test(d);
             const nameMatch = d.match(/用户名[:：]\s*(.+)/);
             if (nameMatch) nickname = nameMatch[1].trim();
             const idMatch = d.match(/(?:用户ID|user_id|userId|red_id|ID)[:：]\s*(\S+)/i);
             if (idMatch) userId = idMatch[1].trim();
           } else {
-            loggedIn = !!(d.logged_in || d.loggedIn || d.is_logged_in || d.isLoggedIn || d.logged);
+            const loginFlag = d.logged_in ?? d.loggedIn ?? d.is_logged_in ?? d.isLoggedIn ?? d.logged;
+            loggedIn = diagnoseLite ? [true, 1, "true", "1"].includes(loginFlag) : !!loginFlag;
             nickname = d.nickname || d.name || d.username || d.user_name || void 0;
             userId = d.user_id || d.userId || d.id || d.red_id || void 0;
             platform = d.platform === "xhs" || d.platform === "rednote" ? d.platform : void 0;
@@ -20927,16 +21007,23 @@ var XhsMcpClient = {
         let xsecToken;
         if (loggedIn) {
           try {
-            const feedResult = await bridgePost(serverUrl, "list-feeds", void 0, signal);
+            if (session) session.platform = platform;
+            const feedResult = await bridgePost(serverUrl, "list-feeds", void 0, signal, diagnoseLite, session);
             if (feedResult.success) xsecToken = extractFirstXsecToken(feedResult.data);
+            else if (diagnoseLite) console.warn("[XHS] \u63A8\u8350\u5217\u8868\u672A\u8FD4\u56DE\u53EF\u7528\u51ED\u8BC1", feedResult.failure);
           } catch {
             signal?.throwIfAborted();
           }
         }
-        return { connected: true, tools, nickname, userId, loggedIn, xsecToken, platform };
+        const failure = loggedIn ? void 0 : loginResult.failure ?? classifyXhsFailure(
+          loginResult.data,
+          200,
+          loginResult.data?.logged_in === false ? "login" : "invalid"
+        );
+        return { connected: true, tools, nickname, userId, loggedIn, xsecToken, platform, failure };
       } catch (e) {
         signal?.throwIfAborted();
-        return { connected: false, error: describeXhsConnectFailure(e, serverUrl) };
+        return { connected: false, error: describeXhsConnectFailure(e, serverUrl), failure: classifyXhsFailure(healthSignal?.aborted ? healthSignal.reason : e, void 0, "network") };
       }
     }
     try {
@@ -21025,7 +21112,7 @@ var XhsMcpClient = {
         xsec_source: xsecSource,
         load_all_comments: loadAllComments,
         click_more_replies: loadAllComments
-      }, signal);
+      }, signal, options?.diagnose, options?.testSession);
     }
     const args = { url: noteUrl };
     if (xsecToken) args.xsec_token = xsecToken;
@@ -21033,7 +21120,11 @@ var XhsMcpClient = {
       args.load_all_comments = true;
       args.click_more_replies = true;
     }
-    return mcpCallTool(serverUrl, "get_note_detail", args, signal);
+    const result = await mcpCallTool(serverUrl, "get_note_detail", args, signal);
+    if (result.success && !hasNoteDetail(result.data, true)) {
+      return { success: false, error: "\u5C0F\u7EA2\u4E66\u672A\u8FD4\u56DE\u7B14\u8BB0\u8BE6\u60C5" };
+    }
+    return result;
   },
   publishNote: async (serverUrl, params, signal) => {
     signal?.throwIfAborted();
@@ -21185,21 +21276,20 @@ var extractNotesFromMcpData = (data) => {
   console.warn("[XHS] extractNotes: \u672A\u627E\u5230\u7B14\u8BB0\u6570\u7EC4, data keys:", Object.keys(data));
   return [];
 };
-var parseXhsCount = (value) => {
+var readXhsCount = (value) => {
   if (typeof value === "number") {
-    return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+    return Number.isFinite(value) && value >= 0 ? Math.round(value) : void 0;
   }
-  if (typeof value !== "string") return 0;
-  const normalized = value.trim().replace(/[,\s+]/g, "");
-  if (!normalized) return 0;
-  const match = normalized.match(/^(-?\d+(?:\.\d+)?)(万|億|亿|千|[kKmMwW])?/);
-  if (!match) return 0;
-  const base = Number(match[1]);
-  if (!Number.isFinite(base) || base < 0) return 0;
+  if (typeof value !== "string") return void 0;
+  const match = value.trim().match(/^((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(万|億|亿|千|[kKmMwW])?\+?$/);
+  if (!match) return void 0;
+  const base = Number(match[1].replace(/,/g, ""));
   const unit = match[2]?.toLowerCase();
   const multiplier = unit === "\u4E07" || unit === "w" ? 1e4 : unit === "\u5104" || unit === "\u4EBF" ? 1e8 : unit === "\u5343" || unit === "k" ? 1e3 : unit === "m" ? 1e6 : 1;
-  return Math.round(base * multiplier);
+  const count2 = Math.round(base * multiplier);
+  return Number.isFinite(count2) ? count2 : void 0;
 };
+var parseXhsCount = (value) => readXhsCount(value) ?? 0;
 var firstArray = (...values) => {
   for (const value of values) {
     if (Array.isArray(value)) return value;
@@ -21262,9 +21352,9 @@ var normalizeNote = (n) => {
     const raw = typeof item === "string" ? item : item?.urlDefault || item?.url_default || item?.url || item?.urlPre || item?.info_list?.[0]?.url || item?.infoList?.[0]?.url || "";
     return typeof raw === "string" ? raw.replace(/^http:\/\//, "https://").trim() : "";
   }).filter(Boolean))).slice(0, 9);
-  const coverObj = card?.cover || n.cover || n.image_list?.[0] || card?.image_list?.[0] || imageUrls[0];
-  const rawCoverUrl = typeof coverObj === "string" ? coverObj : coverObj?.urlDefault || coverObj?.url_default || coverObj?.url || coverObj?.urlPre || coverObj?.info_list?.[0]?.url || void 0;
-  const coverUrl = rawCoverUrl?.replace(/^http:\/\//, "https://");
+  const coverObj = card?.cover || n.cover || n.coverUrl || n.image_list?.[0] || n.imageList?.[0] || card?.image_list?.[0] || card?.imageList?.[0] || imageUrls[0];
+  const rawCoverUrl = typeof coverObj === "string" ? coverObj : coverObj?.urlDefault || coverObj?.url_default || coverObj?.url || coverObj?.urlPre || coverObj?.info_list?.[0]?.url || coverObj?.infoList?.[0]?.url || void 0;
+  const coverUrl = typeof rawCoverUrl === "string" ? rawCoverUrl.trim().replace(/^http:\/\//, "https://") : void 0;
   const videoCandidates = [
     n.video_url,
     n.videoUrl,
@@ -21295,7 +21385,7 @@ var normalizeNote = (n) => {
   ];
   const videoUrl = videoCandidates.find((v) => typeof v === "string" && /^https?:\/\//i.test(v))?.replace(/^http:\/\//, "https://");
   const interact = n.interact_info || n.interactInfo || card?.interact_info || card?.interactInfo || {};
-  const likesRaw = n.likes ?? n.liked_count ?? interact.liked_count ?? interact.likedCount ?? 0;
+  const likes = n.likesKnown === false ? void 0 : readXhsCount(n.likes ?? n.liked_count ?? n.likedCount ?? interact.liked_count ?? interact.likedCount);
   const collectsRaw = n.collects ?? n.collected_count ?? interact.collected_count ?? interact.collectedCount ?? 0;
   const commentCountRaw = n.commentCount ?? n.comment_count ?? interact.comment_count ?? interact.commentCount ?? 0;
   const shareCountRaw = n.shareCount ?? n.share_count ?? interact.share_count ?? interact.shareCount ?? 0;
@@ -21313,11 +21403,12 @@ var normalizeNote = (n) => {
   });
   return {
     noteId,
-    title: n.title || n.display_title || n.displayTitle || card?.display_title || card?.displayTitle || "",
-    desc: (n.desc || n.description || n.content || card?.desc || card?.description || card?.title || "").slice(0, 500),
-    author: n.author || n.nickname || n.user?.nickname || n.user?.name || card?.user?.nickname || card?.user?.name || "",
-    authorId: n.authorId || n.author_id || n.user?.user_id || n.user?.userId || card?.user?.user_id || card?.user?.userId || "",
-    likes: parseXhsCount(likesRaw),
+    title: firstNoteText(n.title, n.display_title, n.displayTitle, card?.display_title, card?.displayTitle, card?.title),
+    desc: firstNoteText(n.desc, n.description, n.content, card?.desc, card?.description).slice(0, 500),
+    author: firstNoteText(n.author, n.author?.nickname, n.nickname, n.user?.nickname, n.user?.name, card?.user?.nickname, card?.user?.name),
+    authorId: firstNoteText(n.authorId, n.author_id, n.user?.user_id, n.user?.userId, card?.user?.user_id, card?.user?.userId),
+    likes: likes ?? 0,
+    likesKnown: likes !== void 0,
     collects: parseXhsCount(collectsRaw),
     commentCount: parseXhsCount(commentCountRaw),
     shareCount: parseXhsCount(shareCountRaw),
@@ -21331,9 +21422,29 @@ var normalizeNote = (n) => {
     type: n.type || card?.type || void 0
   };
 };
+var firstNoteText = (...fields) => fields.find((value) => typeof value === "string" && value.trim().length > 0) || "";
+var detailNote = (payload) => {
+  const root = payload?.data !== void 0 ? payload.data : payload;
+  if (typeof root === "string") return { desc: root };
+  if (root?.note !== void 0) return root.note || {};
+  return payload?.note ?? root ?? {};
+};
+var detailReadStatus = (payload, note, hasComments = false, allowMcpText = true) => {
+  if (!payload || [payload, payload.data].some((value) => value?.success === false || value?.error || typeof value?.code === "number" && value.code !== 0 && value.code !== 200)) return "unavailable";
+  const root = payload.data !== void 0 ? payload.data : payload;
+  if (typeof root === "string") {
+    const text2 = root.trim();
+    if (!allowMcpText || !text2 || /^(?:https?:\/\/\S+|[a-f\d]{24}|ok|success|失败|成功|null|undefined)$/i.test(text2) || /^(?:error\b|failed\b|(?:note )?not found\b|(?:获取|读取|查询)?(?:小红书)?笔记(?:详情)?失败|<!doctype\b|<html\b)/i.test(text2)) return "unavailable";
+  }
+  if (note.desc || note.coverUrl) return "loaded";
+  if (!note.title) return "unavailable";
+  const namedAuthor = note.author && note.author.trim() !== "\u5C0F\u7EA2\u4E66\u7528\u6237";
+  return namedAuthor || note.authorId || note.likesKnown || note.collects || note.shareCount || note.commentCount || hasComments ? "loaded" : "title_only";
+};
+var hasNoteDetail = (payload, allowMcpText = false) => detailReadStatus(payload, normalizeNote(detailNote(payload)), false, allowMcpText) !== "unavailable";
 var normalizeXhsLiteDetail = (payload, commentLimit = 15) => {
   const root = payload?.data && typeof payload.data === "object" ? payload.data : payload || {};
-  const note = normalizeNote(root.note || payload?.note || payload || {});
+  const note = normalizeNote(detailNote(payload));
   const comments = [];
   const appendComments = (items) => {
     for (const item of items) {
@@ -21360,7 +21471,12 @@ var normalizeXhsLiteDetail = (payload, commentLimit = 15) => {
   const explicitStatus = root.comments_status || root.comment_read_status || payload?.comments_status;
   const commentError = root.comments_error || payload?.comments_error;
   const commentReadStatus = comments.length > 0 || explicitStatus === "loaded" ? "loaded" : explicitStatus === "unavailable" || commentError ? "unavailable" : rawCommentArray ? "empty" : "not_requested";
-  return comments.length ? { ...note, comments, commentReadStatus } : { ...note, commentReadStatus };
+  return {
+    ...note,
+    commentReadStatus,
+    detailReadStatus: detailReadStatus(payload, note, comments.length > 0),
+    ...comments.length ? { comments } : {}
+  };
 };
 
 // utils/agenticTools.ts
@@ -21737,20 +21853,20 @@ async function runXhsDetail(args, ctx) {
       }
     }
     if (ctx.lastXhsNotesRef) {
-      const detailNote = normalizeXhsLiteDetail(d);
+      const detailNote2 = normalizeXhsLiteDetail(d);
       const matched = ctx.lastXhsNotesRef.current.find((n) => n.noteId === args.noteId);
       const enriched = {
         ...matched,
-        ...detailNote,
-        noteId: detailNote.noteId || args.noteId,
-        title: detailNote.title || matched?.title || "",
-        desc: detailNote.desc || matched?.desc || "",
-        author: detailNote.author || matched?.author || "",
-        authorId: detailNote.authorId || matched?.authorId || "",
-        xsecToken: detailNote.xsecToken || detailToken || xsecToken || matched?.xsecToken,
-        url: matched?.url || detailNote.url,
-        xsecSource: matched?.xsecSource || detailNote.xsecSource,
-        comments: detailNote.comments || matched?.comments
+        ...detailNote2,
+        noteId: detailNote2.noteId || args.noteId,
+        title: detailNote2.title || matched?.title || "",
+        desc: detailNote2.desc || matched?.desc || "",
+        author: detailNote2.author || matched?.author || "",
+        authorId: detailNote2.authorId || matched?.authorId || "",
+        xsecToken: detailNote2.xsecToken || detailToken || xsecToken || matched?.xsecToken,
+        url: matched?.url || detailNote2.url,
+        xsecSource: matched?.xsecSource || detailNote2.xsecSource,
+        comments: detailNote2.comments || matched?.comments
       };
       const index = ctx.lastXhsNotesRef.current.findIndex((n) => n.noteId === args.noteId);
       if (index >= 0) {
