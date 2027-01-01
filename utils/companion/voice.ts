@@ -93,7 +93,7 @@ export class CompanionVoice {
             audio.onended = null; audio.onerror = null; audio.onplaying = null; audio.ontimeupdate = null; audio.pause(); audio.removeAttribute('src');
             error ? reject(error) : resolve();
           };
-          const abort = () => finish(signal.reason ?? new DOMException('已停止', 'AbortError'));
+          const abort = () => finish(signal.reason);
           audio.onended = () => { options?.position?.(Math.max(start, end - 1)); finish(); };
           audio.onplaying = () => {
             audible();

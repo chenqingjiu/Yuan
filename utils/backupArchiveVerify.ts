@@ -1,6 +1,5 @@
 // 备份写完后读回核对：逐项解开、核对 CRC，全部读得出来才算写成。设计见 docs/backup-pipeline.md「写完读回核对」。
 import { Reader, ZipReader } from '@zip.js/zip.js';
-import { throwIfAborted } from './abortSignal';
 
 /** 按字节范围读写好的文件。 */
 export type ReadArchiveRange = (offset: number, length: number) => Promise<Uint8Array>;
@@ -56,16 +55,16 @@ export async function verifyBackupArchive({ size, read, count, signal, onProgres
         if (entries.length !== count) throw new Error(`应有 ${count} 项，实际 ${entries.length} 项`);
         source.onRead = offset => onProgress?.(offset, size);
         for (const entry of entries) {
-            throwIfAborted(signal);
+            signal?.throwIfAborted();
             current = entry.filename;
             if (entry.directory) continue;
             await entry.getData(new WritableStream<Uint8Array>({ write() { /* 只核对，不留内容 */ } }), { signal });
         }
-        throwIfAborted(signal);
+        signal?.throwIfAborted();
         await zip.close();
         onProgress?.(size, size);
     } catch (error) {
-        throwIfAborted(signal);
+        signal?.throwIfAborted();
         // 读文件本身失败、内存不足不是写坏了，原样抛出（与 backupZipReader.ts 一致）。
         if (error instanceof DOMException || error instanceof RangeError) throw error;
         const detail = error instanceof Error ? error.message : String(error);

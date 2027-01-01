@@ -3,7 +3,6 @@
 // 写完先整份读回核对（backupArchiveVerify.ts），通过了才交给调用方。
 // 调用方给了 nativeFile 时改写 App 的 Documents 目录（iOS 自动备份，见 docs/auto-backup.md）。
 import { Capacitor } from '@capacitor/core';
-import { throwIfAborted } from './abortSignal';
 import { checkBackupSpace, createBackupTempFile, isBackupTempFileSupported, type BackupTempFile } from './backupTempFile';
 import type { ReadArchiveRange } from './backupArchiveVerify';
 import { DEVICE } from './platformWording';
@@ -296,7 +295,7 @@ export async function openBackupArchiveWriter(options: OpenBackupArchiveWriterOp
         onDisk,
         async add(name, data, entryOptions) {
             assertOpen();
-            throwIfAborted(options.signal);
+            options.signal?.throwIfAborted();
             if (names.has(name)) throw new Error(`备份文件重复：${name}`);
             names.add(name);
             state = 'busy';
@@ -323,9 +322,9 @@ export async function openBackupArchiveWriter(options: OpenBackupArchiveWriterOp
             assertOpen();
             state = 'busy';
             try {
-                throwIfAborted(options.signal);
+                options.signal?.throwIfAborted();
                 await zip.close(); // 写末尾目录并关掉 output；不关流 OPFS 不会提交内容
-                throwIfAborted(options.signal);
+                options.signal?.throwIfAborted();
                 if (native) {
                     const file = await native.commit(written, verify);
                     state = 'closed';

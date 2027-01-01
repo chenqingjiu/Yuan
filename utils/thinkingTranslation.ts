@@ -6,7 +6,6 @@ import {
     readStoredMainApi,
     resolveAuxiliaryApi,
 } from './apiSlots';
-import { throwIfAborted } from './abortSignal';
 import { DB, openDB } from './db';
 import { pickDialogueApi } from './characterApi';
 import { extractContent, safeFetchJson } from './safeApi';
@@ -161,7 +160,7 @@ export function translateThinkingMessage(
                 if (completed.size > 32) completed.delete(completed.keys().next().value!);
             } finally { clearTimeout(timer); }
         }
-        throwIfAborted(signal);
+        signal?.throwIfAborted();
         await saveTranslation(message, translation);
         return translation;
     })();

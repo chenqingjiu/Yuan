@@ -1,4 +1,3 @@
-import { throwIfAborted } from './abortSignal';
 import { DB } from './db';
 import { createV2ArrayFieldWriter, VECTOR_BIN_FILE, VECTOR_INDEX_FILE, type ZipFileWriter } from './backupFormat';
 import { ensureFloat32 } from './memoryPalace/db';
@@ -57,7 +56,7 @@ export async function streamBackupVectors(zip: VectorZip, signal?: AbortSignal, 
             }
         }
         await scan('memory_vectors', row => {
-            throwIfAborted(signal);
+            signal?.throwIfAborted();
             if (typeof row?.memoryId !== 'string' || !row.memoryId || !(row.vector instanceof Uint8Array
                 || row.vector instanceof Float32Array || Array.isArray(row.vector))) throw new Error('记忆向量缺少编号或向量数据');
             const vector = row.vector instanceof Uint8Array ? row.vector : ensureFloat32(row.vector);

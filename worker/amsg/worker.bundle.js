@@ -845,7 +845,7 @@ function sleep(ms, signal) {
   return new Promise((resolve, reject) => {
     const abort = () => {
       clearTimeout(timer);
-      reject(signal?.reason ?? new DOMException("\u64CD\u4F5C\u5DF2\u53D6\u6D88", "AbortError"));
+      reject(signal.reason);
     };
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", abort);
