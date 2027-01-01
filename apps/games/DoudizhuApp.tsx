@@ -148,6 +148,8 @@ export default function DoudizhuApp({ onBack }: Props) {
     const lastChatterRef = useRef<string | null>(null);
     /** 已经提示过「没配 API」的角色，别反复弹。 */
     const chatWarnedRef = useRef<Set<string>>(new Set());
+    /** 已经提示过「回复失败」的角色，别反复刷屏；重新开局重置。 */
+    const chatFailWarnedRef = useRef<Set<string>>(new Set());
     const pausedRef = useRef(false);
     /** 串行回复：连着发两句时，第二句等第一句回完，不会抢话。 */
     const chatQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -204,6 +206,7 @@ export default function DoudizhuApp({ onBack }: Props) {
         setChatBusyId(null);
         setPaused(false);
         lastChatterRef.current = null;
+        chatFailWarnedRef.current.clear();
         setView('play');
     };
 
@@ -394,7 +397,7 @@ export default function DoudizhuApp({ onBack }: Props) {
                     seat.persona ? `你的人设：${seat.persona}` : '',
                     `此刻的局面：\n${s ? describeSituation(s, seat.id, seatName) : '刚开局'}`,
                     '用户在牌桌上跟你说话，你要当场接一句：',
-                    '- 像真人坐在牌桌上随口回话，不超过 30 字',
+                    '- 像真人坐在牌桌上随口回话，不超过 30 字，直接说这句台词，不要写思考过程',
                     '- 先接住对方的话头，再带一点自己的处境或情绪，别答非所问',
                     '- 不要旁白、不要动作描写、不要引号、不要解释你在做什么',
                     '- 不要报具体手牌，但可以拿牌好牌差说事；说牌好牌差要和你手里的大牌、刚叫的分对得上，别一边叫分一边说牌烂',
@@ -411,10 +414,17 @@ export default function DoudizhuApp({ onBack }: Props) {
                     ].join(''),
                 }],
                 temperature: 0.95,
-                maxTokens: 96,
+                maxTokens: 512,
                 purpose: '斗地主牌桌聊天',
             });
-            if (!res.ok || !res.text) return;
+            if (!res.ok || !res.text) {
+                console.warn('[斗地主牌桌聊天] 回复失败', { seat: seat.name, error: res.error });
+                if (!chatFailWarnedRef.current.has(seat.id)) {
+                    chatFailWarnedRef.current.add(seat.id);
+                    addToast(`${seat.name} 没接上话：${res.error || '模型没有返回内容'}`, 'info');
+                }
+                return;
+            }
             const line = res.text
                 .replace(/[\r\n]+/g, ' ')
                 .replace(/^[「『“"']+|[」』”"']+$/g, '')
@@ -423,8 +433,13 @@ export default function DoudizhuApp({ onBack }: Props) {
             if (!line) return;
             pushChat(makeLine(seat.id, seat.name, 'char', line));
             lastChatterRef.current = seat.id;
-        } catch {
-            /* 说话失败不影响打牌 */
+        } catch (e: any) {
+            /* 说话失败不影响打牌，但把原因露出来方便排查 */
+            console.warn('[斗地主牌桌聊天] 请求异常', e);
+            if (!chatFailWarnedRef.current.has(seat.id)) {
+                chatFailWarnedRef.current.add(seat.id);
+                addToast(`${seat.name} 没接上话：${e?.message || '请求失败'}`, 'info');
+            }
         } finally {
             setChatBusyId(null);
         }
