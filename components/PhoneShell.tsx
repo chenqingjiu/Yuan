@@ -130,6 +130,8 @@ import { BackupReminderController } from './BackupReminderEvent';
 import { shouldShowBackupReminder, markBackupReminderShown, daysSinceLastBackup, subscribeToBackupDone } from '../utils/backupReminder';
 import { handleRestoredBackupShare } from '../utils/shareExport';
 import AutoBackupSetupDialog from './AutoBackupSetupDialog';
+import ConfirmDialog from './os/ConfirmDialog';
+import { markTruncatedBackupNoticeSeen, shouldShowTruncatedBackupNotice, truncatingSystemName } from '../utils/truncatedBackupNotice';
 import { useAutoBackup } from '../hooks/useAutoBackup';
 import { isAutoBackupSupported, updateAutoBackupSettings } from '../utils/autoBackup';
 import { autoBackupIntervalEventLabel, autoBackupKeepEventLabel, readAutoBackupState, shouldShowAutoBackupSetup, type AutoBackupSettings } from '../utils/autoBackupState';
@@ -796,6 +798,8 @@ const PhoneShell: React.FC = () => {
   // iOS 包在这个位置先弹一次自动备份设置；之后自动备份每成功一次都算备份过，提醒只在它关着或一直失败时出现。
   const [showBackupReminder, setShowBackupReminder] = useState(false);
   const [showAutoBackupSetup, setShowAutoBackupSetup] = useState(false);
+  // 旧系统上以前导出的备份可能不完整，提示一次。启动时就定下来：等到要弹时再看，自动备份可能刚用新版本备份过一次。
+  const [truncatedBackupNotice, setTruncatedBackupNotice] = useState(shouldShowTruncatedBackupNotice);
   useEffect(() => {
     if (Capacitor.getPlatform() !== 'android') return;
     const restored = CapApp.addListener('appRestoredResult', handleRestoredBackupShare)
@@ -804,7 +808,7 @@ const PhoneShell: React.FC = () => {
   }, []);
   useEffect(() => {
     if (beforeBackupBlocked) return;
-    if (!isDataLoaded || isLocked) return;
+    if (!isDataLoaded || isLocked || truncatedBackupNotice) return;
     if (isAutoBackupSupported() && shouldShowAutoBackupSetup(readAutoBackupState())) {
       setShowAutoBackupSetup(true);
       trackEvent('弹出自动备份设置');
@@ -818,8 +822,13 @@ const PhoneShell: React.FC = () => {
     return subscribeToBackupDone(() => {
       if (!shouldShowBackupReminder()) setShowBackupReminder(false);
     });
-  }, [beforeBackupBlocked, isDataLoaded, isLocked]);
-  const beforeChangelogBlocked = beforeBackupBlocked || showBackupReminder || showAutoBackupSetup;
+  }, [beforeBackupBlocked, isDataLoaded, isLocked, truncatedBackupNotice]);
+  const closeTruncatedBackupNotice = (goBackup: boolean) => {
+    markTruncatedBackupNoticeSeen();
+    setTruncatedBackupNotice(false);
+    if (goBackup) openApp(AppID.Settings);
+  };
+  const beforeChangelogBlocked = beforeBackupBlocked || truncatedBackupNotice || showBackupReminder || showAutoBackupSetup;
 
 
   // canary 更新日志：排在启动提醒的最后，正式版里永远是空的（docs/canary-channel.md「更新日志」）。
@@ -1396,6 +1405,16 @@ const PhoneShell: React.FC = () => {
            <YearReviewIntro onGo={() => closeYearReviewIntro(true)} onLater={() => closeYearReviewIntro(false)} />
          </Suspense>
        )}
+       {/* 旧系统上导出过的备份可能不完整：排在自动备份设置和备份提醒之前 */}
+       <ConfirmDialog
+         isOpen={truncatedBackupNotice && !beforeBackupBlocked && isDataLoaded && !isLocked}
+         title="请重新导出备份"
+         message={`受 ${truncatingSystemName(navigator.userAgent)} 16.4 和 16.5 的系统缺陷影响，此前在本设备上导出的备份可能不完整，无法用于恢复。应用现已避开此问题，本机数据不受影响。请重新导出一份备份。`}
+         confirmText="前往备份"
+         cancelText="稍后"
+         onConfirm={() => closeTruncatedBackupNotice(true)}
+         onCancel={() => closeTruncatedBackupNotice(false)}
+       />
        {!beforeBackupBlocked && showAutoBackupSetup && (
          <AutoBackupSetupDialog onConfirm={confirmAutoBackupSetup} />
        )}

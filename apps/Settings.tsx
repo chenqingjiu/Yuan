@@ -8,6 +8,8 @@ import { errorDetails } from '../utils/errorSelfCheck';
 import { BackupMissingAssetsNotice } from '../components/BackupMissingAssetsNotice';
 import type { BackupMissingAsset } from '../utils/backupMissingAssets';
 import { backupErrorForLog, BackupImportCancelledError, isBackupImportCancelled, restoreFailureReason } from '../utils/backupImportPolicy';
+import { backupExportFailureReason } from '../utils/backupFailureAnalytics';
+import { buildDate } from '../utils/buildInfo';
 import { readRememberedBeautyAuthor, type BeautyAuthorConflict } from '../utils/beautyAuthorBackup';
 import type { BackupRestorePlan, CharacterChange } from '../utils/backupRestorePlan';
 import { readBackupPreferences, updateBackupPreferences } from '../utils/backupPreferences';
@@ -2039,6 +2041,8 @@ const Settings: React.FC = () => {
 
   const handleExport = async (mode: 'text_only' | 'media_only' | 'full') => {
       const includesSettings = mode !== 'media_only';
+      // 媒体包不含设置，带不带密钥无从谈起，不报这一项。
+      let stage: '打包' | '保存' = '打包';
       trackEvent('导出本地备份', { scope: mode, ...(includesSettings ? { API密钥: exportApiKeys ? '带' : '不带' } : {}) });
       try {
           // 二次确认：整包备份（full / text_only）默认包含 API 密钥等设置——这是预期行为，
@@ -2082,6 +2086,7 @@ const Settings: React.FC = () => {
               backupClockStart.current = 0;
               setExportController(null);
           }
+          stage = '保存';
           backupRecordPendingRef.current = true;
           
           const fileName = `Sully_Backup_${mode}_${new Date().toISOString().slice(0, 10)}.zip`;
@@ -2106,8 +2111,8 @@ const Settings: React.FC = () => {
           recordBackupOnce();
       } catch (e: any) {
           if (e?.name === 'AbortError') { addToast('已取消导出', 'info'); return; }
-          // 只报导出档位，错误文案是动态串不能进属性
-          trackEvent('导出备份失败', { mode });
+          // 错误文案是动态串不能进属性，只报由它选出的固定原因
+          trackEvent('导出备份失败', { mode, 阶段: stage, 原因: backupExportFailureReason(e, stage), 构建日期: buildDate() });
           addToast(e.message, 'error');
       }
   };
