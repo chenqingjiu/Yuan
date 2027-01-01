@@ -20636,7 +20636,7 @@ var bridgePost = async (serverUrl, endpoint, body = {}, signal, diagnose = false
   if (ck) headers["x-xhs-cookie"] = ck;
   const requestPlatform = testSession ? testSession.platform ?? "auto" : endpoint === "check-login" ? litePlatform : litePlatform === "auto" ? resolvePersistedLitePlatform() : litePlatform;
   if (requestPlatform !== "auto") headers["x-xhs-platform"] = requestPlatform;
-  const requestSignal = signal ?? (diagnose ? AbortSignal.timeout?.(2e4) : void 0);
+  const requestSignal = signal ?? (diagnose ? AbortSignal.timeout(2e4) : void 0);
   let status;
   const fail3 = (error, cause) => ({
     success: false,
@@ -20973,7 +20973,7 @@ var XhsMcpClient = {
     if (!diagnoseLite && cookie !== void 0) XhsMcpClient.setCookie(cookie);
     const mode = detectMode(serverUrl);
     if (mode === "bridge") {
-      const healthSignal = signal ?? (typeof AbortSignal !== "undefined" ? AbortSignal.timeout?.(1e4) : void 0);
+      const healthSignal = signal ?? AbortSignal.timeout(1e4);
       try {
         const baseUrl = serverUrl.replace(/\/+$/, "").replace(/\/api$/, "");
         const healthResp = await fetch(`${baseUrl}/api/health`, {
