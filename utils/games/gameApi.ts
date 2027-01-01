@@ -9,11 +9,15 @@
  */
 
 import { safeResponseJson, extractContent } from '../safeApi';
+import { MIN_FIXED_OUTPUT_TOKENS } from '../outputLimit';
+import { withReasoningEffort, type ReasoningEffort } from '../reasoningEffort';
 
 export interface ApiEndpoint {
     baseUrl?: string;
     apiKey?: string;
     model?: string;
+    /** 推理强度；没设时游戏默认按最低档，别让思考拖慢短台词或吃光输出上限。 */
+    reasoningEffort?: ReasoningEffort;
 }
 
 export interface GameApiCall {
@@ -75,12 +79,19 @@ async function rawCompletion(endpoint: ApiEndpoint, call: GameApiCall): Promise<
         ],
         temperature: call.temperature ?? 0.7,
     };
-    if (call.maxTokens) body.max_tokens = call.maxTokens;
+    // 上限只管「最多能写多少」：带思考的模型会先把额度用在思考上，写死的上限太小
+    // 会把正文挤成 0 个 token（表现为「模型未生成回复：输出上限太小」）。
+    if (call.maxTokens) body.max_tokens = Math.max(call.maxTokens, MIN_FIXED_OUTPUT_TOKENS);
+    // 游戏台词都是短句、要求当场回话：没单独指定推理强度时按最低档发。
+    const requestBody = withReasoningEffort(body, {
+        baseUrl,
+        reasoningEffort: endpoint.reasoningEffort ?? 'low',
+    });
 
     const response = await fetch(`${baseUrl}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-        body: JSON.stringify(body),
+        body: JSON.stringify(requestBody),
         __sullyMeta: { appName: 'MyGame', purpose: call.purpose || '你说我猜' },
     } as RequestInit);
 
@@ -149,7 +160,7 @@ export async function generateAWord(
             { role: 'user', content: `给我出一个「${categoryLabel}」类的词，要常见、适合你画我猜，2~4 个字。` },
         ],
         temperature: 0.9,
-        maxTokens: 16,
+        maxTokens: MIN_FIXED_OUTPUT_TOKENS,
         purpose: 'AI出题',
     };
     const res = await callGameApi(subApi, mainApi, fallbackToMain, call);

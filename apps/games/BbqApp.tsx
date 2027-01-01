@@ -287,7 +287,7 @@ export default function BbqApp({ onBack }: Props) {
 
     const endpoint: ApiEndpoint | null = useMemo(
         () => (apiConfig?.baseUrl && apiConfig?.apiKey && apiConfig?.model
-            ? { baseUrl: apiConfig.baseUrl, apiKey: apiConfig.apiKey, model: apiConfig.model }
+            ? { baseUrl: apiConfig.baseUrl, apiKey: apiConfig.apiKey, model: apiConfig.model, reasoningEffort: apiConfig.reasoningEffort }
             : null),
         [apiConfig],
     );
@@ -377,7 +377,7 @@ export default function BbqApp({ onBack }: Props) {
                 system,
                 messages: [{ role: 'user', content: user }],
                 temperature: 0.95,
-                maxTokens: 60,
+                maxTokens: 4000,
                 purpose: '夜市烧烤捣乱',
             }).catch(() => null);
 

@@ -159,7 +159,7 @@ export default function DoudizhuApp({ onBack }: Props) {
     useEffect(() => { pausedRef.current = paused; }, [paused]);
 
     const mainApi: ApiEndpoint = useMemo(
-        () => ({ baseUrl: apiConfig.baseUrl, apiKey: apiConfig.apiKey, model: apiConfig.model }),
+        () => ({ baseUrl: apiConfig.baseUrl, apiKey: apiConfig.apiKey, model: apiConfig.model, reasoningEffort: apiConfig.reasoningEffort }),
         [apiConfig],
     );
     const apiRef = useRef({ mainApi, characters, speechApis });
@@ -222,7 +222,7 @@ export default function DoudizhuApp({ onBack }: Props) {
         if (custom?.baseUrl && custom.apiKey && custom.model) return custom;
         const char = seat.charId ? chars.find((c) => c.id === seat.charId) : null;
         const d = char?.dialogueApi;
-        if (d?.baseUrl && d.apiKey && d.model) return { baseUrl: d.baseUrl, apiKey: d.apiKey, model: d.model };
+        if (d?.baseUrl && d.apiKey && d.model) return { baseUrl: d.baseUrl, apiKey: d.apiKey, model: d.model, reasoningEffort: d.reasoningEffort };
         if (main.baseUrl && main.apiKey && main.model) return main;
         return null;
     };
@@ -414,7 +414,7 @@ export default function DoudizhuApp({ onBack }: Props) {
                     ].join(''),
                 }],
                 temperature: 0.95,
-                maxTokens: 512,
+                maxTokens: 8000,
                 purpose: '斗地主牌桌聊天',
             });
             if (!res.ok || !res.text) {
