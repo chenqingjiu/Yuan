@@ -92,10 +92,11 @@
    - 键盘有没有弹出只有 `utils/iosStandalone.ts` 一处判断：样式用 `short-kb:` 或 `body.ios-keyboard-open`，脚本用 `isSoftKeyboardOpen()` 和 `onSoftKeyboardChange()`，不自己比较窗口高度。安卓安装包听键盘插件（`@capacitor/keyboard`）的事件；其余环境（iPhone、iPad、安卓浏览器、不带插件的旧安装包）按「比没弹键盘时矮了一截」算。没在输入时窗口变矮不算键盘，分屏和收起地址栏不会误判。
    - **键盘弹出时，整个页面就是键盘上方那一块，界面不用自己避让。** `index.html` 里三条规则负责，都挂在 `body.ios-keyboard-open` 上：
      - `body` 的高度跟着 `--app-height` 收到键盘上沿，并带上 `transform`，成为所有 `fixed` 后代的定位范围。外壳、挂在 `body` 上的遮罩和底部面板照常写 `fixed inset-0`、`bottom: 0`，会一起收短。只在键盘弹出时才这样，平时 `fixed` 仍按窗口定位。
+     - 因此遮罩和整屏页不为键盘单独限高，也不改 `top` / `bottom` / `margin`；`short-kb:` 里只写收起顶栏、收紧留白这类排版。`Modal` 等少数遮罩仍写着 `max-height: var(--visual-viewport-height)`，管的是没弹键盘的时候：iPhone 主屏幕版的外壳比屏幕多出底部安全区一截，挂在外壳里的遮罩要减掉它，挂在 `body` 上的不用。
      - 原生 `<dialog>` 在浏览器顶层，不受 `body` 影响，单独把底边抬到键盘上沿并限高。写 `inset: 0; margin: auto`（居中）或 `margin: auto 0 0`（贴底）都能用。顶上默认让出状态栏，铺满整屏、自己让位的弹窗写 `--dialog-top-gap: 0px`。
      - `fixed inset-0` 加 `items-center` 或 `items-end` 的遮罩，直接放在里面的卡片不超过遮罩，放不下时卡片自己滚。
    - 例外只有一种：遮罩写在 CSS 或行内样式里，或者面板直接 `fixed` 贴底时，面板高度不能用 `vh` / `dvh`。这两个单位仍按整个屏幕算，面板会比遮罩高，标题和输入框被推到屏幕上方外面。写成 `calc(var(--visual-viewport-height, 100dvh) * .82)`，或 `max-height: 100%`。
-   - 正在输入的框由 `utils/iosStandalone.ts` 在变矮后滚回可见范围，弹窗不用各写一份。Safari 标签页弹键盘时会把整页往上推，同一个文件负责拉回顶部；小幅度的推动拉不回来，差的那截写进 `--visible-page-top`，由上面的规则补上。脚本里不要再用 `visualViewport.offsetTop` 给元素补位置，会补两次。
+   - 正在输入的框由 `utils/iosStandalone.ts` 在变矮后滚回可见范围，弹窗不用各写一份。Safari 标签页弹键盘时会把整页往上推，同一个文件负责拉回顶部；小幅度的推动拉不回来，差的那截写进 `--visible-page-top`，由上面的规则补上。脚本里不要再用 `visualViewport.offsetTop` 给元素补位置，会补两次。跟着按钮弹出的 `fixed` 菜单不能假定从窗口左上角算起：外壳、弹着键盘的 `body`、原生弹窗都可能是它的定位范围，先放到左上角量出起点再换算（`components/settings/SettingsSelect.tsx`）。
    - 要按可见高度算尺寸时用 `--visual-viewport-height`。iOS 弹键盘时窗口高度可能不变，`@media (max-height)` 也仍按整个屏幕算。
    - 改这几条规则、键盘判断、弹窗外层，或发版前，在模拟器里跑 `node scripts/ios-keyboard/run.mjs`：它用 Safari 打开完整应用，真实点按输入框，看有没有露在键盘上方。单元测试只能模拟高度数字，看不出输入框被盖住。新的弹层写法加一条到 `scripts/ios-keyboard/scenarios.mjs`。
    - 滚动位置要跨转屏保留的容器用 `components/call/keepScrollThroughRotation.ts` 的写法。

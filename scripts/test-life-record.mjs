@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = process.env.TIME_CONTRACT_URL || 'http://127.0.0.1:5198';
+// 验收页不是完整应用，键盘弹出时原生弹窗的公共规则从 index.html 取
+const keyboardRule = readFileSync('index.html', 'utf8').match(/body\.ios-keyboard-open dialog:modal \{[^}]*\}/)[0];
 const browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || 'msedge'});
 try {
     const page = await browser.newPage({viewport:{width:320,height:800}, serviceWorkers:'block'});
