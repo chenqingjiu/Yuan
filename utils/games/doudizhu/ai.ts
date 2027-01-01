@@ -272,7 +272,7 @@ export function choosePlay(state: DdzState, player: string): Decision {
         }
         const safe = candidates.filter((m) => !threats.has(m.cards.length));
         const pick = safe.length ? best(safe) : highestBlock(candidates);
-        return { action: 'play', cards: pick.cards, speech: '先封住你们的收尾。' };
+        return { action: 'play', cards: pick.cards, speech: state.landlord === player ? '先封住你们的收尾。' : '先封住地主的收尾。' };
     }
 
     // 队友快走完了，下一手是他：递一个小口。

@@ -25,6 +25,7 @@ import {
     toReportChat,
     type TableLine,
 } from '../../utils/games/doudizhu/tableChat';
+import { describeSituation } from '../../utils/games/doudizhu/situation';
 
 interface Props {
     onBack: () => void;
@@ -208,19 +209,6 @@ export default function DoudizhuApp({ onBack }: Props) {
 
     // ---- 局面描述 + API 解析（出牌不调模型；只有牌桌聊天才调用）
 
-    const describeSituation = (s: DdzState, pid: string): string => {
-        const role = s.landlord === pid ? '地主' : '农民';
-        const mine = (s.hands[pid] || []).length;
-        const others = s.order
-            .filter((p) => p !== pid)
-            .map((p) => `${seatsRef.current.find((x) => x.id === p)?.name || p} 剩 ${(s.hands[p] || []).length} 张`)
-            .join('，');
-        const last = s.lastPlay
-            ? `${seatsRef.current.find((x) => x.id === s.lastPlay!.player)?.name || s.lastPlay.player} 刚出了 ${s.lastPlay.cards.length} 张`
-            : '这轮由你出牌';
-        return `你是${role}，手里 ${mine} 张；${others}；${last}`;
-    };
-
     /**
      * 牌桌聊天 API 优先级：角色在游戏里单独设置的 API → 角色自带的专属对话 API
      * （CharacterProfile.dialogueApi，聊天设置里配过的）→ 主 API。不走副 API。
@@ -382,9 +370,9 @@ export default function DoudizhuApp({ onBack }: Props) {
     };
 
     /** 某个角色当场接一句。失败静默，绝不打断牌局。 */
-    const replyChat = async (seat: Seat, text: string, userTs: number) => {
-        // 用最新局面（发送时可能已经过了几手）
-        const s = stateRef.current;
+    const replyChat = async (seat: Seat, text: string, userTs: number, snapshot: DdzState | null) => {
+        // 用用户发话那一刻的局面，同一轮多个角色的回复看到的是同一张牌桌
+        const s = snapshot;
         const endpoint = resolveSpeechEndpoint(seat);
         if (!endpoint) {
             if (!chatWarnedRef.current.has(seat.id)) {
@@ -399,16 +387,20 @@ export default function DoudizhuApp({ onBack }: Props) {
         setChatBusyId(seat.id);
         try {
             const history = buildHistoryBlock(chatRef.current, 5);
+            const seatName = (id: string) => seatsRef.current.find((x) => x.id === id)?.name || id;
             const res = await callGameApi(endpoint, endpoint, false, {
                 system: [
                     `你正在和用户一起打斗地主，你是「${seat.name}」，就坐在牌桌上。`,
                     seat.persona ? `你的人设：${seat.persona}` : '',
-                    `此刻的局面：${s ? describeSituation(s, seat.id) : '刚开局'}。`,
+                    `此刻的局面：\n${s ? describeSituation(s, seat.id, seatName) : '刚开局'}`,
                     '用户在牌桌上跟你说话，你要当场接一句：',
                     '- 像真人坐在牌桌上随口回话，不超过 30 字',
                     '- 先接住对方的话头，再带一点自己的处境或情绪，别答非所问',
                     '- 不要旁白、不要动作描写、不要引号、不要解释你在做什么',
-                    '- 不要报具体手牌，但可以拿牌好牌差说事',
+                    '- 不要报具体手牌，但可以拿牌好牌差说事；说牌好牌差要和你手里的大牌、刚叫的分对得上，别一边叫分一边说牌烂',
+                    '- 严格按局面里的身份说话：你是农民时，另一个农民是队友不是对手；只有地主是对手。叫分阶段地主还没定，别把身份说死',
+                    '- 你只知道各家剩几张、出过什么，不知道别人手里具体是什么牌；别猜别人手里有什么，也别断言自己一定压得住',
+                    '- 别人只剩一两张、你手里还有一堆牌时别嘴硬（别说「不会轻易让你走」这类话），可以着急、催队友或自嘲',
                     followChar ? `刚才 ${followChar.speakerName} 已经接了一句，你是接着话头说的：可以补充、反驳或顺着聊，别重复他已经说过的意思。` : '',
                 ].filter(Boolean).join('\n'),
                 messages: [{
@@ -460,7 +452,7 @@ export default function DoudizhuApp({ onBack }: Props) {
         for (const target of targets) {
             const seat = seatMap.get(target.id);
             if (!seat) continue;
-            chatQueueRef.current = chatQueueRef.current.then(() => replyChat(seat, text, userLine.ts)).catch(() => { });
+            chatQueueRef.current = chatQueueRef.current.then(() => replyChat(seat, text, userLine.ts, s)).catch(() => { });
         }
     };
 
