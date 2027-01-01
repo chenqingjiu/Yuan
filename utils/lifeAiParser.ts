@@ -2,7 +2,7 @@ import type { APIConfig, DietMetricKey } from '../types';
 import type { ApiCallMeta } from './apiCallLog';
 import { resolveEffectiveSlot } from './apiSlots';
 import { extractContent, safeFetchJson } from './safeApi';
-import { MIN_FIXED_OUTPUT_TOKENS } from './outputLimit';
+import { MIN_FIXED_OUTPUT_TOKENS, taskMaxTokens } from './outputLimit';
 import { resolveVisionApiEndpoint } from './visionApi';
 
 export interface DietMetricDef {
@@ -79,6 +79,8 @@ export interface EffectiveLifeAiEndpoint {
     model: string;
     apiType?: APIConfig['apiType'];
     stream?: boolean;
+    /** 只有用主对话 API 时才带。 */
+    maxTokens?: number;
 }
 
 export function resolveLifeAiEndpoint(apiConfig: APIConfig, needsVision: boolean): EffectiveLifeAiEndpoint {
@@ -109,6 +111,7 @@ export function resolveLifeAiEndpoint(apiConfig: APIConfig, needsVision: boolean
         model,
         apiType: dialogue?.apiType ?? apiConfig.apiType,
         stream: dialogue?.stream ?? false,
+        maxTokens: dialogue?.maxTokens ?? apiConfig.maxTokens,
     };
 }
 
@@ -148,7 +151,7 @@ export async function callLifeAiCompletion(opts: {
             model: endpoint.model,
             messages: [{ role: 'user', content }],
             temperature: 0.2,
-            max_tokens: MIN_FIXED_OUTPUT_TOKENS,
+            max_tokens: taskMaxTokens(endpoint, MIN_FIXED_OUTPUT_TOKENS),
             stream: endpoint.stream ?? false,
         }),
         __sullyMeta: { ...callMeta, slotStream: endpoint.stream ?? false },

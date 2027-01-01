@@ -13,8 +13,9 @@ import type { MemoryRoom } from './types';
 import type { LightLLMConfig } from './pipeline';
 import { safeFetchJson } from '../safeApi';
 import { describeOutputLimit } from '../outputLimit';
+import { withMemoryLlmParams } from './requestParams';
 import { safeParseJsonArray } from './jsonUtils';
-import { withReasoningEffort } from '../reasoningEffort';
+
 
 /** 群记忆草稿——尚未指派 charId（一份记忆稍后会复制给每个成员持久化） */
 export interface GroupMemoryDraft {
@@ -143,7 +144,7 @@ ${buildGroupRulesBlock(groupName, memberNames, userLabel)}
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${llmConfig.apiKey || 'sk-none'}`,
                 },
-                body: JSON.stringify(withReasoningEffort({
+                body: JSON.stringify(withMemoryLlmParams({
                     model: llmConfig.model,
                     messages: [
                         { role: 'system', content: systemPrompt },
@@ -153,7 +154,6 @@ ${buildGroupRulesBlock(groupName, memberNames, userLabel)}
                     max_tokens: 12000,
                     stream: false,
                 }, llmConfig)),
-                __sullyFixedOutputLimit: true,
             },
             2, 180_000, { appId: 'memorypalace', appName: '记忆宫殿', purpose: '群记忆提取' }
         );

@@ -233,6 +233,7 @@ export function resolveGlobalMainApi(
   return {
     ...globalApi,
     ...fromPreset,
+    maxTokens: fromPreset.maxTokens,
     apiType: llmApiType(fromPreset),
   };
 }
@@ -243,6 +244,7 @@ export function resolveGlobalMainApi(
  * - 已配置 → 整套采用该槽位自身的凭据（严禁逐字段拿全局主 API 补齐，防止跨服务商泄漏 Key）
  * - 推理强度只认槽位自己设的，不随回退沿用主 API 的：主 API 的强度是给角色回复用的，后台请求
  *   每轮都跟着加强度会明显变慢变贵（docs/reasoning-effort.md）
+ * - 输出上限同样只认槽位自己填的，没填就留空、由各任务用自己的默认值：主 API 的上限是另一家接口的
  */
 export function resolveAuxiliaryApi(
   slot: Partial<DialogueApiConfig> | null | undefined,
@@ -260,7 +262,8 @@ export function resolveAuxiliaryApi(
     model: resolved.model,
     ...(typeof resolved.stream === 'boolean' ? { stream: resolved.stream } : {}),
     ...(typeof resolved.temperature === 'number' ? { temperature: resolved.temperature } : {}),
-    ...(typeof resolved.maxTokens === 'number' ? { maxTokens: resolved.maxTokens } : {}),
+    maxTokens: resolved.maxTokens,
+    maxTokensSource: resolved.maxTokens !== undefined ? 'own' : undefined,
     reasoningEffort: resolved.reasoningEffort,
     presetId: resolved.presetId,
     presetFp: resolved.presetFp,

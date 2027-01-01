@@ -1,4 +1,5 @@
 import { ContextBuilder, type CharacterContextInput } from '../../utils/context';
+import { taskMaxTokens, ownOutputLimit } from '../../utils/outputLimit';
 /**
  * Memory Dive Engine (记忆潜行引擎)
  *
@@ -320,11 +321,10 @@ export async function callDiveLLM(
         messages: (await ContextBuilder.buildCharacterRequest({ ...withoutPalaceRecall(charContext), scene: 'apps.memoryDive' }, [{ role: 'user', content: prompt }])),
         temperature: 0.8,
         // 中文散文 + JSON 包装极吃 token，给足余量，避免在字符串中间被截断
-        max_tokens: 8000,
+        max_tokens: taskMaxTokens(apiConfig, 8000),
         // 让兼容 OpenAI 的后端强制返回 JSON；不支持的后端会忽略此字段
         response_format: { type: 'json_object' },
       }),
-      __sullyFixedOutputLimit: true,
     },
     2, // 最多重试 2 次（覆盖瞬时 5xx / 网络抖动）
     0, { appName: '记忆潜行', charId: req.charId, charName: req.charName, purpose: '探访生成' },
@@ -871,10 +871,9 @@ export async function planRoomVisit(
         temperature: 0.85,
         // 3 beats × 3 choices × (line+reaction+narrator) + intro/close 容易超，
         // 给足余量避免被 max_tokens 截断
-        max_tokens: 20000,
+        max_tokens: taskMaxTokens(apiConfig, 20000),
         response_format: { type: 'json_object' },
       }),
-      __sullyFixedOutputLimit: true,
     },
     2, 0, { appName: '记忆潜行', charId: params.charId, charName: params.charName, purpose: '剧本生成' },
   );
@@ -1032,6 +1031,7 @@ export async function emitDiveEmotion(params: EmitDiveEmotionParams): Promise<vo
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.85,
           stream: false,
+          ...ownOutputLimit(params.api),
         }),
       },
       2, 0, { appName: '记忆潜行', charId: params.charProfile.id, charName: params.charProfile.name, purpose: '情绪结算' },

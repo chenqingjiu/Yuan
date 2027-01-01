@@ -14,6 +14,7 @@ import { CHRISTMAS_MEMORY_QUERY } from './christmasContext';
 import { ContextBuilder } from '../context';
 import { injectMemoryPalace } from '../memoryPalace/pipeline';
 import { extractJson, safeFetchJson } from '../safeApi';
+import { taskMaxTokens } from '../outputLimit';
 
 export const CHRISTMAS_BUNDLE_VERSION = 1 as const;
 // 仅供删除旧版缓存。新守夜跟随角色的 specialMomentRecords 存档。
@@ -498,7 +499,7 @@ export async function prepareChristmasVigilBundle(options: {
                     model: effectiveApi.model,
                     messages: requestMessages,
                     temperature: 0.82,
-                    max_tokens: 16000,
+                    max_tokens: taskMaxTokens(effectiveApi, 16000),
                     stream: true,
                 }),
             },
@@ -642,7 +643,7 @@ ${keptNote}
                     model: effectiveApi.model,
                     messages: requestMessages,
                     temperature: 0.84,
-                    max_tokens: 4096,
+                    max_tokens: taskMaxTokens(effectiveApi, 4096),
                     stream: true,
                 }),
             },

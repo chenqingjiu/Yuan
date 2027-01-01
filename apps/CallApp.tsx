@@ -5,7 +5,7 @@ import { useCallComposerViewport } from '../components/call/useCallComposerViewp
 import type { CallRolePlacement } from '../types';
 import { allowedLive2DCallActions, roleCameraReplyFormat, roleChibi } from '../utils/roleCamera';
 import { resolveCharacterUser } from '../utils/userPersona';
-import { resolveDialogueApi } from '../utils/characterApi';
+import { dialogueMaxTokens, resolveDialogueApi } from '../utils/characterApi';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 import { canAnalyzeVoiceSource, isVoiceAudioPriming, primeVoiceAudio, voicePlaybackErrorMessage } from '../utils/voicePlayback';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -13,7 +13,7 @@ import { Microphone, Keyboard, SpeakerHigh, SpeakerSlash, PhoneDisconnect, Trans
 import { useOS } from '../context/OSContext';
 import { resolveAuxiliaryApi } from '../utils/apiSlots';
 import { extractContent, safeFetchJson } from '../utils/safeApi';
-import { isOutputLimitError, isTruncatedCompletionAtOutputLimit, outputLimitShortMessage, outputLimitTruncatedNote } from '../utils/outputLimit';
+import { isOutputLimitError, isTruncatedCompletionAtOutputLimit, outputLimitShortMessage, outputLimitTruncatedNote, taskMaxTokens } from '../utils/outputLimit';
 import { formatUnknownError } from '../utils/errorSelfCheck';
 import { minimaxFetch } from '../utils/minimaxEndpoint';
 import { resolveMiniMaxApiKey } from '../utils/minimaxApiKey';
@@ -1644,10 +1644,9 @@ const CallApp: React.FC = () => {
             model: directorApi.model,
             messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'offline.call' }, [{ role: 'user', content: prompt }])),
             temperature: 0.25,
-            max_tokens: AVATAR_PERFORMANCE_PERSONA_MAX_TOKENS,
+            max_tokens: taskMaxTokens(directorApi, AVATAR_PERFORMANCE_PERSONA_MAX_TOKENS),
             stream: false,
           }),
-          __sullyFixedOutputLimit: true,
         }, 1, 30_000, {
           appName: '电话',
           charId: character.id,
@@ -1724,10 +1723,9 @@ ${sentencePlan}`;
         model: directorApi.model,
         messages: [{ role: 'user', content: prompt }],
         temperature: 0.45,
-        max_tokens: AVATAR_PERFORMANCE_REHEARSAL_MAX_TOKENS,
+        max_tokens: taskMaxTokens(directorApi, AVATAR_PERFORMANCE_REHEARSAL_MAX_TOKENS),
         stream: false,
       }),
-      __sullyFixedOutputLimit: true,
     }, 1, 30_000, {
       appName: '电话',
       charId: selectedChar.id,
@@ -1834,11 +1832,10 @@ ${sentencePlan}`;
           temperature: dialogueApi.temperature ?? 0.85,
           // max_tokens 是 Claude 原生 API 的必填字段；缺了它，OpenAI→Claude 中转会被
           // 上游打回，包成 502 / bad_response_status_code。与私聊 (useChatAI.ts) 对齐。
-          max_tokens: 8000,
+          max_tokens: dialogueMaxTokens(dialogueApi),
           stream: liveSpeech ? true : dialogueApi.stream ?? false,
         }),
-        __sullyFixedOutputLimit: true,
-      }, maxRetries, 0, { appName: '电话', charId: selectedChar?.id, charName: selectedChar?.name, purpose }, sentenceStream ? {
+        }, maxRetries, 0, { appName: '电话', charId: selectedChar?.id, charName: selectedChar?.name, purpose }, sentenceStream ? {
         onDelta: (_delta, fullText) => {
           receivedTextDelta = true;
           if (textAbort.signal.aborted || speechError) return;

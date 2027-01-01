@@ -17,7 +17,7 @@ import BackButton from '../components/os/BackButton';
 import Switch from '../components/os/Switch';
 import { swallowLiftClick } from '../components/novel/useSegmentMenuGesture';
 import { displayGameLocation } from '../components/game/gameLocation';
-import { createOutputLimitError, isEmptyCompletionAtOutputLimit, MIN_FIXED_OUTPUT_TOKENS } from '../utils/outputLimit';
+import { createOutputLimitError, isEmptyCompletionAtOutputLimit, MIN_FIXED_OUTPUT_TOKENS, taskMaxTokens } from '../utils/outputLimit';
 
 // --- Themes Configuration (Enhanced) ---
 const GAME_THEMES: Record<GameTheme, { bg: string, text: string, accent: string, font: string, border: string, cardBg: string, gradient: string, optionNormal: string, optionChaotic: string, optionEvil: string }> = {
@@ -295,7 +295,7 @@ const GameApp: React.FC = () => {
     };
 
     // --- Helper: Robust API Call ---
-    const fetchGameAPI = async (prompt: string, maxTokens: number = 8000, members: CharacterProfile[] = [], purpose: string = '跑团回合推进') => {
+    const fetchGameAPI = async (prompt: string, defaultTokens: number = 8000, members: CharacterProfile[] = [], purpose: string = '跑团回合推进') => {
         const history = [{ role: 'user', content: '请按上述要求继续本轮游戏。' }];
         const messages = members.length ? ContextBuilder.buildGroupWorldbookRequest({ scene: 'apps.trpg', members, user: userProfile, history, scanMessages: [{ role: 'user', content: prompt }],
             render: (slots, turns) => [{ role: 'system', content: slots.before + prompt + slots.after }, ...turns],
@@ -307,7 +307,7 @@ const GameApp: React.FC = () => {
                 model: apiConfig.model,
                 messages,
                 temperature: 0.9, 
-                max_tokens: maxTokens,
+                max_tokens: taskMaxTokens(apiConfig, defaultTokens),
                 stream: false
             }),
             __sullyMeta: {
@@ -338,7 +338,7 @@ const GameApp: React.FC = () => {
             }
         }
 
-        if (isEmptyCompletionAtOutputLimit(json)) throw createOutputLimitError({ maxTokens, fixed: true });
+        if (isEmptyCompletionAtOutputLimit(json)) throw createOutputLimitError({ maxTokens: taskMaxTokens(apiConfig, defaultTokens) });
 
         if (json.usage?.total_tokens) {
             const usage = {

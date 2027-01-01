@@ -1,4 +1,5 @@
 import { ContextBuilder } from '../context';
+import { withMemoryLlmParams } from './requestParams';
 /**
  * Memory Palace — 房间门牌（Room Plates）
  *
@@ -107,14 +108,13 @@ async function callPlateLLM(
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${llmConfig.apiKey || 'sk-none'}`,
             },
-            body: JSON.stringify(withReasoningEffort({
+            body: JSON.stringify(withMemoryLlmParams({
                 model: llmConfig.model,
                 messages,
                 temperature: PLATE_LLM_TEMPERATURE,
                 max_tokens: PLATE_LLM_MAX_TOKENS,
                 stream: false,
             }, llmConfig)),
-            __sullyFixedOutputLimit: true,
         },
         2, PLATE_LLM_TIMEOUT_MS, plateApiMeta(charId, charName)
     );

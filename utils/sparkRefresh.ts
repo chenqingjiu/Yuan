@@ -7,6 +7,7 @@
  * 存完新帖再按帖子保留设置清一次旧帖（utils/sparkRetention.ts）。
  */
 import { useSyncExternalStore } from 'react';
+import { taskMaxTokens } from './outputLimit';
 import type { APIConfig, CharacterProfile, SocialAppProfile, SocialComment, SocialPost, SubAccount, UserProfile } from '../types';
 import { ContextBuilder } from './context';
 import { loadCharacterContextMessages } from './chatContextRange';
@@ -241,7 +242,7 @@ export async function refreshSparkFeed({ apiConfig, characters, userProfile, ide
         const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-            body: JSON.stringify({ model: apiConfig.model, messages: buildSparkMessages(selectedChars, userProfile, context, prompt), temperature: 0.8, max_tokens: 8000 }),
+            body: JSON.stringify({ model: apiConfig.model, messages: buildSparkMessages(selectedChars, userProfile, context, prompt), temperature: 0.8, max_tokens: taskMaxTokens(apiConfig, 8000) }),
             signal: controller.signal,
             __sullyMeta: { appId: 'social', appName: 'Spark', purpose: source === 'widget' ? '刷新推荐流（桌面组件）' : '刷新推荐流' },
         } as RequestInit);

@@ -16,6 +16,7 @@ import { vectorizeAndStore } from './vectorStore';
 import { buildLinks } from './links';
 import { runConsolidation } from './consolidation';
 import { safeFetchJson } from '../safeApi';
+import { withMemoryLlmParams } from './requestParams';
 import { describeOutputLimit } from '../outputLimit';
 import { isExplicitEmptyArray, safeParseJsonArray } from './jsonUtils';
 import {
@@ -149,7 +150,7 @@ date 字段填记忆对应的大概日期。`;
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${llmConfig.apiKey || 'sk-none'}`,
                 },
-                body: JSON.stringify(withReasoningEffort({
+                body: JSON.stringify(withMemoryLlmParams({
                     model: llmConfig.model,
                     messages: [
                         { role: 'system', content: systemPrompt },
@@ -161,7 +162,6 @@ date 字段填记忆对应的大概日期。`;
                     max_tokens: 12000,
                     stream: false,
                 }, llmConfig)),
-                __sullyFixedOutputLimit: true,
             },
             1,         // 失败只再试 1 次（整体 3 次 × 5min = 15min 太久）
             5 * 60_000, // 单次 5 分钟硬超时：第一批 142s 就过了，若超过 5min 基本是 provider 卡死，

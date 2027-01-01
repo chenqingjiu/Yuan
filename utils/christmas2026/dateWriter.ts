@@ -1,4 +1,5 @@
 import type { APIConfig, CharacterProfile, UserProfile } from '../../types';
+import { taskMaxTokens } from '../outputLimit';
 import { resolveDialogueApi } from '../characterApi';
 import { recentText } from './christmasContext';
 import { ContextBuilder } from '../context';
@@ -275,7 +276,7 @@ async function requestText(input: DateRequest, task: string, part: number | 'gif
         method: 'POST', signal,
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + api.apiKey },
         body: JSON.stringify({
-            model: api.model, messages, stream: true, temperature: 0.85, max_tokens: part === 'gift' ? 4800 : final ? 8000 : 12000,
+            model: api.model, messages, stream: true, temperature: 0.85, max_tokens: taskMaxTokens(api, part === 'gift' ? 4800 : final ? 8000 : 12000),
         }),
     }, 0, 120_000, {
         appId: 'special-moments', appName: '特别时光', charId: char.id, charName: char.name,

@@ -1,4 +1,5 @@
 import { loadCharacterContextMessages } from './chatContextRange';
+import { taskMaxTokens } from './outputLimit';
 import type {
   APIConfig,
   CharacterProfile,
@@ -309,10 +310,9 @@ export const requestCompanionStartupDraft = async (options: {
         { role: 'user', content: eventText },
       ])),
       temperature: 0.86,
-      max_tokens: MIN_FIXED_OUTPUT_TOKENS,
+      max_tokens: taskMaxTokens(apiConfig, MIN_FIXED_OUTPUT_TOKENS),
       stream: false,
     }),
-    __sullyFixedOutputLimit: true,
   }, 1, 60_000, {
     appName: '触感陪伴',
     charId: character.id,

@@ -161,7 +161,8 @@ export interface LightLLMConfig {
     apiType?: LlmApiType;
     presetId?: string;
     presetFp?: string;
-    /** 副 API 自己设的推理强度；回退到主 API 时没有（resolveAuxiliaryApi 已清掉） */
+    maxTokens?: number;
+    /** 副 API 自己设的推理强度；回退到主 API 时没有。 */
     reasoningEffort?: DialogueApiConfig['reasoningEffort'];
 }
 

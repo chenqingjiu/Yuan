@@ -1,4 +1,6 @@
 import { extractContent, safeFetchJson } from '../../utils/safeApi';
+import { ownOutputLimit } from '../../utils/outputLimit';
+import { thinkingBudgetFor } from '../../utils/dialogueLlmParams';
 import { getCharNameById } from '../../utils/charNameRegistry';
 import { buildCollaborationModelMessages } from './context';
 import type { ModelMessage } from './context';
@@ -90,6 +92,10 @@ export const attachCollaborationImageInputs = async (
   return next;
 };
 
+/** 跟随当前对话 API 时不带上限，由接口自己定；协同自己选的预设或单独填写的按填的发。 */
+const collaborationOutputLimit = (profile: CollaborationApiProfile) =>
+  ownOutputLimit({ maxTokens: profile.maxTokens, maxTokensSource: profile.source !== 'chat' ? 'own' : undefined });
+
 export const runCollaborationTurn = async ({
   profile,
   contextSnapshot,
@@ -109,6 +115,7 @@ export const runCollaborationTurn = async ({
   const baseUrl = profile.baseUrl.trim().replace(/\/+$/, '');
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (profile.apiKey.trim()) headers.Authorization = `Bearer ${profile.apiKey.trim()}`;
+  const outputLimit = collaborationOutputLimit(profile);
   const requestBody: Record<string, unknown> = {
     model: profile.model.trim(),
     messages: await attachCollaborationImageInputs(
@@ -117,6 +124,7 @@ export const runCollaborationTurn = async ({
     ),
     temperature: Math.max(0, Math.min(2, Number(profile.temperature) || 0.7)),
     stream: profile.stream,
+    ...outputLimit,
   };
   // Resolve fresh each turn; never expose another character's bound servers.
   const toolbox=characterId?buildMcpOpenAITools(characterId):{tools:[],resolve:new Map()};
@@ -212,6 +220,7 @@ export const summarizeCollaborationForMemory = async (input: {
         model: profile.model.trim(),
         stream: false,
         temperature: 0.25,
+        ...collaborationOutputLimit(profile),
         messages: [
           {
             role: 'system',

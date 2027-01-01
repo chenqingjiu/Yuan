@@ -34,7 +34,7 @@ import { DB } from '../db';
 import { buildChatRequestPayload } from '../chatRequestPayload';
 import { safeFetchJson, extractContent } from '../safeApi';
 import type { GenerationTurn } from '../generationRuns';
-import { isOutputLimitReason, readFinishReason } from '../outputLimit';
+import { isOutputLimitReason, readFinishReason, ownOutputLimit } from '../outputLimit';
 import { processNewMessagesWithAutoArchive } from '../memoryPalace/autoArchive';
 import { loadMusicCfgStandalone } from '../../context/MusicContext';
 import { getCharLyricSnippet } from '../charLyricCache';
@@ -640,7 +640,7 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
                 body: JSON.stringify(withReasoningEffort({
                     model: vrApi.model,
                     messages: [{ role: 'system', content: systemPrompt }, ...payload.cleanedApiMessages, { role: 'user', content: roomTurn }],
-                    temperature: vrApi.temperature ?? 0.9, stream: vrApi.stream ?? false,
+                    temperature: vrApi.temperature ?? 0.9, stream: vrApi.stream ?? false, ...ownOutputLimit(vrApi),
                 }, vrApi)),
             }, 2, 0, { appName: '彼方', charId: char.id, charName: char.name, purpose: '自由活动' });
             logVRApiCall({ ts: callStart, charId: char.id, charName: char.name, charEnabled: !!char.vrState?.enabled, room: room.id, model: vrApi.model, baseUrl, ok: true, ms: Date.now() - callStart });

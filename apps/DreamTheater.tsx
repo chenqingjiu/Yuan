@@ -10,7 +10,7 @@ import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
 import { isScheduleFeatureOn } from '../utils/scheduleGenerator';
 import { isDevDebugAvailable } from '../utils/devDebug';
 import { useDreamSimFor, dreamSimStore } from '../utils/dreamSimStore';
-import { DREAM_REQUEST_PARAMS, dreamApiMeta, fetchDreamScript } from '../utils/dreamScript';
+import { dreamRequestParams, dreamApiMeta, fetchDreamScript } from '../utils/dreamScript';
 import { trySubmitCloudGeneration } from '../utils/cloudGen/submit';
 import CdnImg from '../components/os/CdnImg';
 import { trackEvent } from '../utils/analytics';
@@ -606,7 +606,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
             // 先试交给主动消息 2.0 后台在云端生成：交上了（或这个角色已有一份在云端跑）就由代跑登记表接管进度，
             // 结果回来由 cloudGen/landers/dream 放进「还没看的梦」；没交上照原样在本机生成。
             const outcome = await trySubmitCloudGeneration({
-                purpose: 'dream', char: { id: cid, name: cname }, messages, params: DREAM_REQUEST_PARAMS,
+                purpose: 'dream', char: { id: cid, name: cname }, messages, params: dreamRequestParams(apiConfig),
                 api: apiConfig, context: { archetype: chosenArchetype }, apiMeta: dreamApiMeta(char),
                 notifyCopy: { title: `${cname}的梦已成形`, body: '点开看看 TA 梦见了什么' },
             }).catch((e): { route: 'local' } => {

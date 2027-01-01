@@ -12,8 +12,9 @@
 import type { APIConfig, Message } from '../../types';
 import { extractContent, extractJson, safeFetchJson } from '../safeApi';
 import { MIN_FIXED_OUTPUT_TOKENS } from '../outputLimit';
+import { withMemoryLlmParams } from './requestParams';
 import { sanitizeQuerySourceMessages } from './querySanitizer';
-import { withReasoningEffort } from '../reasoningEffort';
+
 
 export type RecallQueryScope = 'memory' | 'event_box';
 export type RecallQuerySource = 'reference' | 'event_update' | 'continuation';
@@ -542,7 +543,7 @@ export async function runLightRecallRouter(
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${config.apiKey || 'sk-none'}`,
                 },
-                body: JSON.stringify(withReasoningEffort({
+                body: JSON.stringify(withMemoryLlmParams({
                     model: config.model,
                     messages: [
                         { role: 'system', content: systemPrompt },
@@ -552,7 +553,6 @@ export async function runLightRecallRouter(
                     max_tokens: MIN_FIXED_OUTPUT_TOKENS,
                     stream: false,
                 }, config)),
-                __sullyFixedOutputLimit: true,
             },
             0,
             timeoutMs,

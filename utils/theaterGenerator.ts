@@ -1,4 +1,5 @@
 import { startContractActivity } from './contractActivity';
+import { taskMaxTokens, type OutputLimitSource } from './outputLimit';
 /**
  * 日程小剧场（窥视演出）生成器。
  *
@@ -25,7 +26,7 @@ import { isScheduleFeatureOn } from './scheduleGenerator';
 import { getFlowNarrativeKey } from './scheduleInjection';
 import { injectMemoryPalace } from './memoryPalace/pipeline';
 
-interface ApiConfig {
+interface ApiConfig extends OutputLimitSource {
     baseUrl: string;
     apiKey: string;
     model: string;
@@ -202,7 +203,7 @@ export async function generateSlotTheater(
                 messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.scheduleTheater' }, [{ role: 'user', content: prompt }])),
                 temperature: 0.9,
                 // 12–18 行、每行可写得有质感，2600 容易把最后一拍截断；放宽到 4600 留足尾巴。
-                max_tokens: 4600,
+                max_tokens: taskMaxTokens(apiConfig, 4600),
             }),
             __sullyMeta: { appName: '日程系统', charId: char.id, charName: char.name, purpose: '小剧场生成' },
         } as RequestInit);

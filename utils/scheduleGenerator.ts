@@ -1,5 +1,6 @@
 
 import { CharacterProfile, UserProfile, DailySchedule, ScheduleSlot, Message, Emoji } from '../types';
+import { taskMaxTokens, type OutputLimitSource } from './outputLimit';
 import { contractSlotsForDay, overlayContractSlots } from './contractAppointments';
 import { resolveCharTimeZone } from './timezone';
 import { MIN_FIXED_OUTPUT_TOKENS } from './outputLimit';
@@ -21,7 +22,7 @@ import { getCloudGenJob, subscribeCloudGenJobs } from './cloudGen/registry';
 
 export { getFlowNarrativeKey, isScheduleFeatureOn } from './scheduleFeature';
 
-interface ApiConfig {
+interface ApiConfig extends OutputLimitSource {
     baseUrl: string;
     apiKey: string;
     model: string;
@@ -259,7 +260,7 @@ interface DailyScheduleRequest {
     snapshotAt: number;
 }
 
-async function buildDailyScheduleRequest(char: CharacterProfile, userProfile: UserProfile): Promise<DailyScheduleRequest> {
+async function buildDailyScheduleRequest(char: CharacterProfile, userProfile: UserProfile, apiConfig: ApiConfig): Promise<DailyScheduleRequest> {
     char = { ...char, memoryPalaceInjection: '', roomPlatesInjection: '' };
     const snapshotAt = Date.now();
     const baseNow = new Date(snapshotAt);
@@ -309,7 +310,7 @@ async function buildDailyScheduleRequest(char: CharacterProfile, userProfile: Us
         ...(fixed.length ? { fixed } : {}),
         homePrompt: !!homePrompt,
         messages: await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.schedule' }, [{ role: 'user', content: prompt }]),
-        params: { temperature: 0.85, max_tokens: 8000 },
+        params: { temperature: 0.85, max_tokens: taskMaxTokens(apiConfig, 8000) },
         // API 调用记录标签（全局 fetch 拦截器读取）；不传会兜底成「用户当时打开的 App」，
         // 后台任务被标成 Message/群聊 之类，用户看记录一头雾水。
         meta: { appName: '日程系统', charId: char.id, charName: char.name, purpose: '生成当日日程' },
@@ -436,7 +437,7 @@ export async function generateDailyScheduleForChar(
 
     const finish = startContractActivity('正在生成角色日程');
     try {
-        const request = await buildDailyScheduleRequest(char, userProfile);
+        const request = await buildDailyScheduleRequest(char, userProfile, apiConfig);
         return await runDailyScheduleRequestLocally(char, apiConfig, request);
     } catch (e) {
         console.error('[Schedule] Generation failed:', e);
@@ -511,7 +512,7 @@ export async function requestDailySchedule(
     localGenerating.add(char.id);
     notifyGate();
     try {
-        const request = await buildDailyScheduleRequest(char, userProfile);
+        const request = await buildDailyScheduleRequest(char, userProfile, apiConfig);
         date = request.date;
         const { trySubmitCloudGeneration } = await import('./cloudGen/submit');
         const context: ScheduleCloudContext = { date: request.date, force, homePrompt: request.homePrompt, ...(request.fixed ? { fixed: request.fixed } : {}) };
@@ -621,7 +622,7 @@ ${chatSummary}
                 model: apiConfig.model,
                 messages: [{ role: 'user', content: prompt }],
                 temperature: 0.85,
-                max_tokens: MIN_FIXED_OUTPUT_TOKENS
+                max_tokens: taskMaxTokens(apiConfig, MIN_FIXED_OUTPUT_TOKENS)
             }),
             __sullyMeta: { appName: '日程系统', charId: char.id, charName: char.name, purpose: '进化意识流' },
         } as RequestInit);

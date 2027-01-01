@@ -1,4 +1,5 @@
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
+import { taskMaxTokens } from '../utils/outputLimit';
 
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { useOS } from '../context/OSContext';
@@ -668,7 +669,7 @@ const RoomApp: React.FC = () => {
                     model: apiConfig.model, 
                     messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'offline.room' }, [{ role: "user", content: fallbackPrompt }])),
                     temperature: 0.5,
-                    max_tokens: 8000 // Keep it tiny
+                    max_tokens: taskMaxTokens(apiConfig, 8000)
                 }),
                 __sullyMeta: {
                     appId: 'room',
@@ -843,7 +844,7 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
                     model: apiConfig.model,
                     messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'offline.room' }, [{ role: "user", content: prompt }])),
                     temperature: 0.5, // Lower temp for stability
-                    max_tokens: 8000,
+                    max_tokens: taskMaxTokens(apiConfig, 8000),
                     // Safety Settings injection for Gemini-based proxies
                     safetySettings: [
                         { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },

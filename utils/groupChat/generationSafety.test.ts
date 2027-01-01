@@ -186,6 +186,8 @@ it('公共话题盒整理期间切群、改群、解散：不切回原群，不�
     const topics = () => modelCalls.filter(call => call.purpose === '群话题归档总结');
     const finishTopic = () => topics().at(-1)!.reply('{"title":"新盒","summary":"新总结"}');
     await mount([a, b]);
+    os.apiConfig = { ...os.apiConfig, maxTokens: 32000 };
+    os.memoryPalaceConfig = { lightLLM: { baseUrl: 'https://memory.test/v1', model: 'memory-model', maxTokens: 16001 } };
     const round = async (nth: number) => {
         await enter('甲群');
         await generateKey();
@@ -206,7 +208,9 @@ it('公共话题盒整理期间切群、改群、解散：不切回原群，不�
     expect((await DB.getMessagesByCharId('m1', true)).filter(m => m.type === 'group_topic_card' && m.metadata.groupTopicBox.groupId === a.id)).toHaveLength(1);
 
     for (let i = 0; i < 110; i++) await say(a.id, 'user', `又一条${i}`);
+    delete os.memoryPalaceConfig.lightLLM.maxTokens;
     await round(2);
+    expect(JSON.parse(topics()[1].body)).toMatchObject({ model: 'memory-model', max_tokens: 4000 });
     await enter('乙群');
     await DB.deleteGroup(a.id);
     await press(() => finishTopic());

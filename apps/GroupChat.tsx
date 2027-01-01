@@ -137,6 +137,7 @@ import {
 import GroupNpcEditor from '../components/chat/GroupNpcEditor';
 import MemberModelList from '../components/group/MemberModelList';
 import { safeFetchJson } from '../utils/safeApi';
+import { withMemoryLlmParams } from '../utils/memoryPalace/requestParams';
 import { completeGroupChatWithMcp } from '../utils/groupChat/mcp';
 import { beginGroupRound, endGroupRound, notifyGroupMessagesSaved, stopGroupRound, subscribeGroupMessages } from '../utils/groupChat/roundRegistry';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
@@ -1353,14 +1354,14 @@ const GroupChat: React.FC = () => {
             const response = await fetch(`${summaryApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${summaryApi.apiKey || 'sk-none'}` },
-                body: JSON.stringify({ model: summaryApi.model, messages: [{ role: 'user', content: prompt }], temperature: 0.3, max_tokens: MIN_FIXED_OUTPUT_TOKENS }),
+                body: JSON.stringify(withMemoryLlmParams({ model: summaryApi.model, messages: [{ role: 'user', content: prompt }], temperature: 0.3, max_tokens: MIN_FIXED_OUTPUT_TOKENS }, summaryApi)),
                 __sullyMeta: { appId: 'groupchat', appName: '群聊', purpose: '群话题归档总结' },
             } as RequestInit);
             if (!response.ok) throw new Error(`API 返回 ${response.status}`);
-            const data = await safeResponseJson(response, undefined, { fixedOutputLimit: true });
+            const data = await safeResponseJson(response, undefined, { fixedOutputLimit: summaryApi.maxTokens == null });
             const parsed = parseGroupTopicBox(data.choices?.[0]?.message?.content || '');
             // 被截断导致的解析失败直接说原因，重试没用
-            if (!parsed) throw new Error(isTruncatedCompletionAtOutputLimit(data) ? outputLimitIncompleteMessage(true) : '总结格式无法解析');
+            if (!parsed) throw new Error(isTruncatedCompletionAtOutputLimit(data) ? outputLimitIncompleteMessage() : '模型返回的内容格式有误。请重新整理。');
 
             const box = makeGroupTopicBox(groupForArchive, batchPlan.messages, parsed.title, parsed.summary);
             const updatedGroup: GroupProfile = {
@@ -1635,7 +1636,7 @@ const GroupChat: React.FC = () => {
             if (actions.length === 0 && String(rawContent).trim()) {
                 console.warn('[GroupChat] Director 输出格式无法解析', { length: String(rawContent).length });
                 // 被截断导致的解析失败直接说原因，「请重试」没用
-                roundToast(isTruncatedCompletionAtOutputLimit(data) ? outputLimitIncompleteMessage() : 'AI 输出格式无法解析，请重试', 'error');
+                roundToast(isTruncatedCompletionAtOutputLimit(data) ? outputLimitIncompleteMessage() : '模型返回的内容格式有误。请重新生成。', 'error');
             }
 
             // 预览上过屏：交接期间先不画新落库的成员消息，一次落完再连同预览换掉。
@@ -1718,7 +1719,7 @@ const GroupChat: React.FC = () => {
 
         try {
             const groupMembers = characters.filter(c => group.members.includes(c.id));
-            // 本群带 MCP 工具时照私聊的工具模式整包处理，思考参数让步。
+            // 本群带 MCP 工具时照私聊的工具模式整包处理，心象那组思考参数让步。
             const groupMcpActive = buildMcpOpenAITools(group.id).tools.length > 0;
             const npcs = activeGroupNpcs(group);
             const npcRoster = buildGroupNpcRosterBlock(npcs);
@@ -1902,7 +1903,7 @@ const GroupChat: React.FC = () => {
                         console.warn(`[GroupChat] 群聊编排格式无法解析${describeOutputLimit(data)}`);
                         throw isTruncatedCompletionAtOutputLimit(data)
                             ? createOutputLimitError({ message: outputLimitIncompleteMessage() })
-                            : new Error('编排格式无法解析');
+                            : new Error('模型返回的内容格式有误。请重新生成。');
                     }
                     ({ timeline, callbacks } = assembleTimeline(drafts, parsed, npcs));
                     callbacks = callbacks.filter(cb => contexts.has(cb.charId));
