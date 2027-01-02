@@ -120,6 +120,7 @@ import {
 } from '../utils/avatarModelBackup';
 import { normalizeApiBaseUrl, normalizeApiCredential, normalizeApiModel } from '../utils/apiConfigNormalize';
 import { configFromPreset, findActivePresetId, presetDiffersFromConfig, type PresetSwitchPatch } from '../utils/apiPresetSwitch';
+import { resolveGlobalMainApi } from '../utils/apiSlots';
 import type { APIConfig, TtsProvider, SttProvider } from '../types';
 import { AppID } from '../types';
 import { appShortcutLaunch } from '../utils/appShortcutLaunch';
@@ -1756,15 +1757,31 @@ const Settings: React.FC = () => {
     setProbingMainVision(true);
     setMainVisionProbeMsg('正在探测主模型能否看图…');
     try {
+      // 用界面上当前显示的这套配置（含刚改完还没点保存的草稿），和「测试连接」保持一致；
+      // 草稿没动过且主 API 绑了预设时，真正发请求用的是预设里的值，也以实际生效的为准。
+      const savedType = llmApiType(apiConfig);
+      const draftSameAsSaved =
+        localApiType === savedType
+        && normalizeLlmBaseUrl(normalizeApiBaseUrl(localUrl), localApiType) === normalizeLlmBaseUrl(normalizeApiBaseUrl(apiConfig.baseUrl), savedType)
+        && normalizeApiCredential(localKey) === normalizeApiCredential(apiConfig.apiKey)
+        && normalizeApiModel(localModel) === normalizeApiModel(apiConfig.model);
+      const effective = draftSameAsSaved
+        ? resolveGlobalMainApi(apiConfig, apiPresets)
+        : { baseUrl: localUrl, apiKey: localKey, model: localModel, apiType: localApiType };
+      const baseUrl = normalizeLlmBaseUrl(normalizeApiBaseUrl(effective.baseUrl), effective.apiType ?? savedType);
       const result = await probeAndStoreMainVision({
-        baseUrl: normalizeApiBaseUrl(apiConfig.baseUrl),
-        apiKey: normalizeApiCredential(apiConfig.apiKey),
-        model: normalizeApiModel(apiConfig.model),
+        baseUrl,
+        apiKey: normalizeApiCredential(effective.apiKey),
+        model: normalizeApiModel(effective.model),
       });
-      setMainVisionSupported(result.supported);
-      setMainVisionProbeMsg(result.supported
-        ? '主模型能看图：暂停帧和配图会直接发给它，不再单独花识图 API'
-        : `不支持直传：${result.reason || '未知原因'}`);
+      if (result.authError) {
+        setMainVisionProbeMsg(`探测没有结论：${result.reason || '主 API 鉴权失败'}`);
+      } else {
+        setMainVisionSupported(result.supported);
+        setMainVisionProbeMsg(result.supported
+          ? '主模型能看图：暂停帧和配图会直接发给它，不再单独花识图 API'
+          : `不支持直传：${result.reason || '未知原因'}`);
+      }
     } catch (e: any) {
       setMainVisionProbeMsg(`探测失败：${e?.message || '未知错误'}`);
     } finally {

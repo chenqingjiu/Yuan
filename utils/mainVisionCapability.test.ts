@@ -7,6 +7,7 @@ import {
     shouldAttachMainVisionImages,
     resetMainVisionCapability,
     probeMainVision,
+    probeAndStoreMainVision,
 } from './mainVisionCapability';
 
 const setApiConfig = (baseUrl: string, model: string) => {
@@ -95,6 +96,20 @@ describe('probeMainVision', () => {
         const result = await probeMainVision(config);
         expect(result.supported).toBe(false);
         expect(result.reason).toContain('400');
+    });
+
+    it('鉴权失败（401）→ 不记成「不支持看图」，也不落盘', async () => {
+        stubFetch(async () => ({
+            ok: false,
+            status: 401,
+            text: async () => '{"error":{"message":"无效的令牌","type":"new_api_error"}}',
+        }));
+        const result = await probeAndStoreMainVision(config);
+        expect(result.supported).toBe(false);
+        expect(result.authError).toBe(true);
+        expect(result.reason).toContain('鉴权失败');
+        expect(result.reason).toContain('401');
+        expect(getMainVisionCapability()).toBeNull();
     });
 
     it('配置不全直接拒绝，不发请求', async () => {

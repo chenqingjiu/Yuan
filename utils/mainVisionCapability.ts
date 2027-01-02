@@ -10,6 +10,7 @@
  * 探测同时验证两件事——worker 的 /xhs-media 代理能取到小红书图片、主模型吃得下这张图。
  */
 
+import { resolveGlobalMainApi } from './apiSlots';
 import { buildXhsMediaProxyUrl } from './xhsMedia';
 import { getProxyWorkerUrl } from './proxyWorker';
 import { MIN_FIXED_OUTPUT_TOKENS } from './outputLimit';
@@ -37,7 +38,8 @@ export const mainVisionFingerprint = (): string => {
     try {
         const raw = safeStorage()?.getItem(API_CONFIG_KEY);
         if (!raw) return '';
-        const cfg = JSON.parse(raw);
+        // 主 API 绑了预设时，真正发请求用的是预设里的地址和模型，不是内联快照
+        const cfg = resolveGlobalMainApi(JSON.parse(raw));
         const baseUrl = String(cfg?.baseUrl || '').trim().replace(/\/+$/, '').toLowerCase();
         const model = String(cfg?.model || '').trim();
         return baseUrl || model ? `${baseUrl}::${model}` : '';
@@ -102,6 +104,8 @@ export interface MainVisionProbeResult {
     supported: boolean;
     /** 失败原因，直接给用户看。 */
     reason?: string;
+    /** 请求被服务端以鉴权拒绝（401/403）：是 Key/令牌或地址的问题，不代表模型不认图。 */
+    authError?: boolean;
 }
 
 /**
@@ -152,6 +156,15 @@ export async function probeMainVision(config: {
         if (res.status === 404 && !trimmed) {
             return { supported: false, reason: '小红书图片代理 /xhs-media 还没部署（404），直传暂时用不了' };
         }
+        // 401/403 是鉴权没过（Key 失效、用的是旧 Key、地址填错服务），和「模型收不收图」无关：
+        // 别把它记成「不支持看图」，否则用户会以为主模型不能直接吃图。
+        if (res.status === 401 || res.status === 403) {
+            return {
+                supported: false,
+                authError: true,
+                reason: `主 API 鉴权失败（HTTP ${res.status}${trimmed ? `：${trimmed}` : ''}）—— 这是 Key/令牌或地址的问题，不代表模型不认图；请核对设置里保存的 Key 与地址后重试`,
+            };
+        }
         return { supported: false, reason: `主模型不收图（HTTP ${res.status}${trimmed ? `：${trimmed}` : ''}）` };
     }
 
@@ -169,6 +182,7 @@ export async function probeAndStoreMainVision(config: {
     model: string;
 }): Promise<MainVisionProbeResult> {
     const result = await probeMainVision(config);
-    markMainVisionResult(result.supported);
+    // 鉴权失败是配置问题，探测本身没有结论：不落盘，免得把「Key 错了」记成「模型不认图」
+    if (!result.authError) markMainVisionResult(result.supported);
     return result;
 }

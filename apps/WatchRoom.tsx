@@ -28,6 +28,7 @@ import { LiveTranscript } from '../utils/watchRoom/liveTranscript';
 import { VisualTimeline, FRAME_STEP, type VisualApi, type PausedShot, type PausedStill } from '../utils/watchRoom/visualTimeline';
 import { attachFrameImages, sameModelEndpoint } from '../utils/watchRoom/pausedVision';
 import { shouldAttachMainVisionImages } from '../utils/mainVisionCapability';
+import { resolveGlobalMainApi } from '../utils/apiSlots';
 import { filmFingerprint, type WatchRecord } from '../utils/watchRoom/types';
 import { buildResumeRecap, wantsRecap } from '../utils/watchRoom/recap';
 import { isBlobRef } from '../utils/blobRef';
@@ -287,7 +288,8 @@ const WatchRoomApp: React.FC = () => {
         if (!char || !apiConfig) return false;
         if (!shouldAttachMainVisionImages()) return false;
         const api = resolveDialogueApi(apiConfig, char as any);
-        return sameModelEndpoint(api, apiConfig);
+        // 绑了预设时生效地址/模型来自预设，不能拿内联快照比
+        return sameModelEndpoint(api, resolveGlobalMainApi(apiConfig));
     }, [apiConfig, char]);
 
     useEffect(() => {
