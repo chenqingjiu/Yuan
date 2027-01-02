@@ -87,4 +87,22 @@ describe('识图设置开关', () => {
         expect(visionSection().textContent).toContain('已接入');
         expect(saved.model).toBe('main');
     });
+
+    it('主模型直传图片可切换自动/开/关并落盘', async () => {
+        localStorage.removeItem('os_main_vision_mode');
+        localStorage.removeItem('os_main_vision_capability');
+        saved = { baseUrl: 'https://main.test/v1', apiKey: 'main-key', model: 'main' };
+        await act(async () => { root.render(createElement(Harness)); });
+        await openVision();
+        const section = visionSection();
+        expect(section.textContent).toContain('主模型直传图片');
+        const modeButton = (label: string) => Array.from(section.querySelectorAll<HTMLButtonElement>('button'))
+            .find(btn => btn.textContent?.trim() === label)!;
+        await act(async () => { modeButton('开').click(); });
+        expect(localStorage.getItem('os_main_vision_mode')).toBe('on');
+        await act(async () => { modeButton('关').click(); });
+        expect(localStorage.getItem('os_main_vision_mode')).toBe('off');
+        await act(async () => { modeButton('自动').click(); });
+        expect(localStorage.getItem('os_main_vision_mode')).toBe('auto');
+    });
 });

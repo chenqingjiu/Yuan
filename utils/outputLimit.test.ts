@@ -143,7 +143,6 @@ describe('写死的输出上限', () => {
         'utils/companion/videoProviders.ts': [1200, 1000],
         // 低输出上限的固定小任务，不参与输出上限截断判断
         'utils/festivalBlessing.ts': [600],
-        'utils/mainVisionCapability.ts': [16],
         'utils/videoApi.ts': [800],
         'apps/WatchRoom.tsx': [200],
         'components/chat/ImageGenPanel.tsx': [600],

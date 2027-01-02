@@ -12,6 +12,7 @@
 
 import { buildXhsMediaProxyUrl } from './xhsMedia';
 import { getProxyWorkerUrl } from './proxyWorker';
+import { MIN_FIXED_OUTPUT_TOKENS } from './outputLimit';
 
 /** 自动 = 按探测结果；开 = 强制直传；关 = 永远走文字描述。 */
 export type MainVisionMode = 'auto' | 'on' | 'off';
@@ -130,7 +131,8 @@ export async function probeMainVision(config: {
             },
             body: JSON.stringify({
                 model,
-                max_tokens: 16,
+                // 带思考的主模型会把额度先用在思考上：给足上限，别让探测误判成「不支持看图」
+                max_tokens: MIN_FIXED_OUTPUT_TOKENS,
                 messages: [{
                     role: 'user',
                     content: [

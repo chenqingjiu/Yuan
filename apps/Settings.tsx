@@ -130,6 +130,12 @@ import {
     getSttProviderLabel,
 } from '../utils/speechToText';
 import { describeImageWithVisionApi, VISION_API_TEST_IMAGE_DATA_URL, visionApiConfigFromPreset } from '../utils/visionApi';
+import {
+    getMainVisionMode,
+    setMainVisionMode as saveMainVisionMode,
+    getMainVisionCapability,
+    probeAndStoreMainVision,
+} from '../utils/mainVisionCapability';
 import { describeVideoWithVideoApi, readVideoApiUsage } from '../utils/videoApi';
 import { getCustomVideoParseKey, setVideoParseKey } from '../utils/videoParser';
 import { createSampleVideoBlob } from '../utils/videoMessage';
@@ -711,6 +717,13 @@ const Settings: React.FC = () => {
   const [visionStatusMsg, setVisionStatusMsg] = useState('');
   const [testingVisionApi, setTestingVisionApi] = useState(false);
   const [visionTestResult, setVisionTestResult] = useState<string | null>(null);
+  // 主模型能否直接收图：自动（按探测）/ 强制开 / 强制关。观影室暂停帧与小红书配图共用。
+  const [mainVisionMode, setMainVisionModeState] = useState(getMainVisionMode);
+  const [mainVisionSupported, setMainVisionSupported] = useState<boolean | null>(
+    () => getMainVisionCapability()?.supported ?? null,
+  );
+  const [probingMainVision, setProbingMainVision] = useState(false);
+  const [mainVisionProbeMsg, setMainVisionProbeMsg] = useState('');
   // 视频理解是独立槽位：与识图各存各的开关和凭据，切主 API 预设不会带走它。
   const [localVideoEnabled, setLocalVideoEnabled] = useState(apiConfig.videoApi?.enabled === true);
   const [localVideoUrl, setLocalVideoUrl] = useState(apiConfig.videoApi?.baseUrl || '');
@@ -1726,6 +1739,36 @@ const Settings: React.FC = () => {
       trackEvent('测试识图 API', { result: '失败' });
     } finally {
       setTestingVisionApi(false);
+    }
+  };
+
+  const handleChangeMainVisionMode = (mode: 'auto' | 'on' | 'off') => {
+    setMainVisionModeState(mode);
+    saveMainVisionMode(mode);
+  };
+
+  /**
+   * 探测主模型能不能直接吃图。用一张经 worker 代理的小红书图问它颜色：
+   * 主模型不收 image_url 时当场失败并说明原因，不会污染聊天。
+   * 结论按「baseUrl + model」记忆，换模型自动作废。
+   */
+  const handleProbeMainVision = async () => {
+    setProbingMainVision(true);
+    setMainVisionProbeMsg('正在探测主模型能否看图…');
+    try {
+      const result = await probeAndStoreMainVision({
+        baseUrl: normalizeApiBaseUrl(apiConfig.baseUrl),
+        apiKey: normalizeApiCredential(apiConfig.apiKey),
+        model: normalizeApiModel(apiConfig.model),
+      });
+      setMainVisionSupported(result.supported);
+      setMainVisionProbeMsg(result.supported
+        ? '主模型能看图：暂停帧和配图会直接发给它，不再单独花识图 API'
+        : `不支持直传：${result.reason || '未知原因'}`);
+    } catch (e: any) {
+      setMainVisionProbeMsg(`探测失败：${e?.message || '未知错误'}`);
+    } finally {
+      setProbingMainVision(false);
     }
   };
 
@@ -3564,6 +3607,59 @@ const Settings: React.FC = () => {
                 {visionStatusMsg && (
                   <div className="text-[11px] text-center text-primary bg-primary/10 px-3 py-2 rounded-xl">{visionStatusMsg}</div>
                 )}
+
+                {/* 主模型直传：观影室暂停定格与小红书配图直接让主对话模型看图，省掉一次识图/视频 API 调用。 */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-3 mt-3">
+                  <div>
+                    <div className="text-xs font-bold text-slate-600">主模型直传图片</div>
+                    <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">
+                      主对话模型本身能看图时，观影室按下暂停的那一帧、聊天里的小红书配图会直接随请求发给主模型，不再先让识图模型转成文字。
+                      观影室没暂停时的连续画面解析与字幕读取仍走上面的识图 / 同行视频通道，不受这里影响。
+                    </p>
+                  </div>
+                  <div className="flex bg-slate-100 rounded-xl p-1 gap-1">
+                    {([
+                      ['auto', '自动'],
+                      ['on', '开'],
+                      ['off', '关'],
+                    ] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => handleChangeMainVisionMode(value)}
+                        className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-all ${
+                          mainVisionMode === value ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-400'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[9px] text-slate-400 leading-relaxed">
+                      {mainVisionMode === 'off'
+                        ? '已关闭：暂停帧与配图走文字描述，需要独立的识图/视频 API。'
+                        : mainVisionMode === 'on'
+                          ? '强制直传：主模型不吃图会让整轮聊天报错，确认过再用。'
+                          : mainVisionSupported === true
+                            ? '已探测：支持直传，暂停帧与配图不再单独花钱。'
+                            : mainVisionSupported === false
+                              ? '已探测：不支持，暂停帧与配图仍走文字描述。'
+                              : '未探测：暂时按文字走，点测试后自动判断。'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleProbeMainVision}
+                      disabled={probingMainVision}
+                      className="shrink-0 px-3 py-2 rounded-xl text-[11px] font-bold text-sky-600 border border-sky-200 bg-sky-50 active:scale-95 transition-all disabled:opacity-50"
+                    >
+                      {probingMainVision ? '探测中…' : '测试主模型识图'}
+                    </button>
+                  </div>
+                  {mainVisionProbeMsg && (
+                    <div className="text-[10px] text-slate-500 leading-relaxed">{mainVisionProbeMsg}</div>
+                  )}
+                </div>
               </div>
             )}
             </SettingsTabs>
