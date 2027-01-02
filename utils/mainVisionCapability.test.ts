@@ -8,6 +8,8 @@ import {
     resetMainVisionCapability,
     probeMainVision,
     probeAndStoreMainVision,
+    endpointVisionFingerprint,
+    mainVisionFingerprintForCharacter,
 } from './mainVisionCapability';
 
 const setApiConfig = (baseUrl: string, model: string) => {
@@ -117,5 +119,32 @@ describe('probeMainVision', () => {
         const result = await probeMainVision({ baseUrl: '', apiKey: '', model: '' });
         expect(result.supported).toBe(false);
         expect(fn).not.toHaveBeenCalled();
+    });
+});
+
+describe('按实际对话 API 分辨识图结论', () => {
+    it('角色独立对话 API 的探测结论记在它自己的端点上，不污染全局主 API', () => {
+        const charApi = { baseUrl: 'https://char.example.com/v1', apiKey: 'sk-char', model: 'char-vl' };
+        const charFp = endpointVisionFingerprint(charApi);
+        expect(mainVisionFingerprintForCharacter({ dialogueApi: charApi })).toBe(charFp);
+
+        markMainVisionResult(true, charFp);
+        expect(getMainVisionCapability(charFp)?.supported).toBe(true);
+        expect(getMainVisionCapability()).toBeNull();
+        expect(shouldAttachMainVisionImages(charFp)).toBe(true);
+        expect(shouldAttachMainVisionImages()).toBe(false);
+    });
+
+    it('探测落盘按请求配置的端点记，而不是按全局主 API 记', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({
+            ok: true,
+            status: 200,
+            json: async () => ({ choices: [{ message: { content: '红色' } }] }),
+        })));
+        const other = { baseUrl: 'https://other.example.com/v1', apiKey: 'sk-o', model: 'other-vl' };
+        const result = await probeAndStoreMainVision(other);
+        expect(result.supported).toBe(true);
+        expect(getMainVisionCapability(endpointVisionFingerprint(other))?.supported).toBe(true);
+        expect(getMainVisionCapability()).toBeNull();
     });
 });

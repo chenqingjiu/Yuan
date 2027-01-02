@@ -26,9 +26,8 @@ import {
 } from '../utils/companion/videoProviders';
 import { LiveTranscript } from '../utils/watchRoom/liveTranscript';
 import { VisualTimeline, FRAME_STEP, type VisualApi, type PausedShot, type PausedStill } from '../utils/watchRoom/visualTimeline';
-import { attachFrameImages, sameModelEndpoint } from '../utils/watchRoom/pausedVision';
-import { shouldAttachMainVisionImages } from '../utils/mainVisionCapability';
-import { resolveGlobalMainApi } from '../utils/apiSlots';
+import { attachFrameImages } from '../utils/watchRoom/pausedVision';
+import { endpointVisionFingerprint, getMainVisionCapability, getMainVisionMode } from '../utils/mainVisionCapability';
 import { filmFingerprint, type WatchRecord } from '../utils/watchRoom/types';
 import { buildResumeRecap, wantsRecap } from '../utils/watchRoom/recap';
 import { isBlobRef } from '../utils/blobRef';
@@ -280,16 +279,17 @@ const WatchRoomApp: React.FC = () => {
     }, [apiConfig, visualSource]);
 
     /**
-     * 暂停定格这一帧能不能直接交给主模型看：
-     * 这轮用的就是主模型（没有给角色单独配别的模型），且主模型能识图。
+     * 暂停定格这一帧能不能直接交给对话模型看：
+     * 按这轮实际用的对话 API（角色独立 API 优先）去查探测结论，不再要求它等于全局主 API。
      * 能的话不再让识图/视频模型把定格帧转成文字。
      */
     const mainModelSeesFrames = useCallback((): boolean => {
         if (!char || !apiConfig) return false;
-        if (!shouldAttachMainVisionImages()) return false;
+        const mode = getMainVisionMode();
+        if (mode === 'off') return false;
+        if (mode === 'on') return true;
         const api = resolveDialogueApi(apiConfig, char as any);
-        // 绑了预设时生效地址/模型来自预设，不能拿内联快照比
-        return sameModelEndpoint(api, resolveGlobalMainApi(apiConfig));
+        return getMainVisionCapability(endpointVisionFingerprint(api))?.supported === true;
     }, [apiConfig, char]);
 
     useEffect(() => {

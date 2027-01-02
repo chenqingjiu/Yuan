@@ -11,6 +11,8 @@
  */
 
 import { resolveGlobalMainApi } from './apiSlots';
+import { resolveDialogueApi } from './characterApi';
+import type { CharacterProfile } from '../types';
 import { buildXhsMediaProxyUrl } from './xhsMedia';
 import { getProxyWorkerUrl } from './proxyWorker';
 import { MIN_FIXED_OUTPUT_TOKENS } from './outputLimit';
@@ -33,18 +35,67 @@ const safeStorage = (): Storage | null => {
     }
 };
 
-/** 主 API 的「身份」。换个模型或换个中转地址，旧结论就不算数了。 */
+/** 任意一套实际发请求的 API 的「身份」：地址 + 模型。换模型或换中转，旧结论就不算数。 */
+export const endpointVisionFingerprint = (
+    api: { baseUrl?: unknown; model?: unknown } | null | undefined,
+): string => {
+    const baseUrl = String(api?.baseUrl || '').trim().replace(/\/+$/, '').toLowerCase();
+    const model = String(api?.model || '').trim();
+    return baseUrl || model ? `${baseUrl}::${model}` : '';
+};
+
+/** 全局主 API 的「身份」。 */
 export const mainVisionFingerprint = (): string => {
     try {
         const raw = safeStorage()?.getItem(API_CONFIG_KEY);
         if (!raw) return '';
         // 主 API 绑了预设时，真正发请求用的是预设里的地址和模型，不是内联快照
-        const cfg = resolveGlobalMainApi(JSON.parse(raw));
-        const baseUrl = String(cfg?.baseUrl || '').trim().replace(/\/+$/, '').toLowerCase();
-        const model = String(cfg?.model || '').trim();
-        return baseUrl || model ? `${baseUrl}::${model}` : '';
+        return endpointVisionFingerprint(resolveGlobalMainApi(JSON.parse(raw)));
     } catch {
         return '';
+    }
+};
+
+/** 某个角色真正使用的对话 API 的「身份」（角色独立 API 优先于全局主 API）。 */
+export const mainVisionFingerprintForCharacter = (
+    character: Pick<CharacterProfile, 'dialogueApi'> | null | undefined,
+): string => {
+    try {
+        const raw = safeStorage()?.getItem(API_CONFIG_KEY);
+        if (!raw) return '';
+        return endpointVisionFingerprint(resolveDialogueApi(JSON.parse(raw), character));
+    } catch {
+        return mainVisionFingerprint();
+    }
+};
+
+interface VisionCapabilityEntry {
+    supported: boolean;
+    at: number;
+}
+
+/** 按 API 身份分别记录探测结论：不同角色/不同模型各测各的，互不覆盖。 */
+const readCapabilityMap = (): Record<string, VisionCapabilityEntry> => {
+    try {
+        const raw = safeStorage()?.getItem(CAP_KEY);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return {};
+        // 兼容旧格式 { fp, supported, at }
+        if (typeof parsed.supported === 'boolean') {
+            const fp = String(parsed.fp || '');
+            return fp ? { [fp]: { supported: parsed.supported, at: Number(parsed.at) || 0 } } : {};
+        }
+        const out: Record<string, VisionCapabilityEntry> = {};
+        for (const [fp, entry] of Object.entries(parsed)) {
+            const e = entry as Partial<VisionCapabilityEntry> | null;
+            if (e && typeof e.supported === 'boolean') {
+                out[fp] = { supported: e.supported, at: Number(e.at) || 0 };
+            }
+        }
+        return out;
+    } catch {
+        return {};
     }
 };
 
@@ -59,27 +110,27 @@ export const setMainVisionMode = (mode: MainVisionMode): void => {
     } catch { /* localStorage 不可用就按自动处理 */ }
 };
 
-/** 探测结论。主 API 配置变了就当作没探测过。 */
-export const getMainVisionCapability = (): { supported: boolean; at: number } | null => {
-    try {
-        const raw = safeStorage()?.getItem(CAP_KEY);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        if (typeof parsed?.supported !== 'boolean') return null;
-        if (String(parsed?.fp || '') !== mainVisionFingerprint()) return null;
-        return { supported: parsed.supported, at: Number(parsed.at) || 0 };
-    } catch {
-        return null;
-    }
+/** 探测结论。默认查全局主 API；传 fingerprint 就查对应那套 API。配置变了就当作没探测过。 */
+export const getMainVisionCapability = (fingerprint?: string): { supported: boolean; at: number } | null => {
+    const fp = fingerprint ?? mainVisionFingerprint();
+    if (!fp) return null;
+    const entry = readCapabilityMap()[fp];
+    return entry ? { supported: entry.supported, at: entry.at } : null;
 };
 
-export const markMainVisionResult = (supported: boolean): void => {
+export const markMainVisionResult = (supported: boolean, fingerprint?: string): void => {
     try {
-        safeStorage()?.setItem(CAP_KEY, JSON.stringify({
-            fp: mainVisionFingerprint(),
-            supported,
-            at: Date.now(),
-        }));
+        const fp = fingerprint ?? mainVisionFingerprint();
+        if (!fp) return;
+        const map = readCapabilityMap();
+        map[fp] = { supported, at: Date.now() };
+        // 只留最近 8 套，避免长期换模型把 localStorage 撑大
+        const recent = Object.keys(map)
+            .sort((a, b) => map[b].at - map[a].at)
+            .slice(0, 8);
+        const trimmed: Record<string, VisionCapabilityEntry> = {};
+        for (const key of recent) trimmed[key] = map[key];
+        safeStorage()?.setItem(CAP_KEY, JSON.stringify(trimmed));
     } catch { /* ignore */ }
 };
 
@@ -93,11 +144,11 @@ export const resetMainVisionCapability = (): void => {
  * 这一轮要不要把小红书配图随主请求直传。
  * 探测过且支持才在 auto 下放行 —— 没探测过一律保守走文字，免得把整轮聊天打成 400。
  */
-export const shouldAttachMainVisionImages = (): boolean => {
+export const shouldAttachMainVisionImages = (fingerprint?: string): boolean => {
     const mode = getMainVisionMode();
     if (mode === 'off') return false;
     if (mode === 'on') return true;
-    return getMainVisionCapability()?.supported === true;
+    return getMainVisionCapability(fingerprint)?.supported === true;
 };
 
 export interface MainVisionProbeResult {
@@ -183,6 +234,6 @@ export async function probeAndStoreMainVision(config: {
 }): Promise<MainVisionProbeResult> {
     const result = await probeMainVision(config);
     // 鉴权失败是配置问题，探测本身没有结论：不落盘，免得把「Key 错了」记成「模型不认图」
-    if (!result.authError) markMainVisionResult(result.supported);
+    if (!result.authError) markMainVisionResult(result.supported, endpointVisionFingerprint(config));
     return result;
 }

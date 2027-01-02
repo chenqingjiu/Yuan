@@ -120,7 +120,7 @@ import {
 } from '../utils/avatarModelBackup';
 import { normalizeApiBaseUrl, normalizeApiCredential, normalizeApiModel } from '../utils/apiConfigNormalize';
 import { configFromPreset, findActivePresetId, presetDiffersFromConfig, type PresetSwitchPatch } from '../utils/apiPresetSwitch';
-import { resolveGlobalMainApi } from '../utils/apiSlots';
+import { resolveEffectiveSlot, resolveGlobalMainApi } from '../utils/apiSlots';
 import type { APIConfig, TtsProvider, SttProvider } from '../types';
 import { AppID } from '../types';
 import { appShortcutLaunch } from '../utils/appShortcutLaunch';
@@ -136,6 +136,8 @@ import {
     setMainVisionMode as saveMainVisionMode,
     getMainVisionCapability,
     probeAndStoreMainVision,
+    endpointVisionFingerprint,
+    mainVisionFingerprint,
 } from '../utils/mainVisionCapability';
 import { describeVideoWithVideoApi, readVideoApiUsage } from '../utils/videoApi';
 import { getCustomVideoParseKey, setVideoParseKey } from '../utils/videoParser';
@@ -661,7 +663,7 @@ const Settings: React.FC = () => {
   const section = entry && settingsShortcutSection(entry);
   const sysOperation = useOSStatus(s => s.sysOperation);
   const {
-      apiConfig, updateApiConfig, closeApp, availableModels, setAvailableModels,
+      apiConfig, updateApiConfig, closeApp, availableModels, setAvailableModels, activeCharacterId,
       theme, updateTheme, resetAppearance,
       exportSystem, importSystem, addToast, showError, resetSystem, updateCharacter,
       apiPresets, addApiPreset, updateApiPreset, removeApiPreset,
@@ -720,9 +722,18 @@ const Settings: React.FC = () => {
   const [visionTestResult, setVisionTestResult] = useState<string | null>(null);
   // 主模型能否直接收图：自动（按探测）/ 强制开 / 强制关。观影室暂停帧与小红书配图共用。
   const [mainVisionMode, setMainVisionModeState] = useState(getMainVisionMode);
+  // 当前角色实际使用的对话 API（角色独立 API 优先，否则全局主 API）：探测与展示都按它来
+  const activeChar = characters.find(c => c.id === activeCharacterId) ?? null;
+  const activeCharDialogueApi = resolveEffectiveSlot(activeChar?.dialogueApi, apiPresets);
+  const activeVisionFp = activeCharDialogueApi
+    ? endpointVisionFingerprint(activeCharDialogueApi)
+    : mainVisionFingerprint();
   const [mainVisionSupported, setMainVisionSupported] = useState<boolean | null>(
-    () => getMainVisionCapability()?.supported ?? null,
+    () => getMainVisionCapability(activeVisionFp)?.supported ?? null,
   );
+  useEffect(() => {
+    setMainVisionSupported(getMainVisionCapability(activeVisionFp)?.supported ?? null);
+  }, [activeVisionFp]);
   const [probingMainVision, setProbingMainVision] = useState(false);
   const [mainVisionProbeMsg, setMainVisionProbeMsg] = useState('');
   // 视频理解是独立槽位：与识图各存各的开关和凭据，切主 API 预设不会带走它。
@@ -1757,30 +1768,43 @@ const Settings: React.FC = () => {
     setProbingMainVision(true);
     setMainVisionProbeMsg('正在探测主模型能否看图…');
     try {
-      // 用界面上当前显示的这套配置（含刚改完还没点保存的草稿），和「测试连接」保持一致；
-      // 草稿没动过且主 API 绑了预设时，真正发请求用的是预设里的值，也以实际生效的为准。
       const savedType = llmApiType(apiConfig);
-      const draftSameAsSaved =
-        localApiType === savedType
-        && normalizeLlmBaseUrl(normalizeApiBaseUrl(localUrl), localApiType) === normalizeLlmBaseUrl(normalizeApiBaseUrl(apiConfig.baseUrl), savedType)
-        && normalizeApiCredential(localKey) === normalizeApiCredential(apiConfig.apiKey)
-        && normalizeApiModel(localModel) === normalizeApiModel(apiConfig.model);
-      const effective = draftSameAsSaved
-        ? resolveGlobalMainApi(apiConfig, apiPresets)
-        : { baseUrl: localUrl, apiKey: localKey, model: localModel, apiType: localApiType };
+      // 聊天/观影室真正发请求用的是 resolveDialogueApi：角色有独立对话 API 时优先用它，
+      // 不能只测全局主 API —— 否则角色独立 Key 有效、全局 Key 过期时会出现「聊天正常、探测 401」。
+      const charSlot = resolveEffectiveSlot(activeChar?.dialogueApi, apiPresets);
+      let effective: { baseUrl: string; apiKey: string; model: string; apiType?: LlmApiType };
+      let testedLabel: string;
+      if (charSlot) {
+        effective = charSlot;
+        testedLabel = `角色「${activeChar?.name || '当前角色'}」的独立对话 API`;
+      } else {
+        // 用界面上当前显示的这套配置（含刚改完还没点保存的草稿），和「测试连接」保持一致；
+        // 草稿没动过且主 API 绑了预设时，真正发请求用的是预设里的值，也以实际生效的为准。
+        const draftSameAsSaved =
+          localApiType === savedType
+          && normalizeLlmBaseUrl(normalizeApiBaseUrl(localUrl), localApiType) === normalizeLlmBaseUrl(normalizeApiBaseUrl(apiConfig.baseUrl), savedType)
+          && normalizeApiCredential(localKey) === normalizeApiCredential(apiConfig.apiKey)
+          && normalizeApiModel(localModel) === normalizeApiModel(apiConfig.model);
+        effective = draftSameAsSaved
+          ? resolveGlobalMainApi(apiConfig, apiPresets)
+          : { baseUrl: localUrl, apiKey: localKey, model: localModel, apiType: localApiType };
+        testedLabel = '全局主对话 API';
+      }
       const baseUrl = normalizeLlmBaseUrl(normalizeApiBaseUrl(effective.baseUrl), effective.apiType ?? savedType);
+      const model = normalizeApiModel(effective.model);
       const result = await probeAndStoreMainVision({
         baseUrl,
         apiKey: normalizeApiCredential(effective.apiKey),
-        model: normalizeApiModel(effective.model),
+        model,
       });
+      const target = `${testedLabel}（${model || '未填模型'}）`;
       if (result.authError) {
-        setMainVisionProbeMsg(`探测没有结论：${result.reason || '主 API 鉴权失败'}`);
+        setMainVisionProbeMsg(`已测试${target}，探测没有结论：${result.reason || '主 API 鉴权失败'}`);
       } else {
         setMainVisionSupported(result.supported);
         setMainVisionProbeMsg(result.supported
-          ? '主模型能看图：暂停帧和配图会直接发给它，不再单独花识图 API'
-          : `不支持直传：${result.reason || '未知原因'}`);
+          ? `已测试${target}：能看图，暂停帧和配图会直接发给它，不再单独花识图 API`
+          : `已测试${target}，不支持直传：${result.reason || '未知原因'}`);
       }
     } catch (e: any) {
       setMainVisionProbeMsg(`探测失败：${e?.message || '未知错误'}`);

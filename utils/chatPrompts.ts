@@ -17,7 +17,7 @@ import { DB } from './db';
 import { formatQixiEventCardForContext, tryParseQixiEventChatCard } from './qixiChatCard';
 import { christmasWishTag, formatChristmasEventCardForContext, tryParseChristmasEventChatCard } from './christmasChatCard';
 import { normalizeMessageContent, stickerNameFromUrl, theaterWhenPhrase } from './messageFormat';
-import { shouldAttachMainVisionImages } from './mainVisionCapability';
+import { mainVisionFingerprintForCharacter, shouldAttachMainVisionImages } from './mainVisionCapability';
 import { buildXhsMediaProxyUrl } from './xhsMedia';
 import { getProxyWorkerUrl } from './proxyWorker';
 import { formatTransferRecord } from './transferFormat';
@@ -1305,7 +1305,9 @@ ${xhsEnabled ? `${[notionEnabled, feishuEnabled, notionNotesEnabled].filter(Bool
                     const videoMediaDesc = typeof noteForMedia.videoMediaDesc === 'string' ? noteForMedia.videoMediaDesc.trim() : '';
                     const rawImages: string[] = Array.isArray(noteForMedia.imageUrls) ? noteForMedia.imageUrls.slice(0, 9) : [];
                     // 已经有文字描述就别再传图：那份描述本身就是视觉模型的结论，传图是重复付费。
-                    const attach = !mediaDesc && !videoMediaDesc && rawImages.length > 0 && shouldAttachMainVisionImages();
+                    // 按这个角色实际使用的对话模型判断（角色独立 API 优先），不能拿全局主模型去猜
+                    const attach = !mediaDesc && !videoMediaDesc && rawImages.length > 0
+                        && shouldAttachMainVisionImages(mainVisionFingerprintForCharacter(char));
                     if (!attach) return { role: m.role, content: text };
                     // xhscdn 有 Referer 校验，必须经 worker /xhs-media 换成可访问地址。
                     const proxyBase = getProxyWorkerUrl();
